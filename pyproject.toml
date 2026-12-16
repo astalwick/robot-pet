@@ -27,6 +27,8 @@ dependencies = [
     "rich",
     "smbus2; sys_platform == 'linux'",
     "adafruit-blinka; sys_platform == 'linux'",
+    # adafruit-blinka 10 needs gpiod on the Pi but doesn't install it
+    "gpiod; sys_platform == 'linux'",
     "adafruit-circuitpython-tca9548a; sys_platform == 'linux'",
     "adafruit-circuitpython-vl53l0x; sys_platform == 'linux'",
     "adafruit-circuitpython-vl53l1x; sys_platform == 'linux'",

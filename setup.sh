@@ -159,6 +159,13 @@ if ! grep -q "^dtoverlay=disable-bt" "$BOOT_CONFIG" 2>/dev/null; then
 else
     echo "    Bluetooth already disabled on UART"
 fi
+# The UPS HAT can't tell the Pi 5 it supplies 5 A, so USB would stay capped at 600 mA
+if ! grep -q "^usb_max_current_enable=1" "$BOOT_CONFIG" 2>/dev/null; then
+    echo "usb_max_current_enable=1" | sudo tee -a "$BOOT_CONFIG" >/dev/null
+    echo "    Added usb_max_current_enable=1 to $BOOT_CONFIG"
+else
+    echo "    Full USB current already enabled"
+fi
 # Ubuntu runs a login getty on the RoboClaw UART and lacks Pi OS's serial0 alias
 BOOT_CMDLINE="/boot/firmware/cmdline.txt"
 CMDLINE_TMP="$(mktemp)"

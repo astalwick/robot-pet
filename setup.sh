@@ -391,9 +391,10 @@ python -m pip install --no-deps --ignore-requires-python --upgrade 'openwakeword
 echo "[15/17] Running tests..."
 python -m unittest discover tests
 
-# Set ReSpeaker PCM volume and persist via alsa-restore.service on next boot
+# Set ReSpeaker PCM volume and persist via alsa-restore.service on next boot.
+# sudo: on a fresh install the audio group isn't active in this login yet.
 echo "[16/17] Setting speaker volume..."
-if amixer -c 0 sset 'PCM' 100% >/dev/null; then
+if sudo amixer -c 0 sset 'PCM' 100% >/dev/null; then
   sudo alsactl store || echo "    WARNING: could not persist ALSA mixer state; continuing"
 else
   echo "    WARNING: could not set PCM volume with amixer; continuing"

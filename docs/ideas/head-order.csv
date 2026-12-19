@@ -1,0 +1,28 @@
+Supplier,Code,Order quantity,Unit CAD,Line CAD,Description,Product or catalogue
+ARobot,STS3032,3,28.00,84.00,"Single-shaft C001 with round horn and centre screw, confirm before paying",https://arobot.ca/products/sts3032-smart-servo
+RobotShop,RB-Adu-333,1,85.70,85.70,"Arducam B0446 Standard Module, on demand",https://ca.robotshop.com/products/arducam-8mp-imx179-usb-camera-module-w-wide-angle-115-m12-lens-windows-linux-android-mac-os
+RobotShop,RB-Wav-593,2,21.41,42.82,"Waveshare 1.28-inch 240 × 240 SPI round LCD, non-touch",https://ca.robotshop.com/products/waveshare-240x240-general-128inch-round-lcd-display-module-65k-rgb
+Harfington,6705-2RS,2,11.60,23.20,"Two bearings per pack, 25 × 32 × 4 mm. Use all four",https://www.harfington.com/en-ca/products/p-1872779
+Harfington,6701-2RS,1,10.92,10.92,"Five bearings per pack, 12 × 18 × 4 mm. Use one",https://www.harfington.com/en-ca/products/p-1872705
+DigiKey,1597-113991114-ND,1,11.70,11.70,"Seeed XIAO ESP32S3, standard",https://www.digikey.ca/en/products/detail/seeed-technology-co-ltd/113991114/19285530
+DigiKey,2648-SC1636-ND,1,17.59,17.59,Official Raspberry Pi USB 3 Hub for chassis,https://www.digikey.ca/en/products/detail/raspberry-pi/SC1636/24627134
+DigiKey,F989-ND,2,0.58,1.16,"Littelfuse 0297005.WXNV MINI 5 A, one spare, provisional",https://www.digikey.ca/en/products/detail/littelfuse-inc/0297005-WXNV/146583
+DigiKey,900-0022035035-ND,4,0.32,1.28,"Molex 5267 3-pin PCB header, trial harness parts",https://www.digikey.ca/en/products/detail/molex/0022035035/403302
+DigiKey,Q1238-ND,2,8.93,17.86,"Qualtek 3021090-01M, USB 2.0 A to C, 1 m, XIAO trial and servo bench setup",https://www.digikey.ca/en/products/detail/qualtek/3021090-01M/9738738
+ABRA,WAVE-25514,1,9.95,9.95,Waveshare Bus Servo Adapter (A),https://abra-electronics.com/electromechanical/motors/motor-controllers/wave-25514-serial-bus-servo-driver-board.html
+ABRA,4100-1012-0150,1,6.65,6.65,goBILDA aluminium tube 12 OD × 10 ID × 150 mm,https://abra-electronics.com/servocity.html?currency=CAD&items_per_page=128&layout=products_without_options&page=6&sort_by=price&sort_order=asc
+ABRA,SC-H-M2x4MM,1,1.31,1.31,"M2 × 4, pack of 10",https://abra-electronics.com/3d-printers-en/screws-and-bolts/?currency=CAD&items_per_page=128&layout=products_without_options&sl=en&sort_by=timestamp&sort_order=asc
+ABRA,SC-H-M2x5MM,2,3.45,6.90,"M2 × 5, pack of 25. Need 28",https://abra-electronics.com/3d-printers-en/screws-and-bolts/?currency=CAD&items_per_page=128&layout=products_without_options&sl=en&sort_by=timestamp&sort_order=asc
+ABRA,SC-H-M2x8MM,3,1.47,4.41,"M2 × 8, pack of 10. Need 20, ten spare",https://abra-electronics.com/3d-printers-en/screws-and-bolts/?currency=CAD&items_per_page=128&layout=products_without_options&sl=en&sort_by=timestamp&sort_order=asc
+ABRA,SC-H-M2x10MM,1,3.68,3.68,"M2 × 10, pack of 25",https://abra-electronics.com/3d-printers-en/screws-and-bolts/?currency=CAD&items_per_page=128&layout=products_without_options&sl=en&sort_by=timestamp&sort_order=asc
+ABRA,SC-H-M3x8MM,1,1.89,1.89,"M3 × 8, pack of 10",https://abra-electronics.com/hardware/hexagonal-screws/m3-screws-nuts-and-washers/sc-h-m3x8mm-carbon-steel-m3-screw-with-hex-socket-8mm-10-pack.html
+ABRA,2800-0004-0012,1,6.38,6.38,"M4 × 12, pack of 25",https://abra-electronics.com/hardware/hexagonal-screws/m4-screws-nuts-and-washers/2800-0004-0012-m4-x-12mm-length-zinc-plated-steel-socket-head-screws-25-pack.html
+ABRA,2800-0004-0016,1,6.75,6.75,"M4 × 16, pack of 25",https://abra-electronics.com/hardware/hexagonal-screws/m4-screws-nuts-and-washers/2800-0004-0016-m4-x-16mm-length-zinc-plated-steel-socket-head-screws-25-pack.html
+ABRA,SC-H-M3-N,1,1.75,1.75,"M3 plain nuts, 20-pack, allowance",https://abra-electronics.com/hardware/metric-hardware-nickel-plated-nuts/
+ABRA,SC-H-M4-N,1,2.25,2.25,"M4 plain nuts, 20-pack, confirm 3.2 mm height, allowance",https://abra-electronics.com/hardware/metric-hardware-nickel-plated-nuts/
+ABRA,FHATAC-5A,1,2.75,2.75,Inline mini blade fuse holder,https://abra-electronics.com/electromechanical/circuit-protection/fuseholders/
+ABRA,W-S-22-1M,1,8.45,8.45,"Flexible 22 AWG silicone wire, red and black, 1 m each",https://abra-electronics.com/wire-cable-accessories/wirecable/silicone-wire/w-s-22-1m-soft-and-flexible-22-awg-silicone-wire.html
+ABRA,WAVE-34171,1,5.95,5.95,Six 300 mm 5264-3P servo leads for harness fabrication,https://abra-electronics.com/wire-cable-accessories/page-8/?currency=CAD&items_per_page=64&layout=products_without_options&sort_by=price&sort_order=asc
+ABRA,3141-ADA,1,5.68,5.68,"Female jumper leads for signals, 40 × 150 mm",https://abra-electronics.com/wire-cable-accessories/wirecable/jumper-wire-assembly/3141-ada-premium-female-female-raw-custom-jumper-wires-40-x-6-150mm.html
+ABRA,FIT221-3/32,1,2.14,2.14,"Black 3/32 inch heat shrink tubing, 4 ft",https://abra-electronics.com/electromechanical/page-27/?currency=CAD&items_per_page=32&layout=products_without_options&sort_by=price&sort_order=asc
+RotorQuest,30607000,1,19.99,19.99,Hobbywing UBEC 5A AIR 2S-8S set to 6 V,https://rotorquest.com/products/hobbywing-ubec-5a-air-2s-8s

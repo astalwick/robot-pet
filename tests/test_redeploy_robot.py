@@ -317,7 +317,7 @@ class TestRedeployRobot(unittest.TestCase):
     def test_setup_does_not_fail_when_amixer_fails(self):
         body = SETUP.read_text()
 
-        self.assertIn("if amixer -c 0 sset 'PCM' 100% >/dev/null; then", body)
+        self.assertIn("if sudo amixer -c 0 sset 'PCM' 100% >/dev/null; then", body)
         self.assertIn("WARNING: could not set PCM volume with amixer; continuing", body)
 
     def test_setup_installs_respeaker_usb_permissions(self):

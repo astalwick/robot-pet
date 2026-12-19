@@ -393,8 +393,10 @@ python -m unittest discover tests
 
 # Set ReSpeaker PCM volume and persist via alsa-restore.service on next boot.
 # sudo: on a fresh install the audio group isn't active in this login yet.
+# The ReSpeaker has two volume controls that stack: per-channel ('PCM') and master ('PCM',1).
 echo "[16/17] Setting speaker volume..."
 if sudo amixer -c 0 sset 'PCM' 100% >/dev/null; then
+  sudo amixer -c 0 sset 'PCM',1 100% >/dev/null || echo "    WARNING: could not set master PCM volume; continuing"
   sudo alsactl store || echo "    WARNING: could not persist ALSA mixer state; continuing"
 else
   echo "    WARNING: could not set PCM volume with amixer; continuing"

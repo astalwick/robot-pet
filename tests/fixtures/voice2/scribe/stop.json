@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "stop",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 0.92,
+ "messages": [
+  {
+   "at": 1.707,
+   "message_type": "committed_transcript",
+   "text": "Stop."
+  }
+ ]
+}

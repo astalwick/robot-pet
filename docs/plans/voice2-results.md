@@ -1,0 +1,116 @@
+# Voice2 results
+
+What was built, what was measured and what is still untested, milestone by milestone. Labels: **untested**, **failed**, **simulated** (fakes only), **live provider** (real Scribe, Responses or Flash, with fake robot sockets), **robot verified** (on the Pi, in the room).
+
+All test speech so far is synthetic: a stock ElevenLabs voice ("George"), not the robot's, made by `scripts/voice2_capture.py`. Fixtures made from it carry `"synthetic": true`. Arlen's own recordings replace them as the real baseline when they exist.
+
+## Line counts
+
+| Milestone | `src/voice2` | `src/robot_voice2.py` | Voice1 it replaces |
+| --- | --- | --- | --- |
+| 0 | 507 (the core only) | none yet | `src/voice/*.py` 5,067 + `src/robot_voice.py` 1,154 = 6,221 |
+
+## Milestone 0: ground truth
+
+**Commit:** see `git log` for "Voice2 M0".
+
+**What was built**
+
+- `tests/voice2_sim.py`: the loudspeaker, the voice and the robot's two sockets, moved out of the core's tests now that a second test file uses them. The fake motion socket models the real bridge: one move runs, one waits in the single slot, a third is told it is busy; a stop is acknowledged at once and acted on at the next control tick, where it fails both the running move and the waiting one; `cancel` replies only after the running move's own reply has gone out.
+- `tests/test_voice2_sim.py`: runs the same scenarios against the fake robot and against the real `MotionRunner` (real `MotionIntentBridge`, real executor, fake motors, Unix socket on a temporary path) and requires the same replies.
+- `scripts/voice2_capture.py`: synthesizes the prompt list, records real Scribe message sequences and real Responses event sequences, and writes them as sanitized fixtures (no keys, no audio).
+- `scripts/voice_rehearsal.py`: plays the WAVs at speech speed to an engine with the real providers, the sim's fake robot sockets and a fake room (a paced mic, a loudspeaker that plays in real time and can be cut). It refuses socket paths under `/run/robot-pet`. Each run writes events, a stereo WAV (person left, robot right) and a summary under `data/voice2-rehearsal/`. It takes `--engine voice1` today; `voice2` and the drafts switch come with milestone 2, when there is a Voice2 to drive.
+- `voice2` added to the package list in `pyproject.toml`.
+- Fixtures: 45 Scribe sequences in `tests/fixtures/voice2/scribe/`, 7 Responses sequences in `tests/fixtures/voice2/responses/`.
+
+**Not built yet, on purpose.** The fake Scribe feed, fake Responses stream and block-by-block output device in the plan's milestone 0 list have no user until `scribe.py`, `chain.py` and `flash.py` exist. They are written with those in milestone 2, replaying the fixtures above, instead of now with nothing to test.
+
+**Tests:** `tests.test_voice2_core` 35 OK, `tests.test_voice2_sim` 3 OK. One core test changed: a newer request taking the wheels from a running move now expects the move's reply `{"ok": false, "error": "cancelled"}`, as the architecture's `cancel` says, where the old in-file fake had answered `completed`.
+
+### Sim parity with the real motion bridge (simulated, checked against real code)
+
+| Case | Fake robot | Real bridge, executor, fake motors |
+| --- | --- | --- |
+| One move runs, one waits, a third is busy | busy, completed, completed | same |
+| A stop with a move running and one waiting | stopping, stopped, stopped | same |
+| A stop with nothing running holds nothing back | stopping, then the next move completes | same |
+| `cancel` replies after the move has ended | modelled | **untested** until milestone 1 adds `cancel` to the bridge |
+
+### What the Scribe captures say about the core's guesses (live provider, synthetic speech)
+
+Captured with Voice1's Scribe settings (`scribe_v2_realtime`, VAD silence 0.6 s, no language code), each WAV preceded by 0.5 s of silence; five also with 2.5 s.
+
+- **Partials are cumulative and get revised.** Each partial is the whole utterance so far, not an increment, and an earlier one can be wrong: "What's your name?" became "What's your battery at?" 0–1 s later. The core treats a partial as a replacement, which is right.
+- **Partials come on a clock, about once a second, tied to when the session opened**, not to the words. With a 0.5 s lead every first partial lands at 2.08 s of session time; with a 2.5 s lead at 2.98–3.10 s. While someone talks, a new partial arrives about every 1.0 s (`robot_line`: 3.88, 4.88, 5.89, 6.90, 7.90). Revisions inside one burst arrive under 20 ms apart.
+- **Short phrases often arrive as a commit only.** "Stop.", "Stop talking.", "Goodbye.", "Turn left.", "Go to the kitchen.", "Arrête.", "Au revoir." gave no partial at all with the short lead: the commit came 0.7–0.9 s after the last word. With the 2.5 s lead, "Stop talking." gave a partial "St" during the words, "Stop talking." 0.66 s after the end, and the commit 0.85 s after.
+- **Commits land 0.67–0.99 s after the last word** for everything spoken alone (median about 0.85 s). That is Scribe's 0.6 s VAD silence plus about 0.25 s. Nothing in the engine can answer sooner than this unless it acts on a partial.
+- **"Stop" then more words.** "Stop. Go to the kitchen instead." gave "Stop." as a partial 0.8 s before the follow-on partial (2.5 s lead) and one commit of the whole thing. A 0.3 s settle only absorbs follow-on words that land in the same burst, so a stop with a gap after it halts first, then the second command comes as its own request. That fits "a single stop always halts". 0.3 s stays.
+- **Mis-hearings.** "Tais-toi" committed as "Tijstoey."; "Mm-hmm" as "Угу." (Russian for "uh-huh"). Voice1 passes no language code, and neither will Voice2 at first. The model has to read these, and a stop word list would miss "Tijstoey". "Quiet battery" committed fine.
+
+### Talking over the robot (live provider, synthetic mix): failed at realistic levels
+
+The person's words mixed over a long robot line, starting 1.5 s in. The robot's level in the mix stands for whatever leaks into the mic after the ReSpeaker's echo cancellation. The robot's real volume is not changed and these runs are not a reason to turn it down.
+
+| Robot level in the mic | "Stop talking." | "Stop." | "What's your battery at?" |
+| --- | --- | --- | --- |
+| 0.3 | **lost**: commit is the robot's line only | **lost** | **lost** |
+| 0.1 | **lost** | **lost** | **lost** |
+| 0.03 | only in a partial; the commit is the robot's words | only in a partial | not run |
+| 0.01 | commit "Sure. The kitchen is- Stop talking." | partial only; commit is the robot's words | not run |
+
+Scribe follows the louder voice. When the robot's leaked speech is close to the person's level, the person's words disappear from the transcript entirely. When it is quieter, the person's words appear but glued onto the robot's. A partial may be the only sign of a stop. This may be part of why Voice1's barge-in is poor. How much the robot actually leaks after the ReSpeaker's echo cancellation is unknown until the in-room echo check, so this goes on Arlen's list, not into the core.
+
+### The hosted search protocol (live provider)
+
+From three captured searches and one each of plain answer, function call, image and failure, with `gpt-6-luna`, reasoning `none`:
+
+- **The model does speak before searching, when the prompt asks it to.** The preamble ("Let me check.") is its own `message` item at `output_index` 0, first text at 0.5–0.8 s. Then the `web_search_call` item at index 1: `in_progress`, `searching`, `completed`, taking 0.5–1.5 s. Then the answer as a second message at index 2. So the "let me check" line can come from the prompt.
+- **Every text delta names its item**: `item_id`, `output_index`, `content_index`, plus `sequence_number`. A search finishing part-way through a response shows as `web_search_call.completed` followed by a new `output_item.added` for a message, which is where the chain starts a new piece.
+- **The answer text has Markdown and citation links** (`[source](https://…)`, `**bold**`), which must be cleaned before Flash says them.
+- **Function arguments arrive split** over about 13 `function_call_arguments.delta` events; the whole arguments are in `output_item.done`.
+- **First text:** plain answer 1.7 s (first call of the session), image 0.31 s, function call 0.6 s.
+- **Failure** captured only as an error at `create` (404 for an unknown model). No failure part-way through a stream was captured.
+
+### Hosted search makes Voice1's whole request slow (live provider)
+
+These captures used short prompts. With Voice1's real request (its 11 KB system prompt, sixteen functions and hosted `web_search`), the first output item took **3.5–7.3 s** in every sample this afternoon (eleven samples, "Tell me a short joke", no search was actually made). The same request without `web_search` took **0.3–0.5 s**. In between: the short prompt with every tool took 0.5–2.8 s, Voice1's prompt with search alone 0.4–1.6 s, and Voice1's prompt with four functions and search 0.5–0.8 s. This is on OpenAI's side and varies over time: the robot's own timeline at 13:09 today showed about 1 s from commit to tool call and 0.9 s from tool to first words, with the same request.
+
+Both engines send this combination, so it does not favour either. But it means a single run's latency mostly measures OpenAI's mood at that hour, and Voice2's 1.2 s gate cannot be met while it lasts. Voice1 and Voice2 must be compared in interleaved runs, never against a stored number.
+
+### Voice1 baseline (live provider, measured from this Mac)
+
+Run: `scripts/voice_rehearsal.py --engine voice1`, Voice1 at 5739fae, the Pi's `voice.json` (gpt-6-luna, iris, VAD 0.6), the fake robot, synthetic speech. Headless, so no wake word: the first prompt stands in for the cold wake. Latency runs from the last word fed to the engine to the first robot sample handed to the loudspeaker. Times are this Mac's network, not the Pi's.
+
+Run `20261220-183947-voice1`, 18:39 today. 11 asked, 9 answered, 2 missed, median 17.0 s, worst 23.5 s, 9 of 9 answers over 3 s.
+
+| Prompt | Heard | Latency | Robot | What it said |
+| --- | --- | --- | --- | --- |
+| battery_en (cold) | "What's your battery at?" | 10.9 s | | motor battery critical, computer 48 % |
+| battery_fr | "Tu as combien de batteries ?" | 8.6 s | | two batteries, in French |
+| joke_en | "Tell me a short joke." | 17.1 s | `express` | a joke |
+| joke_fr | "Raconte-moi une blague." | 7.7 s | | a joke, in French |
+| weather | "What's the weather in Longueuil today?" | 17.0 s | | light snow, −3 °C (searched) |
+| turn_left | "Turn left." | **miss** | | nothing |
+| turn_left_look | "Turn left and tell me what you see." | 23.5 s | `turn` | described the camera scene |
+| kitchen_no_office | "Go to the kitchen." / "No, the office." | **miss** | | nothing |
+| quiet_battery | "What's your battery at？" | 15.2 s | | battery, as above |
+| moon, then battery over it | "Tell me about the moon." | 17.2 s | | **"Goodbye!"** |
+| … battery over it | "What's your battery at?" | 17.9 s | | battery (the robot was silent by then) |
+
+What went wrong, from the event log:
+
+- **Hosted search slowness dominated every answer.** On quiet_battery: commit → `check_health` call 7.2 s, tool → first words 6.5 s. Two Responses calls at about 7 s each. This is the slowness above, not Voice1's own pipeline, and it was worse at 18:39 than at 13:09.
+- **"Turn left." is dropped by Voice1's turn policy**: `commit_decision` gives `too_short_commit` (`min_speculative_words = 3`, `min_speculative_chars = 10` in `src/voice/turn_policy.py`) and nothing else picks it up. Every two-word command with nothing else going on is lost.
+- **"Go to the kitchen. No, the office." does neither.** The kitchen turn started, and 1.7 s later, still with no output, the partial "No, the office." was taken as an explicit interrupt and cancelled it. Its commit was then refused as `interrupt_only`. No trip was asked for at all.
+- **"Tell me about the moon." ended the session.** The model called `end_session` and said "Goodbye!". One sample. The talking-over step had nothing to talk over, so it measured only a second battery question.
+
+Each case here is one sample at one hour, against synthetic speech. The misses are Voice1 logic and repeat by construction. The latencies do not, and the moon goodbye may not.
+
+### Changes to the core in this milestone
+
+None.
+
+### In-room checklist for Arlen (not blocking)
+
+- Record the ten baseline prompts to Voice1 from a fixed position, on another device.
+- Record the prompt list in your own voice.

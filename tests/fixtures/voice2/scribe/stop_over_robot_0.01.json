@@ -1,0 +1,58 @@
+{
+ "synthetic": true,
+ "speech": "stop_over_robot_0.01",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 2.42,
+ "messages": [
+  {
+   "at": 2.082,
+   "message_type": "partial_transcript",
+   "text": "Sure."
+  },
+  {
+   "at": 2.105,
+   "message_type": "partial_transcript",
+   "text": "Sure. The Kitchen-"
+  },
+  {
+   "at": 3.077,
+   "message_type": "partial_transcript",
+   "text": "Stop."
+  },
+  {
+   "at": 3.343,
+   "message_type": "committed_transcript",
+   "text": "Sure. The kitchen is just down the hallway."
+  },
+  {
+   "at": 3.89,
+   "message_type": "partial_transcript",
+   "text": "So"
+  },
+  {
+   "at": 4.916,
+   "message_type": "partial_transcript",
+   "text": "So I'll head there now and"
+  },
+  {
+   "at": 5.965,
+   "message_type": "partial_transcript",
+   "text": "So I'll head there now and let you know what I find."
+  },
+  {
+   "at": 6.893,
+   "message_type": "partial_transcript",
+   "text": "So I'll head there now and let you know what I find when I arrive."
+  },
+  {
+   "at": 7.728,
+   "message_type": "partial_transcript",
+   "text": "So I'll head there now and let you know what I find when I arrive."
+  },
+  {
+   "at": 8.693,
+   "message_type": "partial_transcript",
+   "text": "So I'll head there now and let you know what I find when I arrive."
+  }
+ ]
+}

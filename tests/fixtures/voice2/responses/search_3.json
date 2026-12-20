@@ -1,0 +1,475 @@
+{
+ "model": "gpt-6-luna",
+ "instructions": "You are Bloop, a small robot pet in Longueuil, Quebec, speaking out loud. Keep replies short. When you need to search the web, first say a few words like 'Let me check.' so the person isn't left in silence, then search.",
+ "events": [
+  {
+   "at": 0.363,
+   "response": {
+    "id": "resp_0cdc7cb746a0d62e006b28639a6d9887d29d7e7d8aa2265759",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 0,
+   "type": "response.created"
+  },
+  {
+   "at": 0.364,
+   "response": {
+    "id": "resp_0cdc7cb746a0d62e006b28639a6d9887d29d7e7d8aa2265759",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 1,
+   "type": "response.in_progress"
+  },
+  {
+   "at": 0.524,
+   "item": {
+    "id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "commentary"
+   },
+   "output_index": 0,
+   "sequence_number": 2,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 0.526,
+   "content_index": 0,
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 3,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 0.537,
+   "content_index": 0,
+   "delta": "Je",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 4,
+   "type": "response.output_text.delta",
+   "obfuscation": "idfJSVlvMYI7hm"
+  },
+  {
+   "at": 0.537,
+   "content_index": 0,
+   "delta": " vér",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 5,
+   "type": "response.output_text.delta",
+   "obfuscation": "fcBYU3wAXt5h"
+  },
+  {
+   "at": 0.537,
+   "content_index": 0,
+   "delta": "ifie",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 6,
+   "type": "response.output_text.delta",
+   "obfuscation": "XVdClTBvuCPo"
+  },
+  {
+   "at": 0.553,
+   "content_index": 0,
+   "delta": " la",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 7,
+   "type": "response.output_text.delta",
+   "obfuscation": "1qXNLCKnpggfO"
+  },
+  {
+   "at": 0.553,
+   "content_index": 0,
+   "delta": " météo",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 8,
+   "type": "response.output_text.delta",
+   "obfuscation": "JOH5CN4wHq"
+  },
+  {
+   "at": 0.572,
+   "content_index": 0,
+   "delta": " à",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 9,
+   "type": "response.output_text.delta",
+   "obfuscation": "QlG8SSKsIBwZvD"
+  },
+  {
+   "at": 0.578,
+   "content_index": 0,
+   "delta": " Long",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 10,
+   "type": "response.output_text.delta",
+   "obfuscation": "GiGW7Nu9c19"
+  },
+  {
+   "at": 0.579,
+   "content_index": 0,
+   "delta": "ue",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 11,
+   "type": "response.output_text.delta",
+   "obfuscation": "hIjxLJ5WOdAB6R"
+  },
+  {
+   "at": 0.583,
+   "content_index": 0,
+   "delta": "uil",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 12,
+   "type": "response.output_text.delta",
+   "obfuscation": "iIKCcQbma7msw"
+  },
+  {
+   "at": 0.596,
+   "content_index": 0,
+   "delta": " pour",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 13,
+   "type": "response.output_text.delta",
+   "obfuscation": "Sv6XuSPYeMQ"
+  },
+  {
+   "at": 0.599,
+   "content_index": 0,
+   "delta": " aujourd",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 14,
+   "type": "response.output_text.delta",
+   "obfuscation": "I9MHGz8B"
+  },
+  {
+   "at": 0.599,
+   "content_index": 0,
+   "delta": "’hui",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 15,
+   "type": "response.output_text.delta",
+   "obfuscation": "8OLQ4rkKCDKc"
+  },
+  {
+   "at": 0.599,
+   "content_index": 0,
+   "delta": ".",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 16,
+   "type": "response.output_text.delta",
+   "obfuscation": "iUe82f7G4d1yB40"
+  },
+  {
+   "at": 0.714,
+   "content_index": 0,
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 17,
+   "text": "Je vérifie la météo à Longueuil pour aujourd’hui.",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 0.715,
+   "content_index": 0,
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "Je vérifie la météo à Longueuil pour aujourd’hui.",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 18,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 0.715,
+   "item": {
+    "id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+    "content": [
+     {
+      "annotations": [],
+      "text": "Je vérifie la météo à Longueuil pour aujourd’hui.",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "commentary"
+   },
+   "output_index": 0,
+   "sequence_number": 19,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 0.717,
+   "item": {
+    "id": "ws_0cdc7cb746a0d62e006b28639afbac87d2b6b4afadeac77fde",
+    "action": null,
+    "status": "in_progress",
+    "type": "web_search_call"
+   },
+   "output_index": 1,
+   "sequence_number": 20,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 0.718,
+   "item_id": "ws_0cdc7cb746a0d62e006b28639afbac87d2b6b4afadeac77fde",
+   "output_index": 1,
+   "sequence_number": 21,
+   "type": "response.web_search_call.in_progress"
+  },
+  {
+   "at": 0.812,
+   "item_id": "ws_0cdc7cb746a0d62e006b28639afbac87d2b6b4afadeac77fde",
+   "output_index": 1,
+   "sequence_number": 22,
+   "type": "response.web_search_call.searching"
+  },
+  {
+   "at": 1.329,
+   "item_id": "ws_0cdc7cb746a0d62e006b28639afbac87d2b6b4afadeac77fde",
+   "output_index": 1,
+   "sequence_number": 23,
+   "type": "response.web_search_call.completed"
+  },
+  {
+   "at": 1.329,
+   "item": {
+    "id": "ws_0cdc7cb746a0d62e006b28639afbac87d2b6b4afadeac77fde",
+    "action": {
+     "query": "weather: Longueuil, Quebec, Canada",
+     "type": "search",
+     "queries": [
+      "weather: Longueuil, Quebec, Canada"
+     ],
+     "sources": null
+    },
+    "status": "completed",
+    "type": "web_search_call"
+   },
+   "output_index": 1,
+   "sequence_number": 24,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 1.33,
+   "item": {
+    "id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 2,
+   "sequence_number": 25,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 1.331,
+   "content_index": 0,
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+   "output_index": 2,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 26,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 1.591,
+   "content_index": 0,
+   "delta": "À Longueuil, il fait environ",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 27,
+   "type": "response.output_text.delta",
+   "obfuscation": "Bjdf"
+  },
+  {
+   "at": 1.617,
+   "content_index": 0,
+   "delta": " **−3 °C et c’est nuageux**.",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 28,
+   "type": "response.output_text.delta",
+   "obfuscation": "6HCZ"
+  },
+  {
+   "at": 1.653,
+   "content_index": 0,
+   "delta": " Quelques flocons sont prévus en soirée. ",
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 29,
+   "type": "response.output_text.delta",
+   "obfuscation": "ln9zycy"
+  },
+  {
+   "at": 1.762,
+   "content_index": 0,
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 30,
+   "text": "À Longueuil, il fait environ **−3 °C et c’est nuageux**. Quelques flocons sont prévus en soirée. ",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 1.763,
+   "content_index": 0,
+   "item_id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+   "output_index": 2,
+   "part": {
+    "annotations": [],
+    "text": "À Longueuil, il fait environ **−3 °C et c’est nuageux**. Quelques flocons sont prévus en soirée. ",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 31,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 1.764,
+   "item": {
+    "id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+    "content": [
+     {
+      "annotations": [],
+      "text": "À Longueuil, il fait environ **−3 °C et c’est nuageux**. Quelques flocons sont prévus en soirée. ",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 2,
+   "sequence_number": 32,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 1.802,
+   "response": {
+    "id": "resp_0cdc7cb746a0d62e006b28639a6d9887d29d7e7d8aa2265759",
+    "status": "completed",
+    "error": null,
+    "output": [
+     {
+      "id": "msg_0cdc7cb746a0d62e006b28639ad59c87d2b2b7b82943c321e5",
+      "content": [
+       {
+        "annotations": [],
+        "text": "Je vérifie la météo à Longueuil pour aujourd’hui.",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "commentary"
+     },
+     {
+      "id": "ws_0cdc7cb746a0d62e006b28639afbac87d2b6b4afadeac77fde",
+      "action": {
+       "query": "weather: Longueuil, Quebec, Canada",
+       "type": "search",
+       "queries": [
+        "weather: Longueuil, Quebec, Canada"
+       ],
+       "sources": null
+      },
+      "status": "completed",
+      "type": "web_search_call"
+     },
+     {
+      "id": "msg_0cdc7cb746a0d62e006b28639ba3ac87d28efc7dbaa06161b5",
+      "content": [
+       {
+        "annotations": [],
+        "text": "À Longueuil, il fait environ **−3 °C et c’est nuageux**. Quelques flocons sont prévus en soirée. ",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "final_answer"
+     }
+    ],
+    "usage": {
+     "input_tokens": 4802,
+     "input_tokens_details": {
+      "cached_tokens": 4493,
+      "cache_write_tokens": 15,
+      "cache_write_tokens_details": {
+       "ttl_12h_tokens": 0,
+       "ttl_30m_tokens": 15
+      }
+     },
+     "output_tokens": 103,
+     "output_tokens_details": {
+      "reasoning_tokens": 35
+     },
+     "total_tokens": 4905
+    }
+   },
+   "sequence_number": 33,
+   "type": "response.completed"
+  }
+ ]
+}

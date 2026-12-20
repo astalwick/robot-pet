@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "arrete_toi",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.2,
+ "messages": [
+  {
+   "at": 2.093,
+   "message_type": "committed_transcript",
+   "text": "Arrête-toi."
+  }
+ ]
+}

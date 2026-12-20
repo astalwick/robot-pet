@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "turn_left",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.22,
+ "messages": [
+  {
+   "at": 2.094,
+   "message_type": "committed_transcript",
+   "text": "Turn left."
+  }
+ ]
+}

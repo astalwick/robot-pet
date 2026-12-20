@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "forward_one",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.72,
+ "messages": [
+  {
+   "at": 2.096,
+   "message_type": "partial_transcript",
+   "text": "Moet-"
+  },
+  {
+   "at": 2.098,
+   "message_type": "partial_transcript",
+   "text": "Move forward one meter."
+  },
+  {
+   "at": 2.475,
+   "message_type": "committed_transcript",
+   "text": "Move forward one meter."
+  }
+ ]
+}

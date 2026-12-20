@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "kitchen_no_office",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 3.78,
+ "messages": [
+  {
+   "at": 2.081,
+   "message_type": "committed_transcript",
+   "text": "Go to the kitchen."
+  },
+  {
+   "at": 3.691,
+   "message_type": "partial_transcript",
+   "text": "No, the"
+  },
+  {
+   "at": 4.561,
+   "message_type": "committed_transcript",
+   "text": "No, the office."
+  }
+ ]
+}

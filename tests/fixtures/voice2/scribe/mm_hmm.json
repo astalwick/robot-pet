@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "mm_hmm",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 0.98,
+ "messages": [
+  {
+   "at": 1.714,
+   "message_type": "committed_transcript",
+   "text": "Угу."
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "actually_wait",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.4,
+ "messages": [
+  {
+   "at": 2.082,
+   "message_type": "committed_transcript",
+   "text": "Actually, wait."
+  }
+ ]
+}

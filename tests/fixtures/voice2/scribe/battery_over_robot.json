@@ -1,0 +1,53 @@
+{
+ "synthetic": true,
+ "speech": "battery_over_robot",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 3.08,
+ "messages": [
+  {
+   "at": 2.083,
+   "message_type": "partial_transcript",
+   "text": "Sure."
+  },
+  {
+   "at": 2.098,
+   "message_type": "partial_transcript",
+   "text": "Sure. The K"
+  },
+  {
+   "at": 2.951,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is just- What's your battery-"
+  },
+  {
+   "at": 3.888,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is just- What's your battery at? So I'll-"
+  },
+  {
+   "at": 4.106,
+   "message_type": "committed_transcript",
+   "text": "Sure. The kitchen is just- What's your battery at? So I'll head-"
+  },
+  {
+   "at": 4.9,
+   "message_type": "partial_transcript",
+   "text": "... there now."
+  },
+  {
+   "at": 5.906,
+   "message_type": "partial_transcript",
+   "text": "... there now and let you know what I find"
+  },
+  {
+   "at": 6.955,
+   "message_type": "partial_transcript",
+   "text": "... there now and let you know what I find when I arrive."
+  },
+  {
+   "at": 7.303,
+   "message_type": "committed_transcript",
+   "text": "... there now and let you know what I find when I arrive."
+  }
+ ]
+}

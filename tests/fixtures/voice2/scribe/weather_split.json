@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "weather_split",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 3.8,
+ "messages": [
+  {
+   "at": 2.09,
+   "message_type": "committed_transcript",
+   "text": "What's the weather?"
+  },
+  {
+   "at": 3.786,
+   "message_type": "partial_transcript",
+   "text": "In Longueuil,"
+  },
+  {
+   "at": 4.503,
+   "message_type": "committed_transcript",
+   "text": "In Longueuil today?"
+  }
+ ]
+}

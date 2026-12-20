@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "goodbye",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.08,
+ "messages": [
+  {
+   "at": 1.906,
+   "message_type": "committed_transcript",
+   "text": "Goodbye."
+  }
+ ]
+}

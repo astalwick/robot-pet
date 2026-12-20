@@ -1,0 +1,190 @@
+{
+ "model": "gpt-6-luna",
+ "instructions": "Keep replies to one sentence.",
+ "events": [
+  {
+   "at": 0.252,
+   "response": {
+    "id": "resp_05e87b8154dfc4f1006b28639c436c87d293c459bfb5311d18",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 0,
+   "type": "response.created"
+  },
+  {
+   "at": 0.253,
+   "response": {
+    "id": "resp_05e87b8154dfc4f1006b28639c436c87d293c459bfb5311d18",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 1,
+   "type": "response.in_progress"
+  },
+  {
+   "at": 0.31,
+   "item": {
+    "id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 0,
+   "sequence_number": 2,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 0.311,
+   "content_index": 0,
+   "item_id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 3,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 0.311,
+   "content_index": 0,
+   "delta": "It",
+   "item_id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 4,
+   "type": "response.output_text.delta",
+   "obfuscation": "BwB2xdUqpwPmDp"
+  },
+  {
+   "at": 0.337,
+   "content_index": 0,
+   "delta": "’s",
+   "item_id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 5,
+   "type": "response.output_text.delta",
+   "obfuscation": "7zzqI2wVXDt43x"
+  },
+  {
+   "at": 0.337,
+   "content_index": 0,
+   "delta": " red",
+   "item_id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 6,
+   "type": "response.output_text.delta",
+   "obfuscation": "j9uQ9c3MMUh5"
+  },
+  {
+   "at": 0.337,
+   "content_index": 0,
+   "delta": ".",
+   "item_id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 7,
+   "type": "response.output_text.delta",
+   "obfuscation": "VVsiwogoqyr2aB0"
+  },
+  {
+   "at": 0.444,
+   "content_index": 0,
+   "item_id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 8,
+   "text": "It’s red.",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 0.444,
+   "content_index": 0,
+   "item_id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "It’s red.",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 9,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 0.444,
+   "item": {
+    "id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+    "content": [
+     {
+      "annotations": [],
+      "text": "It’s red.",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 0,
+   "sequence_number": 10,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 0.445,
+   "response": {
+    "id": "resp_05e87b8154dfc4f1006b28639c436c87d293c459bfb5311d18",
+    "status": "completed",
+    "error": null,
+    "output": [
+     {
+      "id": "msg_05e87b8154dfc4f1006b28639c786487d2a20287720d9a4c89",
+      "content": [
+       {
+        "annotations": [],
+        "text": "It’s red.",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "final_answer"
+     }
+    ],
+    "usage": {
+     "input_tokens": 23,
+     "input_tokens_details": {
+      "cached_tokens": 0,
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+       "ttl_30m_tokens": 0,
+       "ttl_12h_tokens": 0
+      }
+     },
+     "output_tokens": 8,
+     "output_tokens_details": {
+      "reasoning_tokens": 0
+     },
+     "total_tokens": 31
+    }
+   },
+   "sequence_number": 11,
+   "type": "response.completed"
+  }
+ ]
+}

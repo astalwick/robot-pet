@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "joke_fr",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.66,
+ "messages": [
+  {
+   "at": 2.085,
+   "message_type": "partial_transcript",
+   "text": "Raconte-moi."
+  },
+  {
+   "at": 2.103,
+   "message_type": "partial_transcript",
+   "text": "Raconte-moi une blague."
+  },
+  {
+   "at": 2.563,
+   "message_type": "committed_transcript",
+   "text": "Raconte-moi une blague."
+  }
+ ]
+}

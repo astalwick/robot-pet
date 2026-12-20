@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "au_revoir",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.22,
+ "messages": [
+  {
+   "at": 2.096,
+   "message_type": "committed_transcript",
+   "text": "Au revoir."
+  }
+ ]
+}

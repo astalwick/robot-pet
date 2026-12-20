@@ -1,0 +1,13 @@
+{
+ "synthetic": true,
+ "speech": "narrete_pas",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.14,
+ "messages": [
+  {
+   "at": 1.906,
+   "message_type": "committed_transcript",
+   "text": "N'arrête pas."
+  }
+ ]
+}

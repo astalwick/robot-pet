@@ -5,7 +5,6 @@ conversation, the speaker and the wheels are the real ones.
 """
 
 import asyncio
-import json
 import logging
 import os
 import sys
@@ -15,84 +14,13 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from voice2 import words
 from voice2.conversation import Conversation, Request
 from voice2.speaker import Speaker
 from voice2.wheels import Wheels
-
-
-class FakeAudio:
-    """The loudspeaker. A line stays in the air until `finish` is set."""
-
-    def __init__(self):
-        self.heard = []     # lines that played to the end
-        self.in_air = None
-        self.finish = asyncio.Event()
-        self.finish.set()
-
-    async def begin_playback(self):
-        self.in_air = ""
-        return 1
-
-    async def write_output(self, pcm):
-        self.in_air += pcm.decode()
-
-    async def end_playback(self, playback_id):
-        await self.finish.wait()
-        self.heard.append(self.in_air)
-        self.in_air = None
-
-    def stop_playback_now(self):
-        self.in_air = None
-
-
-async def synthesize(text):
-    yield text.encode()
-
-
-class FakeRobot:
-    """The motion bridge and the nav node: two sockets that note what they were sent."""
-
-    async def start(self, folder):
-        self.sent = []      # every message, in the order it arrived
-        self.goal = None
-        self.nav_lock = False
-        self.move_end = asyncio.get_running_loop().create_future()  # a move answers when this is set
-        self.motion_socket = os.path.join(folder, "motion.sock")
-        self.nav_socket = os.path.join(folder, "nav.sock")
-        self.servers = [
-            await asyncio.start_unix_server(self.serve_motion, self.motion_socket),
-            await asyncio.start_unix_server(self.serve_nav, self.nav_socket),
-        ]
-
-    def names(self):
-        return [message.get("tool") or message["cmd"] for message in self.sent if message.get("cmd") != "nav_status"]
-
-    async def serve_motion(self, reader, writer):
-        message = json.loads(await reader.readline())
-        self.sent.append(message)
-        if message["tool"] in ("stop", "cancel"):
-            if not self.move_end.done():
-                self.move_end.set_result({"ok": False, "error": "stopped"})
-            reply = {"ok": True}
-        else:
-            self.move_end = asyncio.get_running_loop().create_future()
-            reply = await self.move_end
-        writer.write((json.dumps(reply) + "\n").encode())
-        writer.close()
-
-    async def serve_nav(self, reader, writer):
-        message = json.loads(await reader.readline())
-        self.sent.append(message)
-        reply = {"ok": True, "nav_lock": self.nav_lock, "goal": self.goal}
-        if message["cmd"] == "navigate_to":
-            self.goal = {"target": message["place"], "state": "navigating"}
-            reply = {"ok": True, "accepted": True, "goal": self.goal}
-        elif message["cmd"] in ("nav_cancel", "nav_stop") and self.goal:
-            self.goal = {**self.goal, "state": "cancelled"}
-        writer.write((json.dumps(reply) + "\n").encode())
-        writer.close()
+from voice2_sim import FakeAudio, FakeRobot, synthesize
 
 
 class Voice2Test(unittest.IsolatedAsyncioTestCase):
@@ -116,8 +44,7 @@ class Voice2Test(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.loop.cancel()
-        for server in self.robot.servers:
-            server.close()
+        self.robot.close()
 
     async def think(self, request, model_input):
         self.told.append(model_input)
@@ -638,7 +565,7 @@ class WheelsTest(Voice2Test):
         await self.a_moment()
 
         self.assertEqual(self.robot.names(), ["cancel", "nav_cancel", "move", "cancel", "nav_cancel", "navigate_to"])
-        self.assertEqual(self.reply, {"ok": False, "error": "stopped"})
+        self.assertEqual(self.reply, {"ok": False, "error": "cancelled"})
         forward, kitchen = self.conversation.requests
         self.assertIn("[ended: the person asked for something else, for “Go forward.”]", self.conversation.record)
         self.assertEqual(self.audio.heard, ["On my way."])

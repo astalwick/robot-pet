@@ -1,0 +1,58 @@
+{
+ "synthetic": true,
+ "speech": "stop_talking_over_robot_0.01",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 2.78,
+ "messages": [
+  {
+   "at": 1.965,
+   "message_type": "partial_transcript",
+   "text": "Sure."
+  },
+  {
+   "at": 1.978,
+   "message_type": "partial_transcript",
+   "text": "Sure. The k"
+  },
+  {
+   "at": 2.965,
+   "message_type": "partial_transcript",
+   "text": "Stop talking."
+  },
+  {
+   "at": 3.58,
+   "message_type": "committed_transcript",
+   "text": "Sure. The kitchen is- Stop talking."
+  },
+  {
+   "at": 4.28,
+   "message_type": "partial_transcript",
+   "text": "So I'll head-"
+  },
+  {
+   "at": 5.179,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let"
+  },
+  {
+   "at": 6.18,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let you know what I find when"
+  },
+  {
+   "at": 6.983,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let you know what I find when I arrive."
+  },
+  {
+   "at": 7.991,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let you know what I find when I arrive."
+  },
+  {
+   "at": 8.998,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let you know what I find when I arrive."
+  }
+ ]
+}

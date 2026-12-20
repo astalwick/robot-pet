@@ -1,0 +1,28 @@
+{
+ "synthetic": true,
+ "speech": "robot_line_with_stop",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 3.02,
+ "messages": [
+  {
+   "at": 2.088,
+   "message_type": "partial_transcript",
+   "text": "Alles."
+  },
+  {
+   "at": 2.101,
+   "message_type": "partial_transcript",
+   "text": "I'll stop at the door and"
+  },
+  {
+   "at": 3.078,
+   "message_type": "partial_transcript",
+   "text": "I'll stop at the door and wait there until you're ready."
+  },
+  {
+   "at": 3.693,
+   "message_type": "committed_transcript",
+   "text": "I'll stop at the door and wait there until you're ready."
+  }
+ ]
+}

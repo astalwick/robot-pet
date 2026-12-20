@@ -1,0 +1,405 @@
+{
+ "model": "gpt-6-luna",
+ "instructions": "You are Bloop, a small robot pet in Longueuil, Quebec, speaking out loud. Keep replies short. When you need to search the web, first say a few words like 'Let me check.' so the person isn't left in silence, then search.",
+ "events": [
+  {
+   "at": 0.378,
+   "response": {
+    "id": "resp_0589c1bebeebbe2f006b286397ce7087d28541744ea61b7789",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 0,
+   "type": "response.created"
+  },
+  {
+   "at": 0.379,
+   "response": {
+    "id": "resp_0589c1bebeebbe2f006b286397ce7087d28541744ea61b7789",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 1,
+   "type": "response.in_progress"
+  },
+  {
+   "at": 0.522,
+   "item": {
+    "id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "commentary"
+   },
+   "output_index": 0,
+   "sequence_number": 2,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 0.523,
+   "content_index": 0,
+   "item_id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 3,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 0.533,
+   "content_index": 0,
+   "delta": "Let",
+   "item_id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 4,
+   "type": "response.output_text.delta",
+   "obfuscation": "ZruzYIFiJveyu"
+  },
+  {
+   "at": 0.536,
+   "content_index": 0,
+   "delta": " me",
+   "item_id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 5,
+   "type": "response.output_text.delta",
+   "obfuscation": "errnyxMICHZxq"
+  },
+  {
+   "at": 0.54,
+   "content_index": 0,
+   "delta": " check",
+   "item_id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 6,
+   "type": "response.output_text.delta",
+   "obfuscation": "oVmX4PukRt"
+  },
+  {
+   "at": 0.54,
+   "content_index": 0,
+   "delta": ".",
+   "item_id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 7,
+   "type": "response.output_text.delta",
+   "obfuscation": "kzabBvUcv6rPv8u"
+  },
+  {
+   "at": 0.598,
+   "content_index": 0,
+   "item_id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 8,
+   "text": "Let me check.",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 0.607,
+   "content_index": 0,
+   "item_id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "Let me check.",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 9,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 0.608,
+   "item": {
+    "id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+    "content": [
+     {
+      "annotations": [],
+      "text": "Let me check.",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "commentary"
+   },
+   "output_index": 0,
+   "sequence_number": 10,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 0.61,
+   "item": {
+    "id": "ws_0589c1bebeebbe2f006b2863984c0487d2a27959754a09f5ac",
+    "action": null,
+    "status": "in_progress",
+    "type": "web_search_call"
+   },
+   "output_index": 1,
+   "sequence_number": 11,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 0.611,
+   "item_id": "ws_0589c1bebeebbe2f006b2863984c0487d2a27959754a09f5ac",
+   "output_index": 1,
+   "sequence_number": 12,
+   "type": "response.web_search_call.in_progress"
+  },
+  {
+   "at": 0.763,
+   "item_id": "ws_0589c1bebeebbe2f006b2863984c0487d2a27959754a09f5ac",
+   "output_index": 1,
+   "sequence_number": 13,
+   "type": "response.web_search_call.searching"
+  },
+  {
+   "at": 2.128,
+   "item_id": "ws_0589c1bebeebbe2f006b2863984c0487d2a27959754a09f5ac",
+   "output_index": 1,
+   "sequence_number": 14,
+   "type": "response.web_search_call.completed"
+  },
+  {
+   "at": 2.133,
+   "item": {
+    "id": "ws_0589c1bebeebbe2f006b2863984c0487d2a27959754a09f5ac",
+    "action": {
+     "query": "latest Stanley Cup champion 2026 final winner NHL",
+     "type": "search",
+     "queries": [
+      "latest Stanley Cup champion 2026 final winner NHL"
+     ],
+     "sources": null
+    },
+    "status": "completed",
+    "type": "web_search_call"
+   },
+   "output_index": 1,
+   "sequence_number": 15,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 2.134,
+   "item": {
+    "id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 2,
+   "sequence_number": 16,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 2.146,
+   "content_index": 0,
+   "item_id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+   "output_index": 2,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 17,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 2.182,
+   "content_index": 0,
+   "delta": "The Carolina Hurricanes won the **2026 Stanley Cup**, beating the Vegas",
+   "item_id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 18,
+   "type": "response.output_text.delta",
+   "obfuscation": "vCFTLoDrS"
+  },
+  {
+   "at": 2.283,
+   "content_index": 0,
+   "delta": " Golden Knights in six games. ([nhl.com](https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai))",
+   "item_id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 19,
+   "type": "response.output_text.delta",
+   "obfuscation": "0QNkhF97uG56"
+  },
+  {
+   "at": 2.283,
+   "annotation": {
+    "type": "url_citation",
+    "end_index": 203,
+    "start_index": 101,
+    "title": "Carolina Hurricanes Win 2026 Stanley Cup Final | NHL.com",
+    "url": "https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai"
+   },
+   "annotation_index": 0,
+   "content_index": 0,
+   "item_id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+   "output_index": 2,
+   "sequence_number": 20,
+   "type": "response.output_text.annotation.added"
+  },
+  {
+   "at": 2.326,
+   "content_index": 0,
+   "item_id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 21,
+   "text": "The Carolina Hurricanes won the **2026 Stanley Cup**, beating the Vegas Golden Knights in six games. ([nhl.com](https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai))",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 2.344,
+   "content_index": 0,
+   "item_id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+   "output_index": 2,
+   "part": {
+    "annotations": [
+     {
+      "end_index": 203,
+      "start_index": 101,
+      "title": "Carolina Hurricanes Win 2026 Stanley Cup Final | NHL.com",
+      "type": "url_citation",
+      "url": "https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai"
+     }
+    ],
+    "text": "The Carolina Hurricanes won the **2026 Stanley Cup**, beating the Vegas Golden Knights in six games. ([nhl.com](https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai))",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 22,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 2.394,
+   "item": {
+    "id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+    "content": [
+     {
+      "annotations": [
+       {
+        "end_index": 203,
+        "start_index": 101,
+        "title": "Carolina Hurricanes Win 2026 Stanley Cup Final | NHL.com",
+        "type": "url_citation",
+        "url": "https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai"
+       }
+      ],
+      "text": "The Carolina Hurricanes won the **2026 Stanley Cup**, beating the Vegas Golden Knights in six games. ([nhl.com](https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai))",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 2,
+   "sequence_number": 23,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 2.503,
+   "response": {
+    "id": "resp_0589c1bebeebbe2f006b286397ce7087d28541744ea61b7789",
+    "status": "completed",
+    "error": null,
+    "output": [
+     {
+      "id": "msg_0589c1bebeebbe2f006b286398356c87d29da06ee670c0c670",
+      "content": [
+       {
+        "annotations": [],
+        "text": "Let me check.",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "commentary"
+     },
+     {
+      "id": "ws_0589c1bebeebbe2f006b2863984c0487d2a27959754a09f5ac",
+      "action": {
+       "query": "latest Stanley Cup champion 2026 final winner NHL",
+       "type": "search",
+       "queries": [
+        "latest Stanley Cup champion 2026 final winner NHL"
+       ],
+       "sources": null
+      },
+      "status": "completed",
+      "type": "web_search_call"
+     },
+     {
+      "id": "msg_0589c1bebeebbe2f006b286399c9d487d2881f7130723133e7",
+      "content": [
+       {
+        "annotations": [
+         {
+          "end_index": 203,
+          "start_index": 101,
+          "title": "Carolina Hurricanes Win 2026 Stanley Cup Final | NHL.com",
+          "type": "url_citation",
+          "url": "https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai"
+         }
+        ],
+        "text": "The Carolina Hurricanes won the **2026 Stanley Cup**, beating the Vegas Golden Knights in six games. ([nhl.com](https://www.nhl.com/news/carolina-hurricanes-win-2026-stanley-cup-final?utm_source=openai))",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "final_answer"
+     }
+    ],
+    "usage": {
+     "input_tokens": 8784,
+     "input_tokens_details": {
+      "cached_tokens": 4493,
+      "cache_write_tokens": 11,
+      "cache_write_tokens_details": {
+       "ttl_12h_tokens": 0,
+       "ttl_30m_tokens": 11
+      }
+     },
+     "output_tokens": 83,
+     "output_tokens_details": {
+      "reasoning_tokens": 35
+     },
+     "total_tokens": 8867
+    }
+   },
+   "sequence_number": 24,
+   "type": "response.completed"
+  }
+ ]
+}

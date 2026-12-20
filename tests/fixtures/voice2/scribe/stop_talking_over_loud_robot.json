@@ -1,0 +1,48 @@
+{
+ "synthetic": true,
+ "speech": "stop_talking_over_loud_robot",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 2.78,
+ "messages": [
+  {
+   "at": 2.096,
+   "message_type": "partial_transcript",
+   "text": "Sure."
+  },
+  {
+   "at": 2.096,
+   "message_type": "partial_transcript",
+   "text": "Sure. The K"
+  },
+  {
+   "at": 2.953,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is just half a mile-"
+  },
+  {
+   "at": 3.897,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is just down the hallway, so I'll-"
+  },
+  {
+   "at": 4.885,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is just down the hallway, so I'll head there now and"
+  },
+  {
+   "at": 5.893,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is just down the hallway, so I'll head there now and let you know what I find."
+  },
+  {
+   "at": 6.894,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is just down the hallway, so I'll head there now and let you know what I find when I arrive."
+  },
+  {
+   "at": 7.34,
+   "message_type": "committed_transcript",
+   "text": "Sure. The kitchen is just down the hallway, so I'll head there now and let you know what I find when I arrive."
+  }
+ ]
+}

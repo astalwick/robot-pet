@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "turn_left_look",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 2.26,
+ "messages": [
+  {
+   "at": 2.08,
+   "message_type": "partial_transcript",
+   "text": "Turn."
+  },
+  {
+   "at": 2.106,
+   "message_type": "partial_transcript",
+   "text": "Turn left and tell me what you see."
+  },
+  {
+   "at": 3.085,
+   "message_type": "committed_transcript",
+   "text": "Turn left and tell me what you see."
+  }
+ ]
+}

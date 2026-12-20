@@ -1,0 +1,53 @@
+{
+ "synthetic": true,
+ "speech": "stop_talking_over_robot_0.03",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 2.78,
+ "messages": [
+  {
+   "at": 2.095,
+   "message_type": "partial_transcript",
+   "text": "Sure."
+  },
+  {
+   "at": 2.095,
+   "message_type": "partial_transcript",
+   "text": "Sure. The K"
+  },
+  {
+   "at": 3.14,
+   "message_type": "partial_transcript",
+   "text": "Sure. The kitchen is- Stop talking."
+  },
+  {
+   "at": 3.665,
+   "message_type": "committed_transcript",
+   "text": "Sure. The kitchen is- Stop talking."
+  },
+  {
+   "at": 4.268,
+   "message_type": "partial_transcript",
+   "text": "So I'll head"
+  },
+  {
+   "at": 5.263,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let"
+  },
+  {
+   "at": 6.287,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let you know what I find when"
+  },
+  {
+   "at": 7.07,
+   "message_type": "partial_transcript",
+   "text": "So, I'll head there now and let you know what I find when I arrive."
+  },
+  {
+   "at": 7.335,
+   "message_type": "committed_transcript",
+   "text": "So, I'll head there now and let you know what I find when I arrive."
+  }
+ ]
+}

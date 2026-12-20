@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "stop_stop_stop",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.58,
+ "messages": [
+  {
+   "at": 2.078,
+   "message_type": "partial_transcript",
+   "text": "Sta op."
+  },
+  {
+   "at": 2.096,
+   "message_type": "partial_transcript",
+   "text": "Stop, stop, stop."
+  },
+  {
+   "at": 2.501,
+   "message_type": "committed_transcript",
+   "text": "Stop, stop, stop."
+  }
+ ]
+}

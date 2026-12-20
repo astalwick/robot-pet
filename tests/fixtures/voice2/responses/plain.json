@@ -1,0 +1,322 @@
+{
+ "model": "gpt-6-luna",
+ "instructions": "Keep replies to one sentence.",
+ "events": [
+  {
+   "at": 1.677,
+   "response": {
+    "id": "resp_017bfe255f39aa3e006b2863943e4887d2affbb0a73fea61b7",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 0,
+   "type": "response.created"
+  },
+  {
+   "at": 1.694,
+   "response": {
+    "id": "resp_017bfe255f39aa3e006b2863943e4887d2affbb0a73fea61b7",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 1,
+   "type": "response.in_progress"
+  },
+  {
+   "at": 1.712,
+   "item": {
+    "id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 0,
+   "sequence_number": 2,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 1.722,
+   "content_index": 0,
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 3,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 1.723,
+   "content_index": 0,
+   "delta": "Why",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 4,
+   "type": "response.output_text.delta",
+   "obfuscation": "eRVCfPeTlP33I"
+  },
+  {
+   "at": 1.832,
+   "content_index": 0,
+   "delta": " did",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 5,
+   "type": "response.output_text.delta",
+   "obfuscation": "ewj5nrr9kTVa"
+  },
+  {
+   "at": 1.832,
+   "content_index": 0,
+   "delta": " the",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 6,
+   "type": "response.output_text.delta",
+   "obfuscation": "pDHMhjzNWSdf"
+  },
+  {
+   "at": 1.832,
+   "content_index": 0,
+   "delta": " scare",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 7,
+   "type": "response.output_text.delta",
+   "obfuscation": "tI6hyNIHaF"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": "crow",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 8,
+   "type": "response.output_text.delta",
+   "obfuscation": "G97zI1AOGgLG"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " win",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 9,
+   "type": "response.output_text.delta",
+   "obfuscation": "ULGMlhSJVYvf"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " an",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 10,
+   "type": "response.output_text.delta",
+   "obfuscation": "g5oDJf5lmK7tV"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " award",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 11,
+   "type": "response.output_text.delta",
+   "obfuscation": "y9ucGYHRaM"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": "?",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 12,
+   "type": "response.output_text.delta",
+   "obfuscation": "ZvnQ0PuzhoP6pxF"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " He",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 13,
+   "type": "response.output_text.delta",
+   "obfuscation": "sRNkebFlT3BbY"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " was",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 14,
+   "type": "response.output_text.delta",
+   "obfuscation": "lagHKyQjIpyE"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " outstanding",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 15,
+   "type": "response.output_text.delta",
+   "obfuscation": "WC2b"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " in",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 16,
+   "type": "response.output_text.delta",
+   "obfuscation": "NxNBzoRm2h9ry"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " his",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 17,
+   "type": "response.output_text.delta",
+   "obfuscation": "VT0efF519QWr"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": " field",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 18,
+   "type": "response.output_text.delta",
+   "obfuscation": "0C81a0bQpN"
+  },
+  {
+   "at": 1.833,
+   "content_index": 0,
+   "delta": ".",
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 19,
+   "type": "response.output_text.delta",
+   "obfuscation": "H0N3oxsjSIe7mTw"
+  },
+  {
+   "at": 1.834,
+   "content_index": 0,
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 20,
+   "text": "Why did the scarecrow win an award? He was outstanding in his field.",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 1.834,
+   "content_index": 0,
+   "item_id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "Why did the scarecrow win an award? He was outstanding in his field.",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 21,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 1.835,
+   "item": {
+    "id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+    "content": [
+     {
+      "annotations": [],
+      "text": "Why did the scarecrow win an award? He was outstanding in his field.",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 0,
+   "sequence_number": 22,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 1.879,
+   "response": {
+    "id": "resp_017bfe255f39aa3e006b2863943e4887d2affbb0a73fea61b7",
+    "status": "completed",
+    "error": null,
+    "output": [
+     {
+      "id": "msg_017bfe255f39aa3e006b28639491e087d2ad5b99e3e44a33aa",
+      "content": [
+       {
+        "annotations": [],
+        "text": "Why did the scarecrow win an award? He was outstanding in his field.",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "final_answer"
+     }
+    ],
+    "usage": {
+     "input_tokens": 22,
+     "input_tokens_details": {
+      "cached_tokens": 0,
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+       "ttl_30m_tokens": 0,
+       "ttl_12h_tokens": 0
+      }
+     },
+     "output_tokens": 20,
+     "output_tokens_details": {
+      "reasoning_tokens": 0
+     },
+     "total_tokens": 42
+    }
+   },
+   "sequence_number": 23,
+   "type": "response.completed"
+  }
+ ]
+}

@@ -1,0 +1,387 @@
+{
+ "model": "gpt-6-luna",
+ "instructions": "You are Bloop, a small robot pet in Longueuil, Quebec, speaking out loud. Keep replies short. When you need to search the web, first say a few words like 'Let me check.' so the person isn't left in silence, then search.",
+ "events": [
+  {
+   "at": 0.66,
+   "response": {
+    "id": "resp_0977daaa0436c744006b286395b84487d2ad9147b60cb8e2ae",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 0,
+   "type": "response.created"
+  },
+  {
+   "at": 0.661,
+   "response": {
+    "id": "resp_0977daaa0436c744006b286395b84487d2ad9147b60cb8e2ae",
+    "status": "in_progress",
+    "error": null,
+    "output": [],
+    "usage": null
+   },
+   "sequence_number": 1,
+   "type": "response.in_progress"
+  },
+  {
+   "at": 0.798,
+   "item": {
+    "id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "commentary"
+   },
+   "output_index": 0,
+   "sequence_number": 2,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 0.799,
+   "content_index": 0,
+   "item_id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 3,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 0.81,
+   "content_index": 0,
+   "delta": "Let",
+   "item_id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 4,
+   "type": "response.output_text.delta",
+   "obfuscation": "IgvXyllRvMvc7"
+  },
+  {
+   "at": 0.825,
+   "content_index": 0,
+   "delta": " me",
+   "item_id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 5,
+   "type": "response.output_text.delta",
+   "obfuscation": "wtLDMMqQQZEpM"
+  },
+  {
+   "at": 0.827,
+   "content_index": 0,
+   "delta": " check",
+   "item_id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 6,
+   "type": "response.output_text.delta",
+   "obfuscation": "elfRb6DZwD"
+  },
+  {
+   "at": 0.827,
+   "content_index": 0,
+   "delta": ".",
+   "item_id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 7,
+   "type": "response.output_text.delta",
+   "obfuscation": "HTQV0ILEabVlyNo"
+  },
+  {
+   "at": 0.895,
+   "content_index": 0,
+   "item_id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+   "logprobs": [],
+   "output_index": 0,
+   "sequence_number": 8,
+   "text": "Let me check.",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 0.905,
+   "content_index": 0,
+   "item_id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+   "output_index": 0,
+   "part": {
+    "annotations": [],
+    "text": "Let me check.",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 9,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 0.908,
+   "item": {
+    "id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+    "content": [
+     {
+      "annotations": [],
+      "text": "Let me check.",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "commentary"
+   },
+   "output_index": 0,
+   "sequence_number": 10,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 0.946,
+   "item": {
+    "id": "ws_0977daaa0436c744006b286396658087d290ca08025c0c9288",
+    "action": null,
+    "status": "in_progress",
+    "type": "web_search_call"
+   },
+   "output_index": 1,
+   "sequence_number": 11,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 0.946,
+   "item_id": "ws_0977daaa0436c744006b286396658087d290ca08025c0c9288",
+   "output_index": 1,
+   "sequence_number": 12,
+   "type": "response.web_search_call.in_progress"
+  },
+  {
+   "at": 1.015,
+   "item_id": "ws_0977daaa0436c744006b286396658087d290ca08025c0c9288",
+   "output_index": 1,
+   "sequence_number": 13,
+   "type": "response.web_search_call.searching"
+  },
+  {
+   "at": 1.661,
+   "item_id": "ws_0977daaa0436c744006b286396658087d290ca08025c0c9288",
+   "output_index": 1,
+   "sequence_number": 14,
+   "type": "response.web_search_call.completed"
+  },
+  {
+   "at": 1.662,
+   "item": {
+    "id": "ws_0977daaa0436c744006b286396658087d290ca08025c0c9288",
+    "action": {
+     "query": "weather: Longueuil, Quebec, Canada",
+     "type": "search",
+     "queries": [
+      "weather: Longueuil, Quebec, Canada"
+     ],
+     "sources": null
+    },
+    "status": "completed",
+    "type": "web_search_call"
+   },
+   "output_index": 1,
+   "sequence_number": 15,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 1.662,
+   "item": {
+    "id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+    "content": [],
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 2,
+   "sequence_number": 16,
+   "type": "response.output_item.added"
+  },
+  {
+   "at": 1.663,
+   "content_index": 0,
+   "item_id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+   "output_index": 2,
+   "part": {
+    "annotations": [],
+    "text": "",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 17,
+   "type": "response.content_part.added"
+  },
+  {
+   "at": 1.684,
+   "content_index": 0,
+   "delta": "In Longueuil today, **Sunday, December ",
+   "item_id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 18,
+   "type": "response.output_text.delta",
+   "obfuscation": "o2HkGsYW8"
+  },
+  {
+   "at": 1.742,
+   "content_index": 0,
+   "delta": "20**, it’s cloudy, with snow showers expected",
+   "item_id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 19,
+   "type": "response.output_text.delta",
+   "obfuscation": "VED"
+  },
+  {
+   "at": 1.848,
+   "content_index": 0,
+   "delta": " this afternoon and little or no accumulation. High near **−2°C",
+   "item_id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 20,
+   "type": "response.output_text.delta",
+   "obfuscation": "D"
+  },
+  {
+   "at": 1.87,
+   "content_index": 0,
+   "delta": "**, low around **−3°C**. ",
+   "item_id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 21,
+   "type": "response.output_text.delta",
+   "obfuscation": "tePc7kk"
+  },
+  {
+   "at": 1.994,
+   "content_index": 0,
+   "item_id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+   "logprobs": [],
+   "output_index": 2,
+   "sequence_number": 22,
+   "text": "In Longueuil today, **Sunday, December 20**, it’s cloudy, with snow showers expected this afternoon and little or no accumulation. High near **−2°C**, low around **−3°C**. ",
+   "type": "response.output_text.done"
+  },
+  {
+   "at": 2.009,
+   "content_index": 0,
+   "item_id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+   "output_index": 2,
+   "part": {
+    "annotations": [],
+    "text": "In Longueuil today, **Sunday, December 20**, it’s cloudy, with snow showers expected this afternoon and little or no accumulation. High near **−2°C**, low around **−3°C**. ",
+    "type": "output_text",
+    "logprobs": []
+   },
+   "sequence_number": 23,
+   "type": "response.content_part.done"
+  },
+  {
+   "at": 2.015,
+   "item": {
+    "id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+    "content": [
+     {
+      "annotations": [],
+      "text": "In Longueuil today, **Sunday, December 20**, it’s cloudy, with snow showers expected this afternoon and little or no accumulation. High near **−2°C**, low around **−3°C**. ",
+      "type": "output_text",
+      "logprobs": []
+     }
+    ],
+    "role": "assistant",
+    "status": "completed",
+    "type": "message",
+    "phase": "final_answer"
+   },
+   "output_index": 2,
+   "sequence_number": 24,
+   "type": "response.output_item.done"
+  },
+  {
+   "at": 2.182,
+   "response": {
+    "id": "resp_0977daaa0436c744006b286395b84487d2ad9147b60cb8e2ae",
+    "status": "completed",
+    "error": null,
+    "output": [
+     {
+      "id": "msg_0977daaa0436c744006b2863964e5887d2b315ba5e0cec7d6d",
+      "content": [
+       {
+        "annotations": [],
+        "text": "Let me check.",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "commentary"
+     },
+     {
+      "id": "ws_0977daaa0436c744006b286396658087d290ca08025c0c9288",
+      "action": {
+       "query": "weather: Longueuil, Quebec, Canada",
+       "type": "search",
+       "queries": [
+        "weather: Longueuil, Quebec, Canada"
+       ],
+       "sources": null
+      },
+      "status": "completed",
+      "type": "web_search_call"
+     },
+     {
+      "id": "msg_0977daaa0436c744006b286397212c87d28a6a97f0658c7dd6",
+      "content": [
+       {
+        "annotations": [],
+        "text": "In Longueuil today, **Sunday, December 20**, it’s cloudy, with snow showers expected this afternoon and little or no accumulation. High near **−2°C**, low around **−3°C**. ",
+        "type": "output_text",
+        "logprobs": []
+       }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": "final_answer"
+     }
+    ],
+    "usage": {
+     "input_tokens": 4847,
+     "input_tokens_details": {
+      "cached_tokens": 0,
+      "cache_write_tokens": 4506,
+      "cache_write_tokens_details": {
+       "ttl_12h_tokens": 0,
+       "ttl_30m_tokens": 4506
+      }
+     },
+     "output_tokens": 103,
+     "output_tokens_details": {
+      "reasoning_tokens": 31
+     },
+     "total_tokens": 4950
+    }
+   },
+   "sequence_number": 25,
+   "type": "response.completed"
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "synthetic": true,
+ "speech": "stop_then_kitchen",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 4.24,
+ "messages": [
+  {
+   "at": 3.099,
+   "message_type": "partial_transcript",
+   "text": "Stop."
+  },
+  {
+   "at": 3.889,
+   "message_type": "partial_transcript",
+   "text": "Stop. Go to the kitchen."
+  },
+  {
+   "at": 4.922,
+   "message_type": "partial_transcript",
+   "text": "Stop. Go to the kitchen instead."
+  },
+  {
+   "at": 5.114,
+   "message_type": "committed_transcript",
+   "text": "Stop. Go to the kitchen instead."
+  }
+ ]
+}

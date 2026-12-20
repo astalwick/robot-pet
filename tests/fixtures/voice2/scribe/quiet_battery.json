@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "quiet_battery",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.58,
+ "messages": [
+  {
+   "at": 2.081,
+   "message_type": "partial_transcript",
+   "text": "What's your name?"
+  },
+  {
+   "at": 2.094,
+   "message_type": "partial_transcript",
+   "text": "What's your battery at?"
+  },
+  {
+   "at": 2.558,
+   "message_type": "committed_transcript",
+   "text": "What's your battery at？"
+  }
+ ]
+}

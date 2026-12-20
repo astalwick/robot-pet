@@ -1,0 +1,23 @@
+{
+ "synthetic": true,
+ "speech": "joke_en",
+ "vad_silence_threshold_secs": 0.6,
+ "speech_ends_at": 1.6,
+ "messages": [
+  {
+   "at": 2.1,
+   "message_type": "partial_transcript",
+   "text": "Tell me."
+  },
+  {
+   "at": 2.114,
+   "message_type": "partial_transcript",
+   "text": "Tell me a short joke."
+  },
+  {
+   "at": 2.556,
+   "message_type": "committed_transcript",
+   "text": "Tell me a short joke."
+  }
+ ]
+}

@@ -341,6 +341,11 @@ class TelemetryMessagesTest(unittest.TestCase):
         self.assertEqual(message["barge_in_event_count"], 2)
         self.assertEqual(message["barge_in_last_event"], "commit: explicit_interrupt")
 
+    def test_voice_update_names_the_engine_and_voice1_is_the_default(self):
+        audio = dict(input_device="hw:0,0", output_device="plughw:0,0", sample_rate=16000, capture_channels=6, capture_channel_index=1)
+        self.assertEqual(voice_update(enabled=True, status="listening", **audio)["engine"], "voice1")
+        self.assertEqual(voice_update(enabled=True, status="listening", engine="voice2", **audio)["engine"], "voice2")
+
     def test_voice_update_omits_doa_when_absent_and_carries_it_when_present(self):
         without_doa = voice_update(
             enabled=True,

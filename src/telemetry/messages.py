@@ -564,12 +564,14 @@ def voice_update(
     scribe_open_count: int | None = None,
     scribe_last_error: str | None = None,
     false_starts: int | None = None,
+    engine: str = "voice1",
     now: float | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "type": "source_update",
         "source": "voice",
         "time": now if now is not None else time.time(),
+        "engine": engine,
         "enabled": enabled,
         "status": status,
         "input_device": input_device,

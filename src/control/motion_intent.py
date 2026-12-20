@@ -19,6 +19,7 @@ import math
 import os
 import socket
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -509,16 +510,27 @@ class MotionIntentBridge:
     runs through the executor and reports the outcome via the returned callback.
     The reply comes when the motion finishes, so a caller that issues a motion
     cannot start another action until this one is done.
+
+    A request may say when the person asked for it, as `heard_at` on this
+    machine's monotonic clock. A tagged request heard at or before the latest
+    stop is refused, so a move asked for just before "stop" cannot start after
+    it. Requests without `heard_at` (the dashboard, Voice1) work as before.
     """
 
     INTENT_MAX_SECONDS = MOTION_INTENT_REPLY_TIMEOUT_SECONDS
     _ACCEPT_TIMEOUT = 0.5
+    _CANCEL_TIMEOUT = 2.0
 
-    def __init__(self, socket_path: str) -> None:
+    def __init__(self, socket_path: str, clock: Callable[[], float] = time.monotonic) -> None:
         self.socket_path = socket_path
+        self.clock = clock
         self._lock = threading.Lock()
         self._pending: dict[str, Any] | None = None
+        self._running: dict[str, Any] | None = None    # the entry the main loop took last
         self._stop_requested = False
+        # Starts now, so a request that was heard before a restart is refused.
+        self._latest_stop_at = clock()
+        self._cancel_requests: list[threading.Event] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._server: socket.socket | None = None
@@ -560,6 +572,8 @@ class MotionIntentBridge:
                 return None
             entry = self._pending
             self._pending = None
+            self._running = entry
+            heard_before_stop = self._heard_before_stop(entry["request"])
 
         done_event: threading.Event = entry["done_event"]
         holder: list[dict[str, Any] | None] = entry["holder"]
@@ -568,6 +582,9 @@ class MotionIntentBridge:
             holder[0] = response
             done_event.set()
 
+        if heard_before_stop:
+            complete({"ok": False, "error": "stopped"})
+            return None
         return entry["request"], complete
 
     def take_stop(self) -> bool:
@@ -578,17 +595,37 @@ class MotionIntentBridge:
             self._stop_requested = False
             return True
 
+    def take_cancels(self) -> list[threading.Event]:
+        """The cancel requests waiting for the main loop. Set each one once the running move has ended."""
+        with self._lock:
+            cancels = self._cancel_requests
+            self._cancel_requests = []
+            return cancels
+
+    def _heard_before_stop(self, request: dict[str, Any]) -> bool:
+        heard_at = request.get("heard_at")
+        return heard_at is not None and heard_at <= self._latest_stop_at
+
     def discard_pending(self) -> None:
         """Drop a queued request that has not started yet, replying that it was stopped.
 
         A stop cancels the active move, but a request can also be sitting in the single
         pending slot waiting to start. Without this, the loop would stop the robot and
         then immediately begin the queued move on the next tick.
+
+        A request tagged as heard after the stop stays: the person asked for it
+        after saying stop, and it only got here before the stop's tick.
         """
-        pending = self.take_pending()
-        if pending is not None:
-            _, complete = pending
-            complete({"ok": False, "error": "stopped"})
+        with self._lock:
+            entry = self._pending
+            if entry is None:
+                return
+            heard_at = entry["request"].get("heard_at")
+            if heard_at is not None and heard_at > self._latest_stop_at:
+                return
+            self._pending = None
+        entry["holder"][0] = {"ok": False, "error": "stopped"}
+        entry["done_event"].set()
 
     def _serve(self) -> None:
         while not self._stop.is_set():
@@ -639,13 +676,38 @@ class MotionIntentBridge:
             return
 
         tool = request.get("tool", "")
+        heard_at = request.get("heard_at")
+        valid_heard_at = heard_at is None or (
+            isinstance(heard_at, (int, float)) and not isinstance(heard_at, bool) and math.isfinite(heard_at)
+        )
         # Stop is a fast-path: it must take effect even while a motion is in flight,
         # so it never queues behind the single _pending slot. The main loop picks up
-        # the flag on its next tick and cancels whatever is moving.
+        # the flag on its next tick and cancels whatever is moving. A stop always
+        # stops, even with a bad heard_at: then it counts from now.
         if tool == "stop":
             with self._lock:
                 self._stop_requested = True
+                stop_at = heard_at if heard_at is not None and valid_heard_at else self.clock()
+                self._latest_stop_at = max(self._latest_stop_at, stop_at)
             self._send(conn, {"ok": True, "result": "stopping"})
+            return
+        if not valid_heard_at:
+            self._send(conn, {"ok": False, "error": "invalid_heard_at"})
+            return
+        # Cancel ends the running move, and answers once that move has answered,
+        # so the caller can send the next move straight away.
+        if tool == "cancel":
+            with self._lock:
+                running = self._running
+                if running is None or running["replied"].is_set():
+                    running = None
+                else:
+                    cancelled = threading.Event()
+                    self._cancel_requests.append(cancelled)
+            if running is not None:
+                cancelled.wait(timeout=self._CANCEL_TIMEOUT)
+                running["replied"].wait(timeout=self._CANCEL_TIMEOUT)
+            self._send(conn, {"ok": True, "result": "cancelled"})
             return
         if tool not in KNOWN_TOOLS:
             self._send(conn, {"ok": False, "error": "unknown_tool"})
@@ -692,24 +754,30 @@ class MotionIntentBridge:
 
         done_event = threading.Event()
         holder: list[dict[str, Any] | None] = [None]
-        entry = {"request": request, "done_event": done_event, "holder": holder}
+        entry = {"request": request, "done_event": done_event, "holder": holder, "replied": threading.Event()}
         with self._lock:
+            if self._heard_before_stop(request):
+                self._send(conn, {"ok": False, "error": "stopped"})
+                return
             if self._pending is not None:
                 self._send(conn, {"ok": False, "error": "busy"})
                 return
             self._pending = entry
 
-        if not done_event.wait(timeout=self.INTENT_MAX_SECONDS):
-            # Only withdraw our own request. The main loop may have taken it
-            # already, and another connection's request may now hold the slot.
-            with self._lock:
-                if self._pending is entry:
-                    self._pending = None
-            self._send(conn, {"ok": False, "error": "internal_timeout"})
-            return
+        try:
+            if not done_event.wait(timeout=self.INTENT_MAX_SECONDS):
+                # Only withdraw our own request. The main loop may have taken it
+                # already, and another connection's request may now hold the slot.
+                with self._lock:
+                    if self._pending is entry:
+                        self._pending = None
+                self._send(conn, {"ok": False, "error": "internal_timeout"})
+                return
 
-        response = holder[0] or {"ok": False, "error": "no_response"}
-        self._send(conn, response)
+            response = holder[0] or {"ok": False, "error": "no_response"}
+            self._send(conn, response)
+        finally:
+            entry["replied"].set()
 
     def _send(self, conn: socket.socket, response: dict[str, Any]) -> None:
         payload = (json.dumps(response, separators=(",", ":")) + "\n").encode("utf-8")

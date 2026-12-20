@@ -278,10 +278,11 @@ These are the only changes to the services that move the robot. Each one leaves 
 
 **Motion bridge, `src/control/motion_intent.py`.**
 
-- A request may carry `"heard_at"`, a number. Anything else in that field is rejected as `invalid_heard_at`.
+- A request may carry `"heard_at"`, a finite number. Anything else in that field is rejected as `invalid_heard_at`, except on a `stop`: a stop always stops, and one with a bad `heard_at` counts from the bridge's clock.
 - The bridge keeps `_latest_stop_at`. It starts at the bridge's own start time, so a request that predates a restarted receiver is refused.
 - `stop` sets the stop flag and, under the same lock, raises `_latest_stop_at` to the stop's `heard_at`, or to the bridge's clock for an untagged stop. This happens even when nothing is moving.
 - A tagged command whose `heard_at` is at or before `_latest_stop_at` is refused with `{"ok": false, "error": "stopped"}`. The check runs under the existing lock, before the pending slot is filled, and again when the pending entry is taken.
+- On the stop's tick, the waiting request is thrown away as before, unless it is tagged as heard after the stop. "Stop. Turn left." can put the turn in the slot before the motion service has got to the stop, and the turn was asked for afterwards.
 - A new `cancel` command ends the running move with the error `cancelled`. **It replies only after that move has ended and its own reply has been sent**, and at once when nothing is running. It does not touch `_latest_stop_at`. `Wheels.take` relies on this: it sends the replacement as soon as `cancel` replies.
 - The bridge takes a `clock` argument defaulting to `time.monotonic`, as the motion service already does.
 
@@ -291,7 +292,8 @@ These are the only changes to the services that move the robot. Each one leaves 
 
 - `status()` adds `"nav_lock"`.
 - The node keeps `latest_stop_at`, starting at its own start time.
-- A new `nav_stop` command with `heard_at` cancels any trip with the reason `stopped` and raises `latest_stop_at`, under `trip_lock`, whether or not a trip is open.
+- A new `nav_stop` command with `heard_at` cancels any trip with the reason `stopped` and raises `latest_stop_at`, under `trip_lock`, whether or not a trip is open. Like the bridge's stop, it always stops; a bad or missing `heard_at` counts from now.
+- A `navigate_to` with a `heard_at` that is not a finite number is refused as `invalid_heard_at`.
 - A `navigate_to` carrying a `heard_at` at or before `latest_stop_at` is refused with `{"ok": true, "accepted": false, "reason": "stopped"}`, under `trip_lock`, before a trip is created.
 
 Both processes run on the same Pi and read the same monotonic clock, so no clock synchronization is involved.

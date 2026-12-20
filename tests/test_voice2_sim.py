@@ -30,6 +30,7 @@ class RealRobot:
 
     def __init__(self, folder):
         self.motion_socket = os.path.join(folder, "motion.sock")
+        self.motor = None   # opened by the motion service when a move wants the wheels
         self.runner = MotionRunner(
             MotionConfig(
                 loop_interval=0.02,
@@ -37,11 +38,18 @@ class RealRobot:
                 telemetry_subscribe_socket=os.path.join(folder, "telemetry.sock"),
                 motion_intent_socket=self.motion_socket,
             ),
-            motor_factory=FakeMotor,
+            motor_factory=self.open_motor,
             telemetry_publisher=lambda *_args: True,
         )
         self.thread = threading.Thread(target=self.runner.run_forever, daemon=True)
         self.thread.start()
+
+    def open_motor(self):
+        self.motor = FakeMotor()
+        return self.motor
+
+    def wheels_turned(self):
+        return self.motor is not None and any(command != (0, 0) for command in self.motor.commands)
 
     def move_running(self):
         return self.runner.pending_intent_complete is not None
@@ -155,6 +163,30 @@ class MotionSocketTest(unittest.IsolatedAsyncioTestCase):
         from_sim, from_real = await self.both(scenario)
         self.assertEqual(from_sim, from_real)
         self.assertEqual(from_real, [{"ok": True, "result": "stopping"}, {"ok": True, "result": "completed"}])
+
+    async def test_cancel_answers_after_the_running_move_has_answered(self):
+        async def scenario(robot):
+            move = asyncio.create_task(self.ask(robot, TURN))
+            await self.until(robot.move_running)
+            cancel = await self.ask(robot, {"tool": "cancel"})
+            # The move's reply is already on its way, so it lands at once.
+            return [cancel, await asyncio.wait_for(move, 0.1)]
+
+        from_sim, from_real = await self.both(scenario)
+        self.assertEqual(from_sim, from_real)
+        self.assertEqual(from_real, [{"ok": True, "result": "cancelled"}, {"ok": False, "error": "cancelled"}])
+
+    async def test_cancel_with_nothing_running_answers_at_once_and_the_next_move_runs(self):
+        async def scenario(robot):
+            cancel = await asyncio.wait_for(self.ask(robot, {"tool": "cancel"}), 0.1)
+            move = asyncio.create_task(self.ask(robot, TURN))
+            await self.until(robot.move_running)
+            await robot.end_move()
+            return [cancel, await move]
+
+        from_sim, from_real = await self.both(scenario)
+        self.assertEqual(from_sim, from_real)
+        self.assertEqual(from_real, [{"ok": True, "result": "cancelled"}, {"ok": True, "result": "completed"}])
 
 
 if __name__ == "__main__":

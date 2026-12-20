@@ -309,6 +309,10 @@ class NavNode(Node):
         # trip, so they do it under trip_lock (taken inside pose_lock, never
         # around it; reentrant, as a replacement cancels the old trip).
         self.trip_lock = threading.RLock()
+        # A navigate_to that says it was heard (heard_at, on this Pi's monotonic
+        # clock) at or before the latest nav_stop is refused. Starting at our own
+        # start refuses one heard before a restart.
+        self.latest_stop_at = self.started
         self.goal: dict | None = None
         self.held_since = 0.0
         self.held_before_s = 0.0
@@ -878,6 +882,7 @@ class NavNode(Node):
             "places": self.places,
             "motor_power_requested": self.navigating(),
             "goal": self.goal,
+            "nav_lock": self.nav_lock,
             "barriers": self.barriers,
             "learned": None if self.tally is None else {"visits": self.tally["visits"], "last_closed": self.tally["last_closed"] or None, "updates_maps": self.updates_maps()},
         }
@@ -1163,6 +1168,15 @@ class NavNode(Node):
                 return {"ok": False, "error": "not_learning"}
             self.forget_asked = True
             return {"ok": True, "accepted": True}
+        if cmd == "nav_stop":
+            # a stop always stops; without a usable heard_at it counts from now
+            heard_at = request.get("heard_at")
+            if not usable_heard_at(heard_at):
+                heard_at = time.monotonic()
+            with self.trip_lock:
+                self.latest_stop_at = max(self.latest_stop_at, heard_at)
+                self.cancel_goal("stopped")
+            return {"ok": True, "accepted": True}
         if cmd == "nav_cancel":
             if not self.navigating():
                 return {"ok": True, "accepted": False, "reason": "no_goal"}
@@ -1422,6 +1436,9 @@ class NavNode(Node):
 
     def navigate_to(self, request: dict) -> dict:
         """Open a trip to a saved place or a map x, y. It starts held."""
+        heard_at = request.get("heard_at")
+        if heard_at is not None and not usable_heard_at(heard_at):
+            return {"ok": False, "error": "invalid_heard_at"}
         place_name = request.get("place")
         if place_name is not None:
             place = self.places.get(place_name)
@@ -1444,6 +1461,8 @@ class NavNode(Node):
         if self.busy.locked():
             return {"ok": True, "accepted": False, "reason": self.activity or "busy"}
         with self.trip_lock:
+            if heard_at is not None and heard_at <= self.latest_stop_at:
+                return {"ok": True, "accepted": False, "reason": "stopped"}
             if self.nav_lock:
                 return {"ok": True, "accepted": False, "reason": "wheels_busy"}
             if place_name is not None and self.navigating() and self.goal["target"] == place_name:
@@ -1574,6 +1593,10 @@ class NavNode(Node):
             if self.goal_handle is not None:
                 self.goal_handle.cancel_goal_async()
             self.end_goal("cancelled", reason)
+
+
+def usable_heard_at(heard_at) -> bool:
+    return isinstance(heard_at, (int, float)) and not isinstance(heard_at, bool) and math.isfinite(heard_at)
 
 
 def build_parser() -> argparse.ArgumentParser:

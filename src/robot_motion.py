@@ -346,7 +346,7 @@ class MotionRunner:
             self.intent_bridge = None
 
     def _intent_bridge_factory(self) -> MotionIntentBridge:
-        return MotionIntentBridge(self.config.motion_intent_socket)
+        return MotionIntentBridge(self.config.motion_intent_socket, clock=self.clock)
 
     def _wait_for_roboclaw(self) -> Any:
         # Keep the last stop reason visible while reconnecting. This is the first
@@ -356,6 +356,7 @@ class MotionRunner:
         while not self.stop_requested:
             now = self.clock()
             self._service_stop_requests()
+            self._service_cancel_requests()
             self._service_intent_requests(now)
             self._fail_intent_if_roboclaw_wait_timed_out(now)
             drive = self._twist_drive_command()
@@ -410,6 +411,7 @@ class MotionRunner:
             now = cycle_started
             self.loop_samples.append(now)
             stop_serviced = self._service_stop_requests()
+            self._service_cancel_requests()
             self._service_intent_requests(now)
             # Encoders every tick so /odom and TF track the robot at loop rate;
             # slam_toolbox interpolates the pose from TF for every lidar scan.
@@ -806,6 +808,19 @@ class MotionRunner:
         self.intent_bridge.discard_pending()
         self._hold_nav_lock()
         return True
+
+    def _service_cancel_requests(self) -> None:
+        # A cancel ends the running move so the voice can start the next one. Unlike
+        # a stop it leaves a waiting request alone, and refuses nothing later.
+        if self.intent_bridge is None:
+            return
+        cancels = self.intent_bridge.take_cancels()
+        if not cancels:
+            return
+        self.intent_executor.cancel()
+        self._fail_pending_intent("cancelled")
+        for cancelled in cancels:
+            cancelled.set()
 
     def nav_lock_active(self) -> bool:
         """True while a voice/agent intent owns the wheels, and for a moment

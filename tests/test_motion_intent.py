@@ -907,6 +907,116 @@ class MotionIntentBridgeTest(unittest.TestCase):
         thread.join(timeout=2.0)
         self.assertEqual(holder[0], {"ok": False, "error": "preempted_by_gamepad"})
 
+    # heard_at: when the person asked, on this machine's monotonic clock
+
+    def test_a_move_heard_at_or_before_the_latest_stop_is_refused(self):
+        stop_heard_at = time.monotonic() + 10
+        request_motion_intent(self.socket_path, "stop", timeout=2.0, heard_at=stop_heard_at)
+        self.assertTrue(self.bridge.take_stop())
+
+        for heard_at in (stop_heard_at - 1, stop_heard_at):
+            self.assertEqual(
+                request_motion_intent(self.socket_path, "move", timeout=2.0, distance_meters=0.5, heard_at=heard_at),
+                {"ok": False, "error": "stopped"},
+            )
+
+        thread, holder = self._send_request_threaded("move", distance_meters=0.5, heard_at=stop_heard_at + 1)
+        request, complete = self._take_pending()
+        self.assertEqual(request["heard_at"], stop_heard_at + 1)
+        complete({"ok": True, "result": "completed"})
+        thread.join(timeout=2.0)
+        self.assertEqual(holder[0], {"ok": True, "result": "completed"})
+
+    def test_a_stop_that_lands_after_the_move_is_queued_still_refuses_it(self):
+        # The move waits in the slot; the stop arrives before the main loop takes it.
+        heard_at = time.monotonic() + 10
+        thread, holder = self._send_request_threaded("move", distance_meters=0.5, heard_at=heard_at)
+        deadline = time.monotonic() + 2.0
+        while self.bridge._pending is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        request_motion_intent(self.socket_path, "stop", timeout=2.0, heard_at=heard_at + 0.1)
+
+        self.assertIsNone(self.bridge.take_pending())
+        thread.join(timeout=2.0)
+        self.assertEqual(holder[0], {"ok": False, "error": "stopped"})
+
+    def test_a_move_heard_after_the_stop_survives_the_stop_tick(self):
+        # "Stop. Turn left.": the turn can land in the slot before the main loop
+        # gets to the stop. Only what was heard before the stop is thrown away.
+        stop_heard_at = time.monotonic() + 10
+        request_motion_intent(self.socket_path, "stop", timeout=2.0, heard_at=stop_heard_at)
+        thread, holder = self._send_request_threaded("move", distance_meters=0.5, heard_at=stop_heard_at + 1)
+        deadline = time.monotonic() + 2.0
+        while self.bridge._pending is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        self.assertTrue(self.bridge.take_stop())
+        self.bridge.discard_pending()
+        request, complete = self._take_pending()
+        self.assertEqual(request["heard_at"], stop_heard_at + 1)
+        complete({"ok": True, "result": "completed"})
+        thread.join(timeout=2.0)
+        self.assertEqual(holder[0], {"ok": True, "result": "completed"})
+
+    def test_a_move_heard_before_the_bridge_started_is_refused(self):
+        heard_before_restart = time.monotonic() - 1
+        self.assertEqual(
+            request_motion_intent(self.socket_path, "move", timeout=2.0, distance_meters=0.5, heard_at=heard_before_restart),
+            {"ok": False, "error": "stopped"},
+        )
+
+    def test_a_bad_heard_at_is_refused_on_a_move_but_a_stop_still_stops_from_now(self):
+        for heard_at in ("now", True, float("nan"), float("inf")):
+            self.assertEqual(
+                request_motion_intent(self.socket_path, "move", timeout=2.0, distance_meters=0.5, heard_at=heard_at),
+                {"ok": False, "error": "invalid_heard_at"},
+            )
+
+        heard_before_stop = time.monotonic()
+        self.assertEqual(
+            request_motion_intent(self.socket_path, "stop", timeout=2.0, heard_at="now"),
+            {"ok": True, "result": "stopping"},
+        )
+        self.assertTrue(self.bridge.take_stop())
+        self.assertEqual(
+            request_motion_intent(self.socket_path, "move", timeout=2.0, distance_meters=0.5, heard_at=heard_before_stop),
+            {"ok": False, "error": "stopped"},
+        )
+
+    def test_cancel_with_nothing_running_answers_at_once(self):
+        self.assertEqual(request_motion_intent(self.socket_path, "cancel", timeout=0.5), {"ok": True, "result": "cancelled"})
+        self.assertEqual(self.bridge.take_cancels(), [])
+
+    def test_cancel_answers_only_after_the_running_move_has_answered(self):
+        replies = []
+        move_thread = threading.Thread(
+            target=lambda: replies.append(("move", request_motion_intent(self.socket_path, "move", timeout=2.0, distance_meters=0.5)))
+        )
+        move_thread.start()
+        _, complete = self._take_pending()
+        cancel_thread = threading.Thread(
+            target=lambda: replies.append(("cancel", request_motion_intent(self.socket_path, "cancel", timeout=2.0)))
+        )
+        cancel_thread.start()
+
+        cancels = []
+        deadline = time.monotonic() + 2.0
+        while not cancels and time.monotonic() < deadline:
+            cancels = self.bridge.take_cancels()
+            time.sleep(0.01)
+        self.assertEqual(len(cancels), 1)
+        self.assertEqual(replies, [])
+
+        # What the main loop does: end the move, then say the cancel is done.
+        complete({"ok": False, "error": "cancelled"})
+        cancels[0].set()
+        move_thread.join(timeout=2.0)
+        cancel_thread.join(timeout=2.0)
+        self.assertEqual(replies, [
+            ("move", {"ok": False, "error": "cancelled"}),
+            ("cancel", {"ok": True, "result": "cancelled"}),
+        ])
+
 
 class MotionIntentClientErrorTest(unittest.TestCase):
     def test_missing_socket_returns_motion_socket_missing(self):

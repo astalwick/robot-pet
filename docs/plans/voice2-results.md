@@ -34,7 +34,7 @@ All test speech so far is synthetic: a stock ElevenLabs voice ("George"), not th
 | One move runs, one waits, a third is busy | busy, completed, completed | same |
 | A stop with a move running and one waiting | stopping, stopped, stopped | same |
 | A stop with nothing running holds nothing back | stopping, then the next move completes | same |
-| `cancel` replies after the move has ended | modelled | **untested** until milestone 1 adds `cancel` to the bridge |
+| `cancel` replies after the move has ended | modelled | checked in milestone 1, below |
 
 ### What the Scribe captures say about the core's guesses (live provider, synthetic speech)
 
@@ -114,3 +114,42 @@ None.
 
 - Record the ten baseline prompts to Voice1 from a fixed position, on another device.
 - Record the prompt list in your own voice.
+
+## Milestone 1: receivers
+
+**Commit:** see `git log` for "Voice2 M1".
+
+**What changed in the services that move the robot.** Untagged requests, which is all Voice1 and the dashboard send, behave as before: every existing test passes unchanged.
+
+- Motion bridge (`src/control/motion_intent.py`): `heard_at` on any request, a stop mark that starts at the bridge's own start, the check before the slot is filled and again when the motion service takes the entry, and `cancel`, which replies after the running move's own reply has gone out. A stop always stops: one with a bad `heard_at` counts from the bridge's clock instead of being refused.
+- One change the plan did not list, found by `test_stop_ordering`: on the stop's tick the bridge threw away whatever waited in the slot. "Stop. Turn left." could put the turn there before the motion service got to the stop, and the turn was lost as `stopped` although it was asked for after the stop. The slot now keeps a request tagged as heard after the stop. Untagged requests are thrown away as before.
+- Motion service (`src/robot_motion.py`): services `cancel` every cycle, both in the motor loop and while waiting for the motor board.
+- Nav node (`src/ros_nodes/nav_node.py`): `nav_lock` in `nav_status`, a stop mark starting at the node's start, `nav_stop`, and the check in `navigate_to` under `trip_lock` before a trip is created.
+- Telemetry: `voice_update` carries `engine`, `"voice1"` unless told otherwise.
+
+**Tests (simulated, against the real receivers):**
+
+- `tests.test_motion_intent`: tagged moves at or before the stop refused, at the socket and when taken; a move heard before a restart refused; bad `heard_at` refused on a move but a stop still stops; a move heard after the stop survives the stop's tick; `cancel` answers at once when idle, and after the move's reply when not.
+- `tests.test_robot_motion`: `cancel` ends the running move and leaves the waiting one; `cancel` is heard while waiting for the motor board.
+- `tests.test_nav_node`: `nav_stop` ends a driving trip; with no trip it still refuses an older trip arriving later; a trip heard before the node started is refused; untagged trips work after a stop; bad `heard_at` refused on a trip, `nav_stop` still stops.
+- `tests.test_stop_ordering` (new): Voice2's `Wheels` against the real motion service with a fake motor board, and the real nav request handler. A newer request takes the wheels mid-move (the older reply is `cancelled`, `work_ended` posted). A stop mid-move ends it, an older request is refused by `Wheels` and by the bridge, and no non-zero wheel command follows. A connection held open from before the stop and released after the stop's tick is refused and turns no wheel. A request heard after the stop moves. `nav_stop` with no trip refuses a later-arriving older trip. "Stop, then go to the kitchen" waits for `nav_lock` to clear and asks once; a lock held past the limit comes back `wheels_busy`.
+- `tests.test_voice2_sim`: the two `cancel` cases now run against the real bridge too.
+
+**Broken on purpose, then restored.** Each of these made a test fail: no check when the entry is taken; no check at the socket; the slot keeping nothing after a stop; `cancel` not waiting for the move's reply; no `cancel` while waiting for the motor board; no cutoff in `navigate_to`; `nav_stop` not recording its time.
+
+**Not covered here.** Conversation-level cases belong to the core and its fake robot. Speech-only interruption mid-trip is covered there (`test_stop_talking_ends_speech_and_the_trip_carries_on`). A goodbye during a trip, and a battery question in the middle of a two-step move, are **untested**: goodbye ends a session, which only exists from milestone 2, and a two-step move needs the chain. The fake robot does not check `heard_at`; the core checks it before sending, and the receivers' own checks are tested above. A socket acknowledgment is never evidence of halt: wheels stopping on the robot is milestone 4's secured-wheels check.
+
+### Sim parity, updated
+
+| Case | Fake robot | Real bridge, executor, fake motors |
+| --- | --- | --- |
+| `cancel` with a move running | cancelled, then the move's own `cancelled` reply first | same |
+| `cancel` with nothing running | at once, and the next move completes | same |
+
+### Changes to the core in this milestone
+
+None.
+
+### On the robot
+
+DEPLOY_RESULT

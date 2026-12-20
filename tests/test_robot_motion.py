@@ -2,6 +2,8 @@ import os
 import sys
 import logging
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 from collections import deque
@@ -11,6 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from config.sensors import SafetyConfig, SensorEntry, SensorsConfig
 from control.commands import MotionCommand, WheelSpeedCommand
+from control.motion_intent import request_motion_intent
 from control.differential_drive import wheel_qpps_to_body_twist
 from control.safety_gate import Clearances, SafetyState, blocking_reason
 from robot_model import TRACK_WIDTH_METERS
@@ -1264,6 +1267,60 @@ class RobotMotionTest(unittest.TestCase):
         self.assertTrue(runner.nav_lock_active())
         current_time[0] = 12.1
         self.assertFalse(runner.nav_lock_active())
+
+    def test_cancel_ends_the_running_move_then_says_so(self):
+        completed = []
+        runner = self._move_runner(FakeMotor(), 0.5, completed)
+        cancelled = threading.Event()
+
+        class CancelBridge:     # no discard_pending: a cancel must leave the waiting request alone
+            def take_cancels(self):
+                return [cancelled]
+
+        runner.intent_bridge = CancelBridge()
+        runner._service_cancel_requests()
+
+        self.assertFalse(runner.intent_executor.is_active())
+        self.assertEqual(completed, [{"ok": False, "error": "cancelled"}])
+        self.assertTrue(cancelled.is_set())
+
+    def test_cancel_is_heard_while_waiting_for_the_motor_board(self):
+        # The board is off, so a move sits waiting for it; a cancel must still end it.
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        socket_path = os.path.join(folder, "motion.sock")
+
+        def board_off():
+            raise OSError("no board")
+
+        runner = MotionRunner(
+            MotionConfig(
+                loop_interval=0.02,
+                retry_interval=0.02,
+                sensors_config_path=os.path.join(folder, "sensors.json"),
+                telemetry_subscribe_socket=os.path.join(folder, "telemetry.sock"),
+                motion_intent_socket=socket_path,
+            ),
+            motor_factory=board_off,
+            telemetry_publisher=lambda *_args: True,
+        )
+        thread = threading.Thread(target=runner.run_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2.0)
+        self.addCleanup(runner.request_stop)
+
+        replies = []
+        move = threading.Thread(target=lambda: replies.append(request_motion_intent(socket_path, "move", timeout=5.0, distance_meters=0.5)))
+        deadline = time.monotonic() + 2.0
+        while not os.path.exists(socket_path) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        move.start()
+        while runner.pending_intent_complete is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(runner.drive_state, "roboclaw_silent")
+
+        self.assertEqual(request_motion_intent(socket_path, "cancel", timeout=2.0), {"ok": True, "result": "cancelled"})
+        move.join(timeout=2.0)
+        self.assertEqual(replies, [{"ok": False, "error": "cancelled"}])
 
 
 if __name__ == "__main__":

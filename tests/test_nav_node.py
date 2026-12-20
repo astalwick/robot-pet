@@ -76,6 +76,7 @@ class TripTest(unittest.TestCase):
         node.nav_client = mock.Mock()
         node.get_clock = mock.Mock()
         node.trip_lock = threading.RLock()
+        node.latest_stop_at = time.monotonic()     # __init__ starts it at the node's own start
         node.goal = None
         node.held_since = node.held_before_s = 0.0
         node.goal_attempt = 0
@@ -227,6 +228,43 @@ class TripTest(unittest.TestCase):
         self.assertEqual(replies[0]["reason"], "wheels_busy")
         self.assertEqual(self.node.goal["target"], "kitchen")
         self.assertEqual(self.node.goal["reason"], "stopped")
+
+    def test_nav_stop_ends_a_driving_trip(self):
+        self.drive()
+        self.assertEqual(self.node.handle_request({"cmd": "nav_stop"}), {"ok": True, "accepted": True})
+        self.assertEqual(self.node.goal["state"], "cancelled")
+        self.assertEqual(self.node.goal["reason"], "stopped")
+        self.handle.cancel_goal_async.assert_called_once()
+
+    def test_nav_stop_with_no_trip_still_refuses_an_older_trip_that_arrives_later(self):
+        stop_heard_at = time.monotonic() + 10
+        self.node.handle_request({"cmd": "nav_stop", "heard_at": stop_heard_at})
+        for heard_at in (stop_heard_at - 1, stop_heard_at):
+            reply = self.node.navigate_to({"place": "kitchen", "heard_at": heard_at})
+            self.assertEqual(reply, {"ok": True, "accepted": False, "reason": "stopped"})
+        self.assertIsNone(self.node.goal)
+
+        self.assertTrue(self.node.navigate_to({"place": "kitchen", "heard_at": stop_heard_at + 1})["accepted"])
+
+    def test_a_trip_heard_before_the_node_started_is_refused(self):
+        reply = self.node.navigate_to({"place": "kitchen", "heard_at": self.node.latest_stop_at - 1})
+        self.assertEqual(reply["reason"], "stopped")
+
+    def test_a_trip_with_no_heard_at_works_as_before_after_a_stop(self):
+        self.node.handle_request({"cmd": "nav_stop", "heard_at": time.monotonic() + 10})
+        self.assertTrue(self.node.navigate_to({"place": "kitchen"})["accepted"])
+
+    def test_a_bad_heard_at_is_refused_on_a_trip_but_a_nav_stop_still_stops_from_now(self):
+        for heard_at in ("now", True, float("nan"), float("inf")):
+            reply = self.node.navigate_to({"place": "kitchen", "heard_at": heard_at})
+            self.assertEqual(reply, {"ok": False, "error": "invalid_heard_at"})
+
+        self.drive()
+        heard_before_stop = time.monotonic()
+        self.assertEqual(self.node.handle_request({"cmd": "nav_stop", "heard_at": "now"}), {"ok": True, "accepted": True})
+        self.assertEqual(self.node.goal["reason"], "stopped")
+        reply = self.node.navigate_to({"place": "hall", "heard_at": heard_before_stop})
+        self.assertEqual(reply["reason"], "stopped")
 
     def test_a_map_switch_holds_the_trip_before_the_map_changes(self):
         self.drive()

@@ -22,6 +22,8 @@ from voice2.usage import record_openai_usage
 log = setup_logging("robot-voice2")
 
 PROMPT = (Path(__file__).resolve().parents[2] / "config" / "voice2_system_prompt.md").read_text()
+# Takes the place of the person's words. As a question nobody had answered, the next request answered it instead of its own.
+FAILED = "[model failed: the person asked “{}” and the answer failed. Nobody is working on it any more.]"
 STALL_SECS = 20.0   # the model sending nothing for this long is a failure; a hosted search can take about 8 s
 
 SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)]*\s+")
@@ -57,12 +59,13 @@ async def think(conversation, client, model: str, prose: str, run_tool, usage, r
             model_input = conversation.catch_up(request) + results
     except Exception:
         log.exception("model failed for %r", request.text)
-        conversation.record.append(f"[model failed, for “{request.text}”]")
+        conversation.record[request.place] = FAILED.format(request.text)
 
 
 async def respond(conversation, client, model: str, prose: str, usage, request, model_input: list[dict]) -> list:
     """One model call. Its text goes to the speaker a sentence at a time. Returns the function calls it asked for."""
     instructions = f"{PROMPT}\n{prose}\n\nIt is {datetime.now():%A %-d %B %Y, %H:%M} in Longueuil, Quebec."
+    instructions += f"\n\nYour request: “{request.text}”"
     calls = []
     text = ""
     async with asyncio.timeout(STALL_SECS) as deadline:

@@ -29,6 +29,7 @@ class Voice2Test(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(logging.disable, logging.NOTSET)
         self.enterContext(mock.patch("voice2.wheels.TRIP_POLL_SECS", 0.01))
         self.enterContext(mock.patch("voice2.wheels.NAV_LOCK_POLL_SECS", 0.01))
+        self.enterContext(mock.patch("voice2.wheels.TRIP_START_POLL_SECS", 0.02))
         self.robot = FakeRobot()
         await self.robot.start(self.enterContext(tempfile.TemporaryDirectory()))
         self.audio = FakeAudio()
@@ -324,7 +325,7 @@ class SpeakerTest(Voice2Test):
         await self.until(lambda: self.audio.heard)
 
         self.assertEqual(self.audio.heard, ["Ten past four."])
-        self.assertEqual(self.robot.goal["state"], "navigating")
+        await self.until(lambda: self.robot.goal["state"] == "navigating")
         self.assertIn("You: On my way. [cut off]", self.conversation.record)
 
     async def test_two_words_cut_the_robot_off_and_the_model_hears_what_went_unsaid(self):
@@ -514,7 +515,7 @@ class WheelsTest(Voice2Test):
         older, newer = Request(1.0, "older"), Request(2.0, "newer")
         await self.wheels.take(newer, "navigate_to", place="kitchen")
         reply = await self.wheels.take(older, "move", direction="forward", distance_meters=1.0)
-        self.assertEqual(reply, {"ok": False, "error": "replaced"})
+        self.assertEqual(reply["error"], "replaced")
         self.assertEqual(self.robot.goal["state"], "navigating")
 
     async def test_a_move_that_ends_by_itself_answers_its_own_chain(self):

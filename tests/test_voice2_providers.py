@@ -384,21 +384,37 @@ class ChainTest(ChainCase):
         self.answer("joke", RuntimeError("The model `no-such-model` does not exist"))
         self.answer("time", said("Ten past four."))
         self.hear("commit", "Tell me a joke.")
-        await self.until(lambda: "[model failed, for “Tell me a joke.”]" in self.conversation.record)
+        await self.until(lambda: chain.FAILED.format("Tell me a joke.") in self.conversation.record)
         self.hear("commit", "What time is it?")
         await self.until(lambda: self.audio.heard == ["Ten past four."])
+        # The failed question is a note to the next request, not a turn still waiting for its answer.
+        turns = [item["content"] for item in self.calls_with("What time is it?")[0]["input"] if item["role"] == "user"]
+        self.assertEqual(turns, ["What time is it?"])
+
+    async def test_the_same_words_twice_are_two_requests(self):
+        hold = asyncio.Event()
+        self.answer("joke", said("Knock knock."), [hold] + said("Who's there?"))
+        self.answer("time", said("Ten past four."))
+        self.hear("commit", "Tell me a joke.")
+        await self.until(lambda: self.audio.heard == ["Knock knock."])
+        self.hear("commit", "Tell me a joke.")
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: "Ten past four." in self.audio.heard)
+        told = self.calls_with("What time is it?")[0]["input"]
+        self.assertEqual([item["role"] for item in told], ["user", "assistant", "system", "user"])
+        hold.set()
 
     async def test_a_stream_that_ends_without_completing_is_a_failure(self):
         self.answer("joke", said("Why did the robot")[:-1] + [ENDS])
         self.hear("commit", "Tell me a joke.")
-        await self.until(lambda: "[model failed, for “Tell me a joke.”]" in self.conversation.record)
+        await self.until(lambda: chain.FAILED.format("Tell me a joke.") in self.conversation.record)
         self.assertEqual(self.audio.heard, [])
 
     async def test_a_stream_that_stalls_is_a_failure(self):
         self.enterContext(mock.patch("voice2.chain.STALL_SECS", 0.05))
         self.answer("joke", [asyncio.Event()])
         self.hear("commit", "Tell me a joke.")
-        await self.until(lambda: "[model failed, for “Tell me a joke.”]" in self.conversation.record)
+        await self.until(lambda: chain.FAILED.format("Tell me a joke.") in self.conversation.record)
 
     async def test_a_model_start_held_for_one_request_does_not_hold_another(self):
         hold = asyncio.Event()
@@ -642,7 +658,7 @@ class JudgmentConversationTest(ChainCase):
 
         # 1 and 2: a trip, and a search while it runs.
         self.hear("commit", "Go to the kitchen.")
-        await self.until(lambda: self.robot.goal)
+        await self.until(lambda: self.conversation.requests and self.conversation.requests[0].task.done())
         self.audio.finish.set()
         await self.until(lambda: self.audio.heard == ["On my way."])
         self.audio.finish.clear()

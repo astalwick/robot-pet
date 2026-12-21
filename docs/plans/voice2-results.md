@@ -382,14 +382,31 @@ Also counted, with nothing to fix: refusals (unknown place, off the map, wheels 
 The judgment and sustained scenes ran just before the `[done]` fix, the stops scene again after it.
 
 - Every stop reached both the wheels and the nav node, and nothing moved afterwards.
-- "How far is it?" named the right place each time, also after changing to the office. "Don't tell me when you get there" kept the arrival quiet.
+- "How far is it?" named the right place each time, also after changing to the office. In the judgment scene, "Don't tell me when you get there" kept the arrival quiet. **Corrected after the review:** the sustained scene is no evidence of that. "Actually, wait" had already cancelled that trip, the "How far is it?" after it was answered with the cancelled trip's distance, and the rehearsal then made up an arrival that never reached the conversation.
 - First sound came 3.3 to 3.5 s after the person finished speaking, in the middle case of each scene. A turn and a joke with a wiggle took 9 s, because it spoke after moving.
 
 Seen once each:
 
-- "Go to the kitchen. No, the office." cancelled the kitchen trip and then stayed put, and said so. The same words in text went to the office 42 of 42.
+- "Go to the kitchen. No, the office." went nowhere. The kitchen request said it was going to the office, tried, and was refused; the office request cancelled the trip and said it would stay. See the review below.
 - One request to OpenAI sent nothing for 20 s, so "What time is it?" got no answer. The next question worked.
 - After a French joke, it answered an English request in French.
+
+### After the review of milestones 4 and 5
+
+All with the real model and a simulated robot, text only unless it says audio. Moves took 6 s here.
+
+- **Speaking before the work is done.** The prompt had told it to speak "once the job is done". It may now talk while it works, and decides when. A joke on its own starts in under 2.5 s. "Do a little dance and tell me a joke", "Turn left and tell me what you see" and "Look all the way around" often start with words now, within about 2 s, where the first took 9 s 8 of 8 times before. It varies from one batch to the next: "Turn left and tell me what you see" spoke first 1 of 5, 7 of 8 and 12 of 12 times. A plain "Move forward" or "Turn left" is still mostly silent until it's done. Real movements are shorter than the simulator's 6 s: a wiggle takes 0.5 s, a spin 1.5 s, a quarter turn about 2.5 s. Simulated gestures now take 0.5 s.
+- **"Go to the kitchen. No, the office."**, with the correction arriving before the first trip is sent, after the same long conversation as in the audio run: ended at the office 5 of 16 before and 20 of 20 now. In a fresh conversation it was 16 of 16 before and 20 of 20 now. The main cause was not the two requests: "What time is it?" had failed earlier, and the correction answered that instead. Each request is now also told its own words at every call.
+- **A cancelled move** no longer survives in the bridge, and a cancel that isn't confirmed is no longer reported as done.
+- **A wiggle** can't end a trip started from the dashboard, or a scan.
+- **A new trip** no longer comes with an invented reason for waiting, and a trip survives a few missed status checks.
+- **The camera caption** only says the robot moved if it did.
+- **The same words twice** are two requests: one being finished no longer hides the other.
+- **Audio, moves and judgment scenes:** both stops reached the wheels and the nav node. The trip arrived in silence after "don't tell me". The weather answer was said in full after "Hang on a second."
+
+Not fixed: "What can you see?" during a move starts the move again now and then, 4 of 60 (8 of 60 before these changes).
+
+The long conversation has not been verified from end to end: a trip that survives it and then arrives has only been seen in the shorter judgment scene. The rehearsal also builds its own session and waits between steps, so it doesn't show what the running service does when people talk quickly.
 
 ### In-room checklist for Arlen: milestones 4 and 5
 

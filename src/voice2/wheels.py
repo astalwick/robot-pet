@@ -21,6 +21,9 @@ NAV_REPLY_SECS = 3.0
 TRIP_POLL_SECS = 1.0
 NAV_LOCK_POLL_SECS = 0.25   # the nav node holds its lock for a moment after a voice move
 NAV_LOCK_POLLS = 20
+TRIP_START_POLL_SECS = 0.25 # a trip is accepted before the nav node has looked at whether it can leave
+TRIP_START_POLLS = 4
+TRIP_POLLS_MISSED = 5       # the nav node silent for this many polls in a row, and nobody knows how the trip is going
 
 # What the model is told about a trip, by what it waits for, why it ended or why it was refused.
 TRIP_NOTES = {
@@ -30,6 +33,8 @@ TRIP_NOTES = {
     "lost": "could not work out where it is; moving the robot a little and asking again may help",
     "off_map": "the robot does not know where it is: this spot is on none of its saved maps. It needs putting somewhere it knows, or this area mapping",
     "place_on_other_map": "that place is on another saved map (another floor, named in the result); the robot has to be carried there first",
+    "no_reply": "the part that drives trips has stopped answering, so nobody knows whether this one is still going",
+    "replaced": "the person has asked for something else since, and that newer request is handling it and will tell them",
     "wheels_busy": "the wheels have not been let go of yet; asking again in a moment may help",
 }
 
@@ -53,6 +58,8 @@ async def ask(socket_path: str, message: dict, timeout: float) -> dict:
 def with_trip_note(result: dict) -> dict:
     """The nav node's word on a trip, with a sentence about what it waits for or what went wrong."""
     goal = result.get("goal") or {}
+    if goal.get("state") == "held" and not goal.get("waiting_for"):
+        return {**result, "note": "getting ready to leave; nothing is known to be in the way"}
     note = TRIP_NOTES.get(goal.get("waiting_for") or goal.get("reason") or result.get("reason") or result.get("error"))
     return {**result, "note": note} if note else result
 
@@ -65,6 +72,7 @@ class Wheels:
         self.stopped_at = 0.0       # nothing heard at or before this moment may move the wheels
         self.taken_at = 0.0         # when the request that last took the wheels was heard
         self.working_for: Request | None = None     # the request whose move or trip is under way
+        self.scanning_for: Request | None = None    # the request looking around, also between its turns
         self.watcher: asyncio.Task | None = None    # the task following that trip
         self.changing = asyncio.Lock()              # one take at a time
         self.stop_sends: set[asyncio.Task] = set()
@@ -75,15 +83,33 @@ class Wheels:
             if request.heard_at <= self.stopped_at:
                 return {"ok": False, "error": "stopped"}
             if request.heard_at < self.taken_at:
-                return {"ok": False, "error": "replaced"}
+                return with_trip_note({"ok": False, "error": "replaced"})
             self.taken_at = request.heard_at
             self.release(request, "ended: the person asked for something else")
-            await asyncio.gather(self.ask_motion("cancel"), self.ask_nav("nav_cancel"))
+            move, _trip = await asyncio.gather(self.ask_motion("cancel"), self.ask_nav("nav_cancel"))
+            if not move["ok"]:
+                return move
             if tool == "navigate_to":
                 return await self.start_trip(request, **parameters)
             self.working_for = request
             move = asyncio.create_task(self.ask_motion(tool, heard_at=request.heard_at, **parameters))
-        reply = await move  # outside the lock, so a newer request can take the wheels mid-move
+        return await self.finish(request, move)
+
+    async def express(self, request: Request, kind: str) -> dict:
+        """A gesture, if the wheels are free. It takes nothing, so it can never end work, whoever started it."""
+        async with self.changing:
+            goal = (await self.ask_nav("nav_status")).get("goal") or {}
+            if request.heard_at <= self.stopped_at:
+                return {"ok": False, "error": "stopped"}
+            if self.working_for or self.scanning_for or goal.get("state") in ("held", "navigating"):
+                return {"ok": False, "error": "busy moving, so no expression this time"}
+            self.working_for = request
+            move = asyncio.create_task(self.ask_motion("express", heard_at=request.heard_at, kind=kind))
+        return await self.finish(request, move)
+
+    async def finish(self, request: Request, move: asyncio.Task) -> dict:
+        """Wait for a move outside the lock, so a newer request can take the wheels while it runs."""
+        reply = await move
         if self.working_for is request:
             self.working_for = None
         return reply
@@ -92,13 +118,14 @@ class Wheels:
         """End whatever the wheels are doing, for a person who changed their mind. Not a stop: a new command may follow."""
         async with self.changing:
             if request.heard_at < self.taken_at:
-                return {"ok": False, "error": "replaced"}
+                return with_trip_note({"ok": False, "error": "replaced"})
             self.taken_at = request.heard_at
             was_working = self.working_for is not None
             self.release(request, "ended: the person cancelled it")
-            _move, trip = await asyncio.gather(self.ask_motion("cancel"), self.ask_nav("nav_cancel"))
-        if not trip["ok"]:
-            return trip
+            move, trip = await asyncio.gather(self.ask_motion("cancel"), self.ask_nav("nav_cancel"))
+        for reply in (move, trip):
+            if not reply["ok"]:
+                return reply
         return {"ok": True, "result": "cancelled" if was_working or trip.get("accepted") else "nothing_to_cancel"}
 
     def halt(self, heard_at: float) -> None:
@@ -127,14 +154,25 @@ class Wheels:
         if reply.get("accepted"):
             self.working_for = request
             self.watcher = asyncio.create_task(self.watch_trip(request))
+            for _ in range(TRIP_START_POLLS):
+                if reply["goal"]["state"] != "held" or reply["goal"].get("waiting_for"):
+                    break
+                await asyncio.sleep(TRIP_START_POLL_SECS)
+                reply["goal"] = (await self.ask_nav("nav_status")).get("goal") or reply["goal"]
         return with_trip_note(reply)
 
     async def watch_trip(self, request: Request) -> None:
         """Follow a trip until it ends by itself, then take the news to the conversation."""
         goal = {"state": "held"}
-        while goal.get("state") in ("held", "navigating"):
+        missed = 0
+        while goal["state"] in ("held", "navigating"):
             await asyncio.sleep(TRIP_POLL_SECS)
-            goal = (await self.ask_nav("nav_status")).get("goal") or {"state": "lost"}
+            status = await self.ask_nav("nav_status")
+            missed = 0 if status["ok"] else missed + 1
+            if status["ok"]:
+                goal = status.get("goal") or {"state": "forgotten"}
+            elif missed == TRIP_POLLS_MISSED:
+                goal = {"state": "unknown", "reason": "no_reply"}
         self.working_for = None
         self.events.put_nowait(("work_ended", request, f"trip {json.dumps(with_trip_note(goal))}", False))
 

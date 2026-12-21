@@ -1024,6 +1024,28 @@ class MotionIntentBridgeTest(unittest.TestCase):
         move.setblocking(False)
         self.assertEqual(json.loads(move.recv(4096)), {"ok": False, "error": "cancelled"})
 
+    def test_cancel_drops_a_move_that_has_not_started(self):
+        replies = []
+        move = threading.Thread(target=lambda: replies.append(request_motion_intent(self.socket_path, "move", timeout=2.0, distance_meters=0.5)))
+        move.start()
+        while self.bridge._pending is None:
+            time.sleep(0.01)
+        self.assertEqual(request_motion_intent(self.socket_path, "cancel", timeout=2.0), {"ok": True, "result": "cancelled"})
+        move.join(timeout=2.0)
+        self.assertEqual(replies, [{"ok": False, "error": "cancelled"}])
+        self.assertIsNone(self.bridge.take_pending())
+
+    def test_a_cancel_the_main_loop_never_hears_is_not_reported_as_done(self):
+        self.bridge._CANCEL_TIMEOUT = 0.05
+        move = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(move.close)
+        move.connect(self.socket_path)
+        move.sendall(b'{"tool":"move","distance_meters":0.5}\n')
+        _, complete = self._take_pending()
+        self.assertEqual(request_motion_intent(self.socket_path, "cancel", timeout=2.0), {"ok": False, "error": "cancel_timed_out"})
+        complete({"ok": True})
+
+
 class MotionIntentClientErrorTest(unittest.TestCase):
     def test_missing_socket_returns_motion_socket_missing(self):
         with tempfile.TemporaryDirectory() as tmpdir:

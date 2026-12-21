@@ -694,19 +694,25 @@ class MotionIntentBridge:
         if not valid_heard_at:
             self._send(conn, {"ok": False, "error": "invalid_heard_at"})
             return
-        # Cancel ends the running move, and answers once that move has answered,
-        # so the caller can send the next move straight away.
+        # Cancel ends the running move and any move still waiting to start. It answers
+        # once the running move has answered, so the caller can send the next one.
         if tool == "cancel":
             with self._lock:
+                waiting, self._pending = self._pending, None
                 running = self._running
                 if running is None or running["replied"].is_set():
                     running = None
                 else:
                     cancelled = threading.Event()
                     self._cancel_requests.append(cancelled)
-            if running is not None:
-                cancelled.wait(timeout=self._CANCEL_TIMEOUT)
-                running["replied"].wait(timeout=self._CANCEL_TIMEOUT)
+            if waiting is not None:
+                waiting["holder"][0] = {"ok": False, "error": "cancelled"}
+                waiting["done_event"].set()
+            if running is not None and not (
+                cancelled.wait(timeout=self._CANCEL_TIMEOUT) and running["replied"].wait(timeout=self._CANCEL_TIMEOUT)
+            ):
+                self._send(conn, {"ok": False, "error": "cancel_timed_out"})
+                return
             self._send(conn, {"ok": True, "result": "cancelled"})
             return
         if tool not in KNOWN_TOOLS:

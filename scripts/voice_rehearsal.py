@@ -48,7 +48,8 @@ from voice2_sim import FakeRobot
 
 REHEARSAL_DIR = ROOT / "data" / "voice2-rehearsal"
 FRAME_SAMPLES = 1280        # the mic block size the ReSpeaker driver hands out
-MOVE_SECS = 6.0             # how long every fake move takes: long enough to talk during one
+MOVE_SECS = 6.0             # how long a fake move takes: long enough to talk during one
+GESTURE_SECS = 0.5          # and a gesture, as long as a real wiggle
 QUIET_SECS = 3.0            # the robot is done once it has been quiet and idle this long
 STEP_TIMEOUT_SECS = 45.0
 TALK_OVER_AFTER_SECS = 1.5  # how long the robot talks before the person talks over it
@@ -193,14 +194,15 @@ def camera_jpeg():
 
 
 async def finish_moves(robot):
-    """The fake motors: every move ends by itself after MOVE_SECS."""
+    """The fake motors: every move ends by itself after MOVE_SECS, and a gesture after GESTURE_SECS."""
     loop = asyncio.get_running_loop()
     running, started = None, 0.0
     while True:
         if robot.move_end is not running and not robot.move_end.done():
             running, started = robot.move_end, loop.time()
-        if running is robot.move_end and not running.done() and loop.time() - started >= MOVE_SECS:
-            move = robot.moves[-1]
+        move = robot.moves[-1] if robot.moves else {}
+        lasts = GESTURE_SECS if move.get("tool") == "express" else MOVE_SECS
+        if running is robot.move_end and not running.done() and loop.time() - started >= lasts:
             running.set_result({"ok": True, "result": "completed", "traveled_m": move.get("distance_meters"),
                                 "measured_degrees": move.get("degrees")})
         await asyncio.sleep(0.05)
@@ -287,7 +289,8 @@ class Rehearsal:
         try:
             for step in steps:
                 if step == ARRIVE:
-                    self.robot.goal = {**(self.robot.goal or {}), "state": "arrived"}
+                    if (self.robot.goal or {}).get("state") == "navigating":    # a cancelled trip arrives nowhere
+                        self.robot.goal = {**self.robot.goal, "state": "arrived"}
                     results.append(await self.step(None, None))
                 else:
                     first, over, after = (*step, TALK_OVER_AFTER_SECS)[:3] if isinstance(step, tuple) else (step, None, 0)

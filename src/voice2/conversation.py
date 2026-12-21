@@ -40,6 +40,7 @@ class Request:
 
     heard_at: float
     text: str
+    place: int = 0                  # where its words are in the record
     piece: int = 0                  # its speech comes in pieces: each model call after the first starts a new one,
                                     # and so does a hosted search finishing part-way through a call
     speaks_from: float = 0          # pieces before this one are left unsaid
@@ -99,7 +100,7 @@ class Conversation:
         else:
             if self.speaker.playing and words.talks_over(text):
                 self.cut_off()
-            request = Request(heard_at, text)
+            request = Request(heard_at, text, place=len(self.record))
             request.task = asyncio.create_task(self.think(request, self.input_for(request)))
             self.record.append(f"Person: {text}")
             request.seen = len(self.record)     # its own words are not news to it
@@ -135,10 +136,10 @@ class Conversation:
         by whatever was asked during the move. A trip has had its answer, so it stays a turn, and the record
         says that it's under way: as a note, it made the model keep quiet when asked something else.
         """
-        being_done = [earlier.text for earlier in self.requests if not earlier.task.done()]
+        being_done = [earlier.place for earlier in self.requests if not earlier.task.done()]
         model_input = []
-        for entry in self.record[-CONTEXT_ENTRIES:]:
-            if entry.startswith("Person: ") and entry.removeprefix("Person: ") in being_done:
+        for place, entry in list(enumerate(self.record))[-CONTEXT_ENTRIES:]:
+            if place in being_done:
                 model_input.append({"role": "system", "content": BEING_DONE.format(entry.removeprefix("Person: "))})
             elif entry.startswith("Person: "):
                 model_input.append({"role": "user", "content": entry.removeprefix("Person: ")})

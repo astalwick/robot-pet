@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from drivers.respeaker import DoAReading
 from test_voice2_providers import ChainCase
+from voice2 import wheels
 from voice2_sim import called, said, searched
 
 MOVE = called("move", '{"distance_meters": 1.0}')
@@ -107,6 +108,29 @@ class HeldMoveTest(ToolCase):
         self.hear("commit", "How about now?")
         await self.until(lambda: len(self.robot.moves) == 2)
         self.assertEqual(self.robot.moves[1]["kind"], "wiggle")
+
+    async def test_an_expression_never_ends_a_trip_someone_else_started_or_a_scan(self):
+        self.robot.goal = {"target": "office", "state": "navigating", "remaining_m": 2.0}     # from the dashboard
+        await self.ask("Are you happy?", called("express", '{"kind": "wiggle"}'), said("Very."))
+        self.assertIn("busy", self.result(self.model.calls[-1])["error"])
+        self.robot.goal = None
+        self.wheels.scanning_for = self.conversation.requests[0]    # a scan, between two of its turns
+        await self.ask("Are you sure?", called("express", '{"kind": "wiggle"}'), said("Quite."))
+        self.assertIn("busy", self.result(self.model.calls[-1])["error"])
+        self.assertEqual(self.robot.names(), [])
+
+    async def test_a_refused_move_is_not_said_to_have_happened(self):
+        self.answer("Go forward", MOVE, said("I can't move just now."))
+        self.hear("commit", "Go forward.")
+        await self.until(lambda: self.robot.moves)
+        self.robot.move_end.set_result({"ok": False, "error": "busy"})
+        await self.until(lambda: self.audio.heard)
+        self.assertTrue(self.pictures(self.model.calls[-1])[0][0].startswith("The camera view right now."))
+
+    async def test_a_cancel_the_motion_service_did_not_answer_is_not_reported_as_done(self):
+        with mock.patch.object(self.wheels, "ask_motion", mock.AsyncMock(return_value={"ok": False, "error": "no_reply"})):
+            await self.ask("Never mind.", called("cancel_navigation"), said("I couldn't reach my wheels."))
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": False, "error": "no_reply"})
 
 
 class StopWhileWorkingTest(ToolCase):
@@ -362,6 +386,32 @@ class TripTest(ToolCase):
         hold.set()
         await self.until(lambda: self.conversation.requests[0].task.done())
         self.assertNotIn("navigate_to", self.robot.names())
+
+    async def test_a_correction_heard_before_the_first_trip_is_sent(self):
+        hold = asyncio.Event()
+        self.answer("Go to the kitchen", [hold] + GO_TO_KITCHEN, called("stay_quiet"))
+        self.hear("commit", "Go to the kitchen.")
+        await self.until(lambda: self.model.calls)
+        await self.ask("No, the office.", called("navigate_to", '{"place": "office"}'), said("The office, then."))
+        hold.set()
+        await self.until(lambda: self.conversation.requests[0].task.done())
+        refused = self.result(self.model.calls[-1])
+        self.assertEqual(refused["error"], "replaced")
+        self.assertIn("newer request is handling it", refused["note"])
+        self.assertTrue(self.model.calls[-1]["instructions"].endswith("Your request: “Go to the kitchen.”"))
+        self.assertEqual(self.robot.goal["target"], "office")
+        self.assertEqual(self.robot.goal["state"], "navigating")
+        self.assertEqual(self.robot.names().count("navigate_to"), 1)
+
+    async def test_a_trip_outlives_a_few_missed_answers_but_not_silence(self):
+        await self.go_to_the_kitchen(said("I've lost touch with my legs."))
+        silent = {"ok": False, "error": "no_reply"}
+        underway = {"ok": True, "goal": self.robot.goal}
+        answers = [silent, silent, underway] + [silent] * wheels.TRIP_POLLS_MISSED
+        with mock.patch.object(self.wheels, "ask_nav", mock.AsyncMock(side_effect=answers)) as asked:
+            await self.until(lambda: "I've lost touch with my legs." in self.audio.heard)
+            self.assertEqual(asked.await_count, len(answers))
+        self.assertIn("nobody knows whether", json.dumps(self.model.calls[-1]["input"]))
 
     async def test_stop_then_go_waits_for_the_wheels_to_be_let_go(self):
         self.robot.nav_lock = True

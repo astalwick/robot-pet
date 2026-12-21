@@ -211,13 +211,15 @@ Two things matter here. The loop ends when a response asks for no function calls
 
 Milestone 0 confirms the order of the hosted search events: whether text arrives before `response.web_search_call.in_progress`, and how `response.output_text.delta` names its item. If the model does not say anything before a hosted search, the fix is in how the search is called, not in tuning the prompt.
 
-A provider failure is caught here, logged, and written to the record as `[model failed]`. Nothing is said. The next request works.
+A provider failure is caught here and logged. In the record, `[model failed: …]` takes the place of the person's words, found by `request.place`. Nothing is said. The next request works. Left in the record as a question nobody had answered, a failed question was answered by the next request instead of its own.
+
+The instructions end with the request's own words, at every call, so a chain still knows which request is its own after newer ones have arrived.
 
 ### Work coming back
 
 A move is awaited inside the tool call that asked for it. Its reply is the tool result, and the chain goes on from there. That is "back to the chain that started it" with no machinery.
 
-A trip outlives its tool call. `Wheels` watches it and posts `work_ended` when it arrives, fails or is lost. If the person is speaking, the news waits until they finish, so the model hears what they said first ("don't tell me when you get there"). The wheels do not wait for anything. `Conversation.report` then waits for the request's earlier model call to finish, and gives the chain its catch-up and one message: what ended and how, tell the person in a few words, or call `stay_quiet` if they asked not to be told. Asked to judge whether the person "would want to know", the model kept every arrival to itself.
+A trip outlives its tool call. `Wheels` watches it and posts `work_ended` when it arrives, fails or is lost. A few unanswered status checks in a row are forgiven; after five it says that nobody knows how the trip is going. A trip is accepted before the nav node has looked at whether it can leave, so `start_trip` waits up to a second for that, and the model hears the real reason if there is one. If the person is speaking, the news waits until they finish, so the model hears what they said first ("don't tell me when you get there"). The wheels do not wait for anything. `Conversation.report` then waits for the request's earlier model call to finish, and gives the chain its catch-up and one message: what ended and how, tell the person in a few words, or call `stay_quiet` if they asked not to be told. Asked to judge whether the person "would want to know", the model kept every arrival to itself.
 
 When a trip is accepted, the record says it is under way. The command itself stays the person's turn, since it has had its answer.
 
@@ -231,14 +233,14 @@ Every tool that moves goes through `Wheels.take`. A few need a note:
 
 - **`cancel_navigation`** ends the current trip without a stop. It goes through `Wheels.cancel`, which releases the wheels as a take does and sends both cancels, so the trip watcher and the owner of the wheels stay right. It counts as a take: an earlier request the model is still deciding on can't start its trip afterwards. It sets no stop mark.
 - **`scan`** is a loop in `tools.py`: take the wheels for each turn, look, and label what was seen with its heading. It captures the first view before turning, and turns back to the starting heading when a sweep is cut short. A newer request or a stop ends it through the wheels.
-- **`express`** is a wiggle. It skips the wiggle whenever the wheels are working, for its own request too, so a gesture never ends a trip it was meant to celebrate.
+- **`express`** is a wiggle, through `Wheels.express`. It runs only if the wheels are free: no move, no scan (also between its turns), and no trip in the nav node, whoever started it. It is not a take and sends no cancel, so a gesture can't end anything.
 
 ## Wheels
 
 `Wheels.take(request, tool, **parameters)` is the only way to move. In order:
 
 1. Under the lock: refuse with `stopped` if the request was heard at or before the stop mark. Refuse with `replaced` if a later request has taken the wheels.
-2. Record the take. End what the wheels were doing: retire the trip watcher, post `work_ended` for the old request, and send `cancel` to the motion bridge and `nav_cancel` to the nav node. Both are always sent, whatever was running. A cancel with nothing to cancel does nothing.
+2. Record the take. End what the wheels were doing: retire the trip watcher, post `work_ended` for the old request, and send `cancel` to the motion bridge and `nav_cancel` to the nav node. Both are always sent, whatever was running. A cancel with nothing to cancel does nothing. If the motion service doesn't confirm its cancel, the new work is not sent and the model is told.
 3. A trip: wait for `nav_lock` to clear, up to 5 seconds, then send `navigate_to` once. If it is accepted, start the watcher. Whatever comes back is the tool result.
 4. A move: send it, release the lock, and wait for its reply outside the lock so a newer request can take the wheels mid-move.
 
@@ -272,7 +274,7 @@ These are the only changes to the services that move the robot. Each one leaves 
 - `stop` sets the stop flag and, under the same lock, raises `_latest_stop_at` to the stop's `heard_at`, or to the bridge's clock for an untagged stop. This happens even when nothing is moving.
 - A tagged command whose `heard_at` is at or before `_latest_stop_at` is refused with `{"ok": false, "error": "stopped"}`. The check runs under the existing lock, before the pending slot is filled, and again when the pending entry is taken.
 - On the stop's tick, the waiting request is thrown away as before, unless it is tagged as heard after the stop. "Stop. Turn left." can put the turn in the slot before the motion service has got to the stop, and the turn was asked for afterwards.
-- A new `cancel` command ends the running move with the error `cancelled`. **It replies only after that move has ended and its own reply has been sent**, and at once when nothing is running. It does not touch `_latest_stop_at`. `Wheels.take` relies on this: it sends the replacement as soon as `cancel` replies.
+- A new `cancel` command ends the running move, and a move still waiting to start, with the error `cancelled`. If the motor loop doesn't confirm it in time, it replies `cancel_timed_out`, never `cancelled`. **It replies only after that move has ended and its own reply has been sent**, and at once when nothing is running. It does not touch `_latest_stop_at`. `Wheels.take` relies on this: it sends the replacement as soon as `cancel` replies.
 - The bridge takes a `clock` argument defaulting to `time.monotonic`, as the motion service already does.
 
 **Motion service, `src/robot_motion.py`.** Service `cancel` requests next to stop requests each cycle.
@@ -337,12 +339,12 @@ Everything else under `src/voice`, and `robot_voice`, is off limits. A test read
 
 | Failure | Behavior |
 | --- | --- |
-| Model stream errors or stalls | Recorded as `[model failed]`. Nothing is spoken. The next request works. |
+| Model stream errors or stalls | Recorded as `[model failed: …]`, in place of the question. Nothing is spoken. The next request works. |
 | Flash closes with no audio, or stalls | Recorded as `[speech failed]`. The next line plays. |
 | Scribe disconnects | Reconnect as Voice1 does. Send `lost_input`. Never replay. |
 | Motion or nav socket missing, refused or timed out | The tool result is `no_reply`. The model says what it knows. No retry. |
 | A trip is refused | The tool result says so. Never described as a departure. |
-| A trip's status disappears | The trip ends as `lost` and its chain is told. |
+| A trip's status disappears | Five unanswered checks in a row end the watch, and its chain is told that nobody knows whether the trip is still going. |
 | Hosted search did not run or failed | The prompt requires the model to say the lookup failed, never to answer current conditions from memory. |
 | The model is unavailable | The log and dashboard show the fault. There is no spoken fallback. |
 

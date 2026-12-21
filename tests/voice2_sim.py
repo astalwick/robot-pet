@@ -4,7 +4,7 @@ The fake motion socket behaves like the real motion bridge and motion service
 together (`tests/test_voice2_sim.py` holds it up against them): one move runs,
 one more may wait in the bridge's single slot, and a third is told it is busy.
 A stop is acknowledged at once and acted on at the next control tick, where it
-fails the running move and the waiting one. A cancel ends the running move and
+fails the running move and the waiting one. A cancel ends both too, and
 replies only after that move's own reply has gone out.
 """
 
@@ -46,6 +46,9 @@ class FakeAudio:
 
 async def synthesize(text):
     yield text.encode()
+
+
+LEAVE_SECS = 0.05   # how long a trip is held before it leaves; the real nav node takes up to half a second
 
 
 class FakeRobot:
@@ -105,6 +108,9 @@ class FakeRobot:
             await self.hold("stop")
             reply = {"ok": True, "result": "stopping"}
         elif message["tool"] == "cancel":
+            if self.waiting and not self.waiting.done():
+                self.waiting.set_result({"ok": False, "error": "cancelled"})
+            self.waiting = None
             if not self.move_end.done():
                 self.move_end.set_result({"ok": False, "error": "cancelled"})
             await self.move_replied.wait()
@@ -149,8 +155,9 @@ class FakeRobot:
         if message["cmd"] == "navigate_to" and self.refusal:
             reply = self.refusal
         elif message["cmd"] == "navigate_to":
-            self.goal = {"target": message["place"], "state": "navigating", "remaining_m": 3.2}
+            self.goal = {"target": message["place"], "state": "held", "remaining_m": None}
             reply = {"ok": True, "accepted": True, "goal": self.goal}
+            asyncio.get_running_loop().call_later(LEAVE_SECS, self.leave, self.goal)
         elif message["cmd"] in ("nav_cancel", "nav_stop"):
             reply["accepted"] = bool(self.goal) and self.goal["state"] in ("held", "navigating")
             if reply["accepted"]:
@@ -158,6 +165,11 @@ class FakeRobot:
         await self.hold(message["cmd"])
         writer.write((json.dumps(reply) + "\n").encode())
         writer.close()
+
+    def leave(self, goal):
+        """The nav node's next tick after accepting a trip."""
+        if self.goal is goal:
+            self.goal = {**goal, "state": "navigating", "remaining_m": 3.2}
 
     def close(self):
         for server in self.servers:

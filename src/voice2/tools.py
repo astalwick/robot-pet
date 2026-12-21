@@ -164,14 +164,17 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
         case "face_me":
             return await face_me(wheels, request, speaker_direction(direction))
         case "express":
-            if wheels.working_for:
-                return {"ok": False, "error": "busy moving, so no expression this time"}
-            return await wheels.take(request, "express", **arguments)
+            return await wheels.express(request, **arguments)
         case "look":
             views = await see("Here is the current camera snapshot from the robot.", "look", await snapshot())
             return {"ok": True, "views": views} if views else {"ok": False, "error": "camera_unavailable"}
         case "scan":
-            return await scan(wheels, request, arguments["degrees"])
+            wheels.scanning_for = request
+            try:
+                return await scan(wheels, request, arguments["degrees"])
+            finally:
+                if wheels.scanning_for is request:
+                    wheels.scanning_for = None
         case "check_health":
             return check_health(await snapshot())
         case "check_surroundings":
@@ -215,7 +218,7 @@ async def drive(wheels, request, name: str, **parameters) -> dict:
         result["surroundings"] = surroundings
     if hint := trouble_hint(result, parameters):
         result["hint"] = hint
-    result["views"] = await see(f"Camera view after {what_moved(name, parameters, result)}.", f"motion-{name}", around)
+    result["views"] = await see(caption_after(name, parameters, result), f"motion-{name}", around)
     return result
 
 
@@ -267,7 +270,10 @@ async def scan(wheels, request, degrees: float) -> dict:
     return {"ok": True, "pictures": pictures, "facing": "your starting direction again", "views": views}
 
 
-def what_moved(name: str, parameters: dict, result: dict) -> str:
+def caption_after(name: str, parameters: dict, result: dict) -> str:
+    """What the camera view shows. Only a move that finished or was measured is said to have happened."""
+    if not result["ok"] and "traveled_m" not in result and "measured_degrees" not in result:
+        return "The camera view right now."
     if name == "move":
         meters = result.get("traveled_m", parameters["distance_meters"])
         moved = f"moving {abs(meters):.2f} meters {'forward' if meters >= 0 else 'backward'}"
@@ -276,7 +282,8 @@ def what_moved(name: str, parameters: dict, result: dict) -> str:
         moved = f"turning {abs(degrees):.0f} degrees {'left' if degrees > 0 else 'right'}"
     else:
         moved = "facing the person"
-    return moved + {"safety_blocked": " (blocked)", "encoder_no_progress": " (stalled)"}.get(result.get("error"), "")
+    trouble = {"safety_blocked": " (blocked)", "encoder_no_progress": " (stalled)"}.get(result.get("error"), "")
+    return f"Camera view after {moved}{trouble}."
 
 
 def trouble_hint(result: dict, parameters: dict) -> str | None:

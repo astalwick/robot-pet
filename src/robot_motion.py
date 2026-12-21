@@ -811,7 +811,7 @@ class MotionRunner:
 
     def _service_cancel_requests(self) -> None:
         # A cancel ends the running move so the voice can start the next one. Unlike
-        # a stop it leaves a waiting request alone, and refuses nothing later.
+        # a stop it refuses nothing later. The bridge drops a waiting move itself.
         if self.intent_bridge is None:
             return
         cancels = self.intent_bridge.take_cancels()

@@ -170,7 +170,8 @@ The record and the list of requests last as long as the conversation, which is o
 Each request remembers how much of the record its chain has been told (`seen`). Two places use `seen`:
 
 - **A new request** is given the recent record, and its own words (`Conversation.input_for`). Something asked earlier that is still being done is shown in its place as a note saying another request is doing it, not as the person's turn. As a turn nobody had answered, "move forward" was done again by whatever was asked during the move. What the person said and what they heard are given as real user and assistant turns, and everything else as system notes. As one block of notes, an old "Be quiet" was read as a standing order.
-- **Every later model call of a request** first calls `Conversation.catch_up(request)`, which returns what happened since that chain was last told, as context and not as instructions: "While you were working, this happened. Anything asked here is being handled by its own request: use it only to decide what you say." A tool result, a trip arriving and a hosted search finishing all go through it.
+- **Both** are also told what other requests are saying or have ready to say (`Conversation.about_to_say`, straight from the speaker's lines). A chain is often done several seconds before its answer has been heard, and the record only has what was heard. Without this, "Hang on a second" gave the forecast again while the first one was waiting to play.
+- **Every later model call of a request** first calls `Conversation.catch_up(request)`, which returns what happened since that chain was last told, as context and not as instructions: "While you were working, this happened. Anything asked here is being handled by its own request: use it only to decide what you say." Words that began another request are given as a note saying so. As plain "Person: What's your battery at?", a move that came back answered the battery question a second time, 24 times of 24. A tool result, a trip arriving and a hosted search finishing all go through it.
 
 That is how an older request learns it was cut off, that the person asked to be quiet, or that the person already asked something else, without acting on what a newer request is handling.
 
@@ -233,14 +234,14 @@ Every tool that moves goes through `Wheels.take`. A few need a note:
 
 - **`cancel_navigation`** ends the current trip without a stop. It goes through `Wheels.cancel`, which releases the wheels as a take does and sends both cancels, so the trip watcher and the owner of the wheels stay right. It counts as a take: an earlier request the model is still deciding on can't start its trip afterwards. It sets no stop mark.
 - **`scan`** is a loop in `tools.py`: take the wheels for each turn, look, and label what was seen with its heading. It captures the first view before turning, and turns back to the starting heading when a sweep is cut short. A newer request or a stop ends it through the wheels.
-- **`express`** is a wiggle, through `Wheels.express`. It runs only if the wheels are free: no move, no scan (also between its turns), and no trip in the nav node, whoever started it. It is not a take and sends no cancel, so a gesture can't end anything.
+- **`express`** is a wiggle, through `Wheels.express`. It runs only if the wheels are free: no move, no scan (also between its turns), and no trip in the nav node, whoever started it. It is not a take and sends no cancel, so a gesture can't end anything. If the nav node doesn't answer, there is no gesture.
 
 ## Wheels
 
 `Wheels.take(request, tool, **parameters)` is the only way to move. In order:
 
 1. Under the lock: refuse with `stopped` if the request was heard at or before the stop mark. Refuse with `replaced` if a later request has taken the wheels.
-2. Record the take. End what the wheels were doing: retire the trip watcher, post `work_ended` for the old request, and send `cancel` to the motion bridge and `nav_cancel` to the nav node. Both are always sent, whatever was running. A cancel with nothing to cancel does nothing. If the motion service doesn't confirm its cancel, the new work is not sent and the model is told.
+2. Record the take. End what the wheels were doing: send `cancel` to the motion bridge and `nav_cancel` to the nav node, and once they confirm, retire the trip watcher and post `work_ended` for the old request. Both are always sent, whatever was running. A cancel with nothing to cancel does nothing. If the motion service doesn't confirm its cancel, or the nav node doesn't confirm it while one of our trips is being followed, the new work is not sent and the model is told. The old work keeps its owner and its watcher, because it may still be going. `cancel_navigation` works the same way.
 3. A trip: wait for `nav_lock` to clear, up to 5 seconds, then send `navigate_to` once. If it is accepted, start the watcher. Whatever comes back is the tool result.
 4. A move: send it, release the lock, and wait for its reply outside the lock so a newer request can take the wheels mid-move.
 

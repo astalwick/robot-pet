@@ -27,6 +27,8 @@ CONTEXT_ENTRIES = 40   # how much of the record a new request is told
 # Follows a stop or a quiet, so that the model doesn't stop again and lose what is asked next.
 DONE = "[done]"
 BEING_DONE = "The person asked: “{}” Another request is doing that right now. Don't start it again."
+HANDLED = "The person said: “{}” That has a request of its own, which answers it. Don't answer it as well."
+ABOUT_TO_SAY = "You are saying this now, or are about to: “{}”"
 
 CATCH_UP = (
     "While you were working, this happened. Anything asked here is being handled by its own request: "
@@ -147,7 +149,13 @@ class Conversation:
                 model_input.append({"role": "assistant", "content": entry.removeprefix("You: ")})
             else:
                 model_input.append({"role": "system", "content": entry})
+        model_input += [{"role": "system", "content": note} for note in self.about_to_say(request)]
         return model_input + [{"role": "user", "content": request.text}]
+
+    def about_to_say(self, request: Request) -> list[str]:
+        """What other requests are saying or have ready to say. The record only has it once the person has heard it."""
+        lines = [self.speaker.playing] if self.speaker.playing else []
+        return [ABOUT_TO_SAY.format(line.text) for line in lines + self.speaker.lines if line.request is not request]
 
     def catch_up(self, request: Request) -> list[dict]:
         """Called before every model call after a request's first: what its chain missed, as context.
@@ -155,7 +163,12 @@ class Conversation:
         A chain that has caught up starts a new piece of speech, which may be said even if
         the person talked over or quieted the last one. A request heard before a stop stays silent.
         """
-        missed = self.record[request.seen:]
+        others = [other.place for other in self.requests if other is not request]
+        missed = []
+        for place, entry in list(enumerate(self.record))[request.seen:]:
+            handled = place in others and entry.startswith("Person: ")
+            missed.append(HANDLED.format(entry.removeprefix("Person: ")) if handled else entry)
+        missed += self.about_to_say(request)
         request.seen = len(self.record)
         request.piece += 1
         if request.speaks_from == math.inf and request.heard_at > self.wheels.stopped_at:

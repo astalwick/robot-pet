@@ -85,10 +85,12 @@ class Wheels:
             if request.heard_at < self.taken_at:
                 return with_trip_note({"ok": False, "error": "replaced"})
             self.taken_at = request.heard_at
-            self.release(request, "ended: the person asked for something else")
-            move, _trip = await asyncio.gather(self.ask_motion("cancel"), self.ask_nav("nav_cancel"))
+            move, trip = await asyncio.gather(self.ask_motion("cancel"), self.ask_nav("nav_cancel"))
             if not move["ok"]:
                 return move
+            if not trip["ok"] and self.watcher and not self.watcher.done():
+                return with_trip_note(trip)     # our trip may still be driving; without one, a silent nav node is no obstacle
+            self.release(request, "ended: the person asked for something else")
             if tool == "navigate_to":
                 return await self.start_trip(request, **parameters)
             self.working_for = request
@@ -98,9 +100,12 @@ class Wheels:
     async def express(self, request: Request, kind: str) -> dict:
         """A gesture, if the wheels are free. It takes nothing, so it can never end work, whoever started it."""
         async with self.changing:
-            goal = (await self.ask_nav("nav_status")).get("goal") or {}
+            status = await self.ask_nav("nav_status")
+            goal = status.get("goal") or {}
             if request.heard_at <= self.stopped_at:
                 return {"ok": False, "error": "stopped"}
+            if not status["ok"]:
+                return {"ok": False, "error": "can't tell whether a trip is under way, so no expression this time"}
             if self.working_for or self.scanning_for or goal.get("state") in ("held", "navigating"):
                 return {"ok": False, "error": "busy moving, so no expression this time"}
             self.working_for = request
@@ -110,8 +115,9 @@ class Wheels:
     async def finish(self, request: Request, move: asyncio.Task) -> dict:
         """Wait for a move outside the lock, so a newer request can take the wheels while it runs."""
         reply = await move
-        if self.working_for is request:
-            self.working_for = None
+        async with self.changing:   # a cancel under way decides first how this ended
+            if self.working_for is request:
+                self.working_for = None
         return reply
 
     async def cancel(self, request: Request) -> dict:
@@ -121,11 +127,12 @@ class Wheels:
                 return with_trip_note({"ok": False, "error": "replaced"})
             self.taken_at = request.heard_at
             was_working = self.working_for is not None
-            self.release(request, "ended: the person cancelled it")
             move, trip = await asyncio.gather(self.ask_motion("cancel"), self.ask_nav("nav_cancel"))
-        for reply in (move, trip):
-            if not reply["ok"]:
-                return reply
+            if not move["ok"]:
+                return move     # it may still be going, so it keeps its owner and its watcher
+            if not trip["ok"]:
+                return with_trip_note(trip)
+            self.release(request, "ended: the person cancelled it")
         return {"ok": True, "result": "cancelled" if was_working or trip.get("accepted") else "nothing_to_cancel"}
 
     def halt(self, heard_at: float) -> None:
@@ -173,8 +180,9 @@ class Wheels:
                 goal = status.get("goal") or {"state": "forgotten"}
             elif missed == TRIP_POLLS_MISSED:
                 goal = {"state": "unknown", "reason": "no_reply"}
-        self.working_for = None
-        self.events.put_nowait(("work_ended", request, f"trip {json.dumps(with_trip_note(goal))}", False))
+        async with self.changing:   # a cancel under way decides first how this ended, and ends this watch
+            self.working_for = None
+            self.events.put_nowait(("work_ended", request, f"trip {json.dumps(with_trip_note(goal))}", False))
 
     async def ask_motion(self, tool: str, **parameters) -> dict:
         return await ask(self.motion_socket, {"tool": tool, **parameters}, MOTION_REPLY_SECS)

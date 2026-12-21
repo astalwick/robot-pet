@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from voice2 import words
-from voice2.conversation import Conversation, Request
+from voice2.conversation import HANDLED, Conversation, Request
 from voice2.speaker import Speaker
 from voice2.wheels import Wheels
 from voice2_sim import FakeAudio, FakeRobot, synthesize
@@ -149,7 +149,7 @@ class WalkthroughTest(Voice2Test):
         # The arrival went back to the kitchen request, told everything it missed, in the order it happened.
         self.assertEqual(
             self.told[-1][0]["content"].splitlines()[1:],
-            ["You: On my way.", "Person: What's the weather in Longueuil?", "Person: How far now?",
+            ["You: On my way.", HANDLED.format("What's the weather in Longueuil?"), HANDLED.format("How far now?"),
              "You: About three metres.", "You: Five degrees and snowing.", trip],
         )
         self.assertIsNone(self.wheels.working_for)
@@ -308,7 +308,7 @@ class StopTest(Voice2Test):
 
         self.hear("commit", "Don't tell me when you get there.")
         await self.until(lambda: "Your work ended" in str(self.told[-1]))
-        self.assertIn("Person: Don't tell me when you get there.", self.told[-1][0]["content"])
+        self.assertIn(HANDLED.format("Don't tell me when you get there."), self.told[-1][0]["content"])
 
 
 class SpeakerTest(Voice2Test):

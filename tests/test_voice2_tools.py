@@ -117,6 +117,10 @@ class HeldMoveTest(ToolCase):
         self.wheels.scanning_for = self.conversation.requests[0]    # a scan, between two of its turns
         await self.ask("Are you sure?", called("express", '{"kind": "wiggle"}'), said("Quite."))
         self.assertIn("busy", self.result(self.model.calls[-1])["error"])
+        self.wheels.scanning_for = None
+        with mock.patch.object(self.wheels, "ask_nav", mock.AsyncMock(return_value={"ok": False, "error": "no_reply"})):
+            await self.ask("Really?", called("express", '{"kind": "wiggle"}'), said("Yes."))
+        self.assertIn("can't tell", self.result(self.model.calls[-1])["error"])
         self.assertEqual(self.robot.names(), [])
 
     async def test_a_refused_move_is_not_said_to_have_happened(self):
@@ -402,6 +406,21 @@ class TripTest(ToolCase):
         self.assertEqual(self.robot.goal["target"], "office")
         self.assertEqual(self.robot.goal["state"], "navigating")
         self.assertEqual(self.robot.names().count("navigate_to"), 1)
+
+    async def test_a_trip_that_could_not_be_cancelled_is_still_followed(self):
+        self.answer("kitchen", called("navigate_to", '{"place": "kitchen"}'), said("On my way."), said("I'm in the kitchen."))
+        self.hear("commit", "Go to the kitchen.")
+        await self.until(lambda: self.audio.heard == ["On my way."])
+        with mock.patch.object(self.wheels, "ask_nav", mock.AsyncMock(return_value={"ok": False, "error": "no_reply"})):
+            await self.ask("Never mind.", called("cancel_navigation"), said("I couldn't cancel it."))
+            self.assertEqual(self.result(self.model.calls[-1])["error"], "no_reply")
+            await self.ask("Turn left.", called("turn", '{"degrees": 90}'), said("I may still be driving."))
+            self.assertEqual(self.result(self.model.calls[-1])["error"], "no_reply")
+        self.assertEqual(self.robot.moves, [])
+        self.assertIs(self.wheels.working_for, self.conversation.requests[0])
+        self.assertFalse([entry for entry in self.conversation.record if "ended:" in entry])
+        self.robot.goal = {"target": "kitchen", "state": "arrived"}
+        await self.until(lambda: "I'm in the kitchen." in self.audio.heard)
 
     async def test_a_trip_outlives_a_few_missed_answers_but_not_silence(self):
         await self.go_to_the_kitchen(said("I've lost touch with my legs."))

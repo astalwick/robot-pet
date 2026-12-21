@@ -25,7 +25,7 @@ from drivers.respeaker import ReSpeakerAudio
 from test_voice2_core import Voice2Test
 from voice.doa import DoATracker
 from voice2 import chain, flash, scribe, tools
-from voice2.conversation import CATCH_UP, Request
+from voice2.conversation import CATCH_UP, HANDLED, Request
 from voice2.speaker import Speaker
 from voice2.usage import UsageTotals
 from voice2_sim import (
@@ -356,7 +356,7 @@ class ChainTest(ChainCase):
         await self.until(lambda: self.audio.heard == ["One.", "Ten past four.", "Two."])
         second = self.model.calls[-1]
         self.assertTrue(second["input"][0]["content"].startswith(CATCH_UP))
-        self.assertTrue(second["input"][0]["content"].endswith("Person: What time is it?\nYou: Ten past four."))
+        self.assertTrue(second["input"][0]["content"].endswith(HANDLED.format("What time is it?") + "\nYou: Ten past four."))
         self.assertEqual(second["input"][1]["type"], "function_call_output")
 
     async def test_a_response_with_no_function_call_ends_the_chain_whatever_happens_next(self):
@@ -466,6 +466,44 @@ class ChainTest(ChainCase):
         self.hear("commit", "What's your battery at?")
         self.hear("commit", "What time is it?")
         await self.until(lambda: sorted(self.audio.heard) == ["Eighty percent.", "Ten past four."])
+
+
+class OthersWorkTest(ChainCase):
+    """What a request is told about the work and the speech of the others."""
+
+    async def test_an_answer_waiting_to_be_said_is_known_to_the_next_request(self):
+        search_done = asyncio.Event()
+        search_done.set()
+        self.answer("weather", searched("Let me check.", "Five degrees and snowing.", search_done))
+        self.answer("Hang on", [])
+        self.audio.finish.clear()       # the heads-up stays in the air
+        self.hear("commit", "What's the weather?")
+        await self.until(lambda: self.speaker.sounding and self.conversation.requests[0].task.done())
+        self.hear("commit", "Hang on a second.")
+        await self.until(lambda: len(self.model.calls) == 2)
+        self.audio.finish.set()
+        self.assertEqual([turn["content"] for turn in self.model.calls[1]["input"]], [
+            "What's the weather?",
+            "You: Let me check. [cut off]",
+            "You are saying this now, or are about to: “Five degrees and snowing.”",
+            "Hang on a second.",
+        ])
+
+    async def test_a_later_question_is_not_the_moves_to_answer(self):
+        self.answer("Move forward", called("move", '{"distance_meters": 1}'), said("Done."))
+        self.answer("battery", said("Eighty percent."))
+        self.hear("commit", "Move forward.")
+        await self.until(lambda: self.robot.moves)
+        self.audio.finish.clear()       # its answer is still in the air when the move ends
+        self.hear("commit", "What's your battery at?")
+        await self.until(lambda: self.speaker.sounding)
+        await self.robot.end_move()
+        await self.until(lambda: len(self.model.calls) == 3)
+        self.audio.finish.set()
+        missed = self.model.calls[2]["input"][0]["content"]
+        self.assertIn(HANDLED.format("What's your battery at?"), missed)
+        self.assertIn("You are saying this now, or are about to: “Eighty percent.”", missed)
+        self.assertNotIn("Person: What's your battery at?", missed)
 
 
 class HeldSearchTest(ChainCase):

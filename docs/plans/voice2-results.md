@@ -408,6 +408,22 @@ Not fixed: "What can you see?" during a move starts the move again now and then,
 
 The long conversation has not been verified from end to end: a trip that survives it and then arrives has only been seen in the shorter judgment scene. The rehearsal also builds its own session and waits between steps, so it doesn't show what the running service does when people talk quickly.
 
+### After the second review: things done or answered twice
+
+The saved recordings had two answers given twice: the battery in the moves scene, and the forecast in the judgment scene, where the two disagreed. The report above missed both. The earlier text probes played speech instantly and only counted moves, so they couldn't show it. Replayed with the real model, a simulated robot and speech that takes as long as speech:
+
+| Case | Before | After |
+|---|---|---|
+| "What's your battery at?" during a move: the move answers it too | 24 of 24 | 1 of 20 |
+| "What can you see?" during a move: the move answers it too | 58 of 60 | 1 of 30 |
+| "Hang on a second." with the forecast ready: it gives the forecast too | 4 of 16 | 2 of 20 |
+
+No move was started twice in these runs, before (60) or after (30). At the earlier 4 of 60, 30 clean runs prove nothing, so that one is still open. In at least one of 10 runs, "What can you see?" during a turn called `stop` and ended the turn. Only one of the ten was printed in full, so the real rate isn't known, nor whether the old code does it too. The forecast counts include some where the first forecast was itself cut off, so saying it again was fair.
+
+**Not run on this code**, because the OpenAI account ran out of credits: the stop comparison, a quiet arrival after "Don't tell me when you get there", "Go to the kitchen. No, the office.", and any scene with audio. The first two matter most, because the wording an older request sees has changed.
+
+Also fixed, with offline tests: a trip or move whose cancel isn't confirmed keeps its owner and is still followed, and nothing says it was cancelled; a gesture is skipped when the nav node doesn't answer.
+
 ### In-room checklist for Arlen: milestones 4 and 5
 
 Everything in quotes is said to the robot. Start a new conversation for each test. Leave Voice1 selected afterwards if test A or B fails.

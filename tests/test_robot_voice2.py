@@ -146,14 +146,13 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await self.robot.start(folder)
         self.model = FakeModel({
             "Tell me a story.": [said("Once upon a time there was a robot. It lived in a kitchen.")],
-            "Bye.": [called("end_session"), said("See you later.")],
+            "Bye.": [said("See you later.") + called("end_session")],
             "What time is it?": [said("Ten past four.")],
         })
         self.published = []
         self.scribes = []       # (the queue it reports to, the wake audio it was given) for each session
         RoomAudio.opened = []
         for name, value in {
-            "voice2.conversation.SETTLE_SECS": 0.03,
             "robot_voice2.POLL_SECS": 0.02,
             "robot_voice2.RETRY_SECS": 0.05,
             "robot_voice2.LOOK_SECS": 0.004,
@@ -319,6 +318,28 @@ class WakeAndSessionTest(ServiceTest):
         await self.until(lambda: not self.service.conversation)
         self.assertEqual(self.audio.heard, ["See you later."])
 
+    async def test_a_goodbye_does_not_wait_for_an_earlier_question(self):
+        search_done = asyncio.Event()
+        self.model.answers["weather"] = [[search_done, *said("Minus two and cloudy.")]]
+        await self.awake()
+        self.audio.finish.clear()
+        self.hear("commit", "What's the weather?")
+        await self.until(lambda: self.model.calls)
+        self.hear("commit", "Bye.")
+        await self.until(lambda: self.audio.in_air == "See you later.")
+        search_done.set()
+        await asyncio.sleep(0.1)
+        self.audio.finish.set()
+        await self.until(lambda: not self.service.conversation)
+        self.assertEqual(self.audio.heard, ["See you later."])
+
+    async def test_going_quiet_leaves_a_trip_from_the_dashboard_alone(self):
+        save_voice2_config(robot_voice2.replace(self.config, session_idle_secs=0.05), self.config_path)
+        await self.until(lambda: self.service.config.session_idle_secs == 0.05)
+        await self.awake()
+        await self.armed()
+        self.assertEqual(self.robot.names(), [])
+
     async def test_an_answer_still_being_thought_of_ends_with_the_session(self):
         self.model.answers["Look it up."] = [[asyncio.Event()]]
         await self.awake()
@@ -328,17 +349,6 @@ class WakeAndSessionTest(ServiceTest):
         await self.command({"cmd": "end_session"})
         await self.armed()
         self.assertTrue(request.task.cancelled())
-
-    async def test_a_dropped_draft_leaves_nothing_behind_when_the_session_ends(self):
-        self.model.answers["Tell me"] = [[asyncio.Event()]]
-        await self.awake()
-        self.hear("partial", "Tell me")
-        await self.until(lambda: self.service.conversation.draft)
-        draft = self.service.conversation.draft
-        await self.command({"cmd": "end_session"})
-        await self.armed()
-        self.assertTrue(draft.task.done())
-        self.assertEqual(self.audio.heard, [])
 
 
 class SettingsAndFaultsTest(ServiceTest):
@@ -433,7 +443,6 @@ class TelemetryTest(ServiceTest):
     async def test_a_turn_as_the_dashboard_sees_it(self):
         await self.awake()
         self.hear("partial", "What time is it?")
-        await self.until(lambda: any(event["type"] == "turn_first_token" for event in self.events()))
         self.hear("commit", "What time is it?")
         await self.until(lambda: any(event["type"] == "turn_committed" for event in self.events()))
         await self.until(lambda: self.audio.heard)
@@ -442,22 +451,12 @@ class TelemetryTest(ServiceTest):
         self.assertTrue(payload["enabled"])
         self.assertEqual(payload["last_committed_transcript"], "What time is it?")
         kinds = [event["type"] for event in self.events()]
-        self.assertEqual(kinds[:3], ["partial", "turn_start", "turn_first_token"])
-        self.assertLess(kinds.index("commit"), kinds.index("turn_committed"))
+        self.assertEqual(kinds[:4], ["partial", "commit", "turn_start", "turn_committed"])
         start = next(event for event in self.events() if event["type"] == "turn_start")
         committed = next(event for event in self.events() if event["type"] == "turn_committed")
-        self.assertTrue(start["speculative"])
-        self.assertTrue(committed["from_speculative"])
+        self.assertFalse(start["speculative"])
+        self.assertFalse(committed["from_speculative"])
         self.assertEqual(start["turn_id"], committed["turn_id"])
-
-    async def test_a_dropped_draft_shows_as_cancelled(self):
-        await self.awake()
-        self.hear("partial", "What time is it?")
-        await self.until(lambda: any(event["type"] == "turn_start" for event in self.events()))
-        self.hear("commit", "Tell me a story.")
-        await self.until(lambda: any(event["type"] == "turn_cancel" for event in self.events()))
-        cancelled = next(event for event in self.events() if event["type"] == "turn_cancel")
-        self.assertEqual(cancelled["turn_id"], 1)
 
     async def test_speaking_shows_while_a_line_is_in_the_air(self):
         await self.awake()

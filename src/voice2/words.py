@@ -48,10 +48,5 @@ def is_quiet(text: str) -> bool:
     return phrase(text) in QUIET_PHRASES
 
 
-def same_words(draft: str, commit: str) -> bool:
-    """A draft is confirmed only when the commit says exactly the same words."""
-    return normalize(draft) == normalize(commit)
-
-
 def talks_over(text: str) -> bool:
     return len(normalize(text)) >= TALK_OVER_WORDS

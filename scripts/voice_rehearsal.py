@@ -2,7 +2,7 @@
 """Play recorded speech to a voice engine, with the real providers and a fake robot, and time the answers.
 
     .venv/bin/python scripts/voice_rehearsal.py --engine voice1
-    .venv/bin/python scripts/voice_rehearsal.py --engine voice2 [--no-drafts] [--scene judgment]
+    .venv/bin/python scripts/voice_rehearsal.py --engine voice2 [--scene judgment]
 
 Keys come from the environment (ELEVENLABS_API_KEY, OPENAI_API_KEY). The speech
 is the synthetic WAVs that scripts/voice2_capture.py makes. The robot is the test
@@ -173,15 +173,6 @@ class Room:
         return buffer.getvalue()
 
 
-def speech_start_secs(samples):
-    """Where the first word starts: the start of the first 20 ms window that isn't near silence."""
-    window = SAMPLE_RATE // 50
-    for index in range(0, len(samples) - window, window):
-        if numpy.sqrt(numpy.mean(samples[index:index + window].astype(numpy.float64) ** 2)) > 300:
-            return index / SAMPLE_RATE
-    return 0.0
-
-
 def camera_jpeg():
     """A made-up room for "tell me what you see": a red ball and a blue box on a grey floor."""
     from PIL import Image, ImageDraw
@@ -209,9 +200,8 @@ async def finish_moves(robot):
 
 
 class Rehearsal:
-    def __init__(self, engine, config_path, folder, drafts=True):
+    def __init__(self, engine, config_path, folder):
         self.engine = engine
-        self.drafts = drafts
         self.config_path = config_path
         self.folder = folder
         self.room = Room()
@@ -322,7 +312,6 @@ class Rehearsal:
             over_at = self.room.say(over_samples)
             result["over"] = {
                 "name": over,
-                "onset": over_at + speech_start_secs(over_samples),
                 "speech_end": over_at + speech_end_secs(over_samples),
             }
             self.note("said", name=over, speech_end=result["over"]["speech_end"])
@@ -356,12 +345,6 @@ class Rehearsal:
             result["record"] = self.session.conversation.record[result["record"]:]
             result["heard"] = [entry[8:] for entry in result["record"] if entry.startswith("Person: ")]
             result["said"] = [entry for entry in result["record"] if not entry.startswith("Person: ")]
-        if "over" in result:
-            over = result["over"]
-            covering = [span for span in spans if span[0] <= over["onset"] < span[1]]
-            over["robot_kept_sounding"] = covering[0][1] - over["onset"] if covering else None
-            after = [span for span in spans if span[0] >= over["speech_end"]]
-            over["latency"] = after[0][0] - over["speech_end"] if after else None
         return result
 
 
@@ -371,12 +354,10 @@ class Voice2Run:
     def __init__(self, rehearsal, config):
         from voice2 import chain, conversation, flash, scribe, speaker, tools, usage, wheels
 
-        conversation.DRAFTS = rehearsal.drafts
         self.note = rehearsal.note
         self.usage = usage.UsageTotals()
         self.session_over = asyncio.Event()
         self.mic_off = asyncio.Event()
-        self.drafts = {"started": 0, "dropped": 0}
         _name, voice_id, prose = lookup_personality(config.personality, load_personalities())
         key = os.environ["ELEVENLABS_API_KEY"]
 
@@ -426,9 +407,8 @@ class Voice2Run:
         tools.run = run
 
     def note_what_happens(self, events, chain):
-        """Put the times that explain a delay in the event log: hearing, drafts, and each sentence."""
+        """Put the times that explain a delay in the event log: hearing, and each sentence."""
         put, say = events.put_nowait, chain.say
-        on_settled, drop_draft = self.conversation.on_settled, self.conversation.drop_draft
 
         def noted_put(event):
             self.note(event[0], details=[str(detail) for detail in event[1:]])
@@ -438,17 +418,7 @@ class Voice2Run:
             self.note("sentence", text=text, request=request.text)
             say(speaker, request, text)
 
-        def noted_settled(text, heard_at):
-            before = self.conversation.draft
-            on_settled(text, heard_at)
-            self.drafts["started"] += self.conversation.draft is not before
-
-        def noted_drop():
-            self.drafts["dropped"] += 1
-            drop_draft()
-
         events.put_nowait, chain.say = noted_put, noted_say
-        self.conversation.on_settled, self.conversation.drop_draft = noted_settled, noted_drop
 
     def busy(self):
         return bool(self.speaker.playing or self.speaker.lines or self.speaker.person_speaking
@@ -474,24 +444,20 @@ def format_result(result):
     gap = "" if result["longest_gap"] is None else f" gap {result['longest_gap']:.2f}s"
     line = f"{result['name']:<18} {latency:>6}{gap}  heard {result['heard']}  robot {result['robot']}  said {[text[:70] for text in result['said']]}"
     if "over" in result:
-        over = result["over"]
-        kept = "not sounding" if over["robot_kept_sounding"] is None else f"{over['robot_kept_sounding']:.2f}s"
-        over_latency = "miss" if over["latency"] is None else f"{over['latency']:.2f}s"
-        line += f"\n  over it: {over['name']}: robot kept sounding {kept}, next sound after {over_latency}"
+        line += f"\n  over it: {result['over']['name']}"
     return line
 
 
 def summarize(results):
-    """Counts sounds, not right answers: read what was said to judge those."""
+    """Counts sounds, not right answers: read what was said to judge those.
+
+    Speech over the robot is played but not timed: whose sound came next can't be told apart.
+    """
     latencies = sorted(result["latency"] for result in results if result["latency"] is not None)
-    over = [result["over"] for result in results if "over" in result]
-    latencies += [item["latency"] for item in over if item["latency"] is not None]
-    latencies.sort()
-    asked = len(results) + len(over)
     return {
-        "asked": asked,
+        "asked": len(results),
         "made_a_sound": len(latencies),
-        "silent": asked - len(latencies),
+        "silent": len(results) - len(latencies),
         "median_latency": latencies[len(latencies) // 2] if latencies else None,
         "worst_latency": latencies[-1] if latencies else None,
         "over_3s": sum(latency > 3 for latency in latencies),
@@ -501,7 +467,6 @@ def summarize(results):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--engine", choices=["voice1", "voice2"], required=True)
-    parser.add_argument("--no-drafts", action="store_true", help="voice2: wait for the commit before thinking")
     parser.add_argument("--scene", choices=SCENES, default="baseline")
     parser.add_argument("--debug", action="store_true", help="report every callback that holds the event loop over 100 ms")
     parser.add_argument("--config", type=Path, default=REHEARSAL_DIR / "voice.json")
@@ -509,9 +474,9 @@ def main():
     args = parser.parse_args()
 
     steps = [step for step in SCENES[args.scene] if not args.prompts or (step[0] if isinstance(step, tuple) else step) in args.prompts]
-    folder = REHEARSAL_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.engine}{'-nodrafts' if args.no_drafts else ''}-{args.scene}"
+    folder = REHEARSAL_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.engine}-{args.scene}"
     folder.mkdir(parents=True)
-    rehearsal = Rehearsal(args.engine, args.config, folder, not args.no_drafts)
+    rehearsal = Rehearsal(args.engine, args.config, folder)
     config, results = asyncio.run(rehearsal.run(steps), debug=args.debug)
 
     started = rehearsal.room.started
@@ -525,7 +490,7 @@ def main():
         "results": results,
     }
     if args.engine == "voice2":
-        summary |= {"drafts": rehearsal.session.drafts, "left_behind": rehearsal.session.left_behind,
+        summary |= {"left_behind": rehearsal.session.left_behind,
                     "usage": dataclasses.asdict(rehearsal.session.usage)}
     (folder / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False, default=str) + "\n")
     (folder / "events.jsonl").write_text("".join(

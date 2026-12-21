@@ -56,7 +56,13 @@ class SpeechInTest(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(len(tail) / SECOND, scribe.TAIL_SECS + 0.1, delta=0.11)
 
     async def test_audio_heard_while_the_connection_opens_is_sent_not_dropped(self):
-        audio = tone(0, 1.0) + tone(1000, 0.5) + tone(0, 3.0)
+        """Even if it opens long after the person has finished talking."""
+        for opens_after in (1.8, 3.5):
+            with self.subTest(opens_after=opens_after):
+                await self.hear_through_a_slow_connection(opens_after)
+
+    async def hear_through_a_slow_connection(self, opens_after):
+        audio = tone(0, 1.0) + tone(1000, 0.5) + tone(0, 5.0)
         socket = FakeScribe()
         opened = asyncio.Event()
 
@@ -65,7 +71,7 @@ class SpeechInTest(unittest.IsolatedAsyncioTestCase):
             return socket
 
         async def open_after_the_speech():
-            while len(seen) < 18:
+            while len(seen) < opens_after * 10:
                 await asyncio.sleep(0)
             opened.set()
 
@@ -83,6 +89,7 @@ class SpeechInTest(unittest.IsolatedAsyncioTestCase):
         await opener
         speech_and_hold = audio[int(0.5 * SECOND):int(2.4 * SECOND)]
         self.assertEqual(bytes(socket.uploaded[:len(speech_and_hold)]), speech_and_hold)
+        self.assertGreaterEqual(len(socket.uploaded) - len(speech_and_hold), scribe.TAIL_SECS * SECOND)     # so Scribe commits
 
     async def test_what_scribe_hears_becomes_partials_and_a_commit_never_empty(self):
         socket = FakeScribe([
@@ -186,7 +193,6 @@ class SpeechOutTest(unittest.IsolatedAsyncioTestCase):
         await self.audio.start_io(asyncio.Event())
         self.speaker = Speaker(self.audio, functools.partial(flash.synthesize, api_key="key", voice_id="voice"))
         self.request = Request(0.0, "Count to three.")
-        self.request.confirmed.set()
         self.ticking = True
         self.ticker = asyncio.create_task(self.tick())
 
@@ -225,7 +231,6 @@ class SpeechOutTest(unittest.IsolatedAsyncioTestCase):
         hushed_at = len(self.device.played) // 2
 
         later = Request(1.0, "And then?")
-        later.confirmed.set()
         self.speaker.say(later, "Next.")
         await self.until(lambda: self.speaker.record[-1] == "You: Next.")
         after = self.samples()[hushed_at:]
@@ -424,6 +429,7 @@ class ChainTest(ChainCase):
         self.hear("commit", "Goodbye.")
         await self.until(lambda: self.session_over.is_set() and self.audio.heard)
         self.assertEqual(self.audio.heard, ["Bye for now."])
+        self.assertEqual(len(self.model.calls), 1)      # not asked what comes next
 
     async def test_the_stop_tool_halts_both_receivers(self):
         self.answer("Hold on", called("stop"), [])
@@ -431,50 +437,6 @@ class ChainTest(ChainCase):
         await self.until(lambda: len(self.robot.sent) == 2)
         self.assertEqual(sorted(self.robot.names()), ["nav_stop", "stop"])
         self.assertTrue(all(message["heard_at"] == 1 for message in self.robot.sent))
-
-    async def test_a_draft_runs_no_local_tool_until_its_words_are_confirmed(self):
-        self.answer("Hold on", called("stop"), [])
-        self.hear("partial", "Hold on a second")
-        await self.until(lambda: self.model.calls)
-        await self.a_moment()
-        self.assertEqual(self.robot.sent, [])
-        self.hear("commit", "Hold on a second.")
-        await self.until(lambda: len(self.robot.sent) == 2)
-        self.assertEqual(len(self.model.calls), 2)     # the draft's own model call was used, once
-
-    async def test_a_draft_that_heard_wrong_leaves_no_speech_record_or_tool_call(self):
-        self.answer("Hold on a second", said("Holding.") + called("stop"), [])
-        self.answer("Hold on a minute", said("Sure."))
-        self.hear("partial", "Hold on a second")
-        await self.until(lambda: any(line.text == "Holding." for line in self.speaker.lines))
-        self.hear("commit", "Hold on a minute.")
-        await self.until(lambda: self.audio.heard == ["Sure."])
-        await self.a_moment()
-        self.assertEqual(self.audio.heard, ["Sure."])
-        self.assertEqual(self.robot.sent, [])
-        self.assertEqual(self.conversation.record, ["Person: Hold on a minute.", "You: Sure."])
-        self.assertEqual(self.speaker.lines, [])
-
-    async def test_a_drafts_search_goes_with_the_draft(self):
-        self.answer("weather in Long", searched("Let me check.", "Five degrees."))
-        self.answer("weather in Longueuil", said("Minus two."))
-        self.hear("partial", "What's the weather in Long")
-        await self.until(lambda: len(self.model.calls) == 1 and not self.speaker.lines == [])
-        self.hear("commit", "What's the weather in Longueuil?")
-        await self.until(lambda: self.audio.heard == ["Minus two."])
-        await self.a_moment()
-        self.assertEqual(self.audio.heard, ["Minus two."])
-        self.assertNotIn("Five degrees.", " ".join(self.conversation.record))
-
-    async def test_with_drafts_off_the_same_words_make_one_model_call_at_the_commit(self):
-        self.enterContext(mock.patch("voice2.conversation.DRAFTS", False))
-        self.answer("battery", said("Eighty percent."))
-        self.hear("partial", "What's your battery at")
-        await self.a_moment()
-        self.assertEqual(self.model.calls, [])
-        self.hear("commit", "What's your battery at?")
-        await self.until(lambda: self.audio.heard == ["Eighty percent."])
-        self.assertEqual(len(self.model.calls), 1)
 
     async def test_two_questions_close_together_are_both_answered(self):
         self.answer("battery", said("Eighty percent."))
@@ -496,7 +458,7 @@ class HeldSearchTest(ChainCase):
         await self.until(lambda: self.audio.heard == ["Let me check."])
         self.hear("commit", "What time is it?")
         await self.until(lambda: len(self.model.calls) == 2)
-        self.assertIn("Still under way: “What's the weather in Longueuil?”", self.model.calls[1]["input"][0]["content"])
+        self.assertEqual(self.model.calls[1]["input"][-2]["content"], "Still under way: “What's the weather in Longueuil?”")
 
     async def test_the_second_answer_first(self):
         await self.ask_both()
@@ -607,7 +569,6 @@ class StopAndQuietFixtureTest(ChainCase):
         self.answer("story", said("Once upon a time there was a robot."))
         self.model.answers.setdefault("", [said("Okay.")] * 3)
         request = Request(0.5, "Go to the kitchen.")
-        request.confirmed.set()
         await self.wheels.take(request, "navigate_to", place="kitchen")
         self.hear("commit", "Tell me a story.")
         await self.until(lambda: self.audio.in_air)
@@ -665,7 +626,6 @@ class JudgmentConversationTest(ChainCase):
 
         async def with_a_stand_in_trip(conversation, session_over, request, name, arguments):
             if name == "navigate_to":
-                await request.confirmed.wait()
                 return await conversation.wheels.take(request, "navigate_to", **json.loads(arguments))
             return await real_run(conversation, session_over, request, name, arguments)
 
@@ -693,7 +653,7 @@ class JudgmentConversationTest(ChainCase):
         self.audio.finish.set()
         self.hear("commit", "Hang on.")
         await self.until(lambda: "Sure, what is it?" in self.audio.heard)
-        self.assertIn("You: Let me check the weather. [cut off]", self.calls_with("Hang on.")[0]["input"][0]["content"])
+        self.assertIn("You: Let me check the weather. [cut off]", json.dumps(self.calls_with("Hang on.")[0]["input"]))
         # 4 and 5.
         self.hear("commit", "How far is it?")
         await self.until(lambda: "About three metres." in self.audio.heard)
@@ -715,7 +675,7 @@ class JudgmentConversationTest(ChainCase):
         # 8: the figure is in the record the new request is given.
         self.hear("commit", "What was the temperature again?")
         await self.until(lambda: self.audio.heard[-1] == "Minus two.")
-        self.assertIn("You: Minus two and cloudy.", self.calls_with("temperature again")[0]["input"][0]["content"])
+        self.assertIn({"role": "assistant", "content": "Minus two and cloudy."}, self.calls_with("temperature again")[0]["input"])
 
 
 class TalkingOverTest(ChainCase):
@@ -734,7 +694,7 @@ class TalkingOverTest(ChainCase):
         self.audio.finish.set()
         self.hear("commit", "Mm-hmm.")
         await self.until(lambda: self.calls_with("Mm-hmm."))
-        told = self.calls_with("Mm-hmm.")[0]["input"][0]["content"]
+        told = [message["content"] for message in self.calls_with("Mm-hmm.")[0]["input"]]
         self.assertIn("You: First, the wheels turn. [cut off]", told)
         self.assertIn("You (not said aloud): Then, the robot moves.", told)
 

@@ -27,7 +27,6 @@ class Voice2Test(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         logging.disable(logging.CRITICAL)
         self.addCleanup(logging.disable, logging.NOTSET)
-        self.enterContext(mock.patch("voice2.conversation.SETTLE_SECS", 0.03))
         self.enterContext(mock.patch("voice2.wheels.TRIP_POLL_SECS", 0.01))
         self.enterContext(mock.patch("voice2.wheels.NAV_LOCK_POLL_SECS", 0.01))
         self.robot = FakeRobot()
@@ -119,14 +118,10 @@ class WalkthroughTest(Voice2Test):
         self.assertEqual(
             self.told[-1],
             [
-                {
-                    "role": "system",
-                    "content": "The conversation so far, oldest first:\n"
-                    "Person: Go to the kitchen.\n"
-                    "You: On my way.\n"
-                    "Person: What's the weather in Longueuil?\n"
-                    "Still under way: “Go to the kitchen.”, “What's the weather in Longueuil?”",
-                },
+                {"role": "user", "content": "Go to the kitchen."},
+                {"role": "assistant", "content": "On my way."},
+                {"role": "user", "content": "What's the weather in Longueuil?"},
+                {"role": "system", "content": "Still under way: “Go to the kitchen.”, “What's the weather in Longueuil?”"},
                 {"role": "user", "content": "How far now?"},
             ],
         )
@@ -344,7 +339,7 @@ class SpeakerTest(Voice2Test):
         await self.until(lambda: len(self.told) == 2)
 
         self.assertEqual(
-            self.told[-1][0]["content"].splitlines()[2:4],
+            [message["content"] for message in self.told[-1][1:3]],
             ["You: Once upon a time there was a robot. [cut off]", "You (not said aloud): It lived in a kitchen."],
         )
 
@@ -437,8 +432,6 @@ class SpeakerTest(Voice2Test):
 
     async def test_lines_play_in_the_order_they_became_ready_and_wait_for_the_person(self):
         first, second = Request(1.0, "first"), Request(2.0, "second")
-        first.confirmed.set()
-        second.confirmed.set()
         self.speaker.person_speaking = True
         self.speaker.say(second, "Second asked, first ready.")
         self.speaker.say(first, "First asked, second ready.")
@@ -474,75 +467,6 @@ class SpeakerTest(Voice2Test):
         )
 
 
-class DraftTest(Voice2Test):
-    async def test_a_draft_thinks_early_but_speaks_and_moves_only_once_confirmed(self):
-        self.model = {"kitchen": self.go_to_kitchen}
-        self.hear("partial", "Go to the kitchen")
-        await self.until(lambda: self.told)
-        await self.a_moment()
-        self.assertEqual(self.audio.heard, [])
-        self.assertEqual(self.robot.names(), [])
-        self.assertIsNotNone(self.speaker.lines[0].synthesis)   # held, but ready to play the moment it is confirmed
-
-        self.hear("commit", "Go to the kitchen.")
-        await self.until(lambda: self.robot.goal and self.audio.heard)
-        self.assertEqual(self.audio.heard, ["On my way."])
-        self.assertEqual(len(self.told), 1)     # the draft became the request: the model was asked once
-
-    async def test_a_draft_that_heard_wrong_is_dropped(self):
-        self.model = {"kitchen": self.go_to_kitchen, "story": self.tell_story}
-        self.hear("partial", "Go to the kitchen")
-        await self.until(lambda: self.told)
-        draft = self.conversation.draft
-
-        self.hear("commit", "Go to the garden and tell me a story.")
-        await self.until(lambda: len(self.audio.heard) == 2)
-        await self.a_moment()
-
-        self.assertTrue(draft.task.cancelled())
-        self.assertEqual(self.robot.names(), [])
-        self.assertEqual(self.audio.heard, ["Once upon a time there was a robot.", "It lived in a kitchen."])
-        self.assertNotIn("On my way", "\n".join(self.conversation.record))     # a dropped draft leaves no trace
-
-    async def test_a_draft_is_told_what_happened_while_it_waited_for_its_words(self):
-        self.hear("partial", "How far now")
-        await self.until(lambda: self.told)
-        draft = self.conversation.draft
-        self.events.put_nowait(("work_ended", Request(0.5, "Go to the kitchen."), "arrived", True))
-        self.hear("commit", "How far now?")
-        await self.until(lambda: draft.confirmed.is_set())
-
-        self.assertEqual(
-            self.conversation.catch_up(draft)[0]["content"].splitlines()[1:],
-            ["[arrived, for “Go to the kitchen.”]", "Person: How far now?"],
-        )
-
-    async def test_a_settle_that_arrives_after_the_commit_starts_nothing(self):
-        self.model = {"story": self.tell_story}
-        self.hear("commit", "Tell me a story.")
-        self.events.put_nowait(("settled", "Tell me a story.", 1.0))
-        await self.a_moment()
-        self.assertIsNone(self.conversation.draft)
-        self.assertEqual(len(self.told), 1)
-
-    async def test_lost_input_drops_the_draft_and_frees_the_speaker(self):
-        self.model = {"kitchen": self.go_to_kitchen}
-        self.hear("partial", "Go to the kitchen")
-        await self.until(lambda: self.told)
-        self.events.put_nowait(("lost_input",))
-        await self.a_moment()
-        self.assertIsNone(self.conversation.draft)
-        self.assertFalse(self.speaker.person_speaking)
-        self.assertEqual(self.robot.names(), [])
-
-    async def test_with_drafts_off_nothing_starts_before_the_commit(self):
-        self.enterContext(mock.patch("voice2.conversation.DRAFTS", False))
-        self.model = {"kitchen": self.go_to_kitchen}
-        self.hear("partial", "Go to the kitchen")
-        await self.a_moment()
-        self.assertEqual(self.told, [])
-
-
 class WheelsTest(Voice2Test):
     async def test_a_newer_request_takes_the_wheels_from_a_move(self):
         self.model = {"forward": self.go_forward, "kitchen": self.go_to_kitchen}
@@ -561,8 +485,6 @@ class WheelsTest(Voice2Test):
 
     async def test_an_older_request_cannot_take_the_wheels_back(self):
         older, newer = Request(1.0, "older"), Request(2.0, "newer")
-        older.confirmed.set()
-        newer.confirmed.set()
         await self.wheels.take(newer, "navigate_to", place="kitchen")
         reply = await self.wheels.take(older, "move", direction="forward", distance_meters=1.0)
         self.assertEqual(reply, {"ok": False, "error": "replaced"})
@@ -581,7 +503,6 @@ class WheelsTest(Voice2Test):
 
     async def test_a_trip_waits_for_the_nav_lock(self):
         request = Request(1.0, "kitchen")
-        request.confirmed.set()
         self.robot.nav_lock = True
         trip = asyncio.create_task(self.wheels.take(request, "navigate_to", place="kitchen"))
         await self.a_moment()
@@ -591,7 +512,6 @@ class WheelsTest(Voice2Test):
 
     async def test_a_missing_socket_is_an_answer_not_a_crash(self):
         request = Request(1.0, "forward")
-        request.confirmed.set()
         wheels = Wheels(self.events, "/nowhere/motion.sock", "/nowhere/nav.sock")
         reply = await wheels.take(request, "move", direction="forward", distance_meters=1.0)
         self.assertEqual(reply, {"ok": False, "error": "no_reply"})
@@ -610,11 +530,6 @@ class WordsTest(unittest.TestCase):
             self.assertTrue(words.is_quiet(text), text)
         for text in ("It's quiet in here.", "Stop.", "Silence is golden."):
             self.assertFalse(words.is_quiet(text), text)
-
-    def test_a_draft_matches_only_the_same_words(self):
-        self.assertTrue(words.same_words("go to the kitchen", "Go to the kitchen."))
-        self.assertFalse(words.same_words("go to the kitchen", "Go to the kitchen now."))
-        self.assertFalse(words.same_words("set it to 2", "Set it to -2."))
 
 
 if __name__ == "__main__":

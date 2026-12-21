@@ -80,7 +80,6 @@ class Timeline:
     def new_session(self) -> None:
         self.turns: dict = {}       # this session's requests, numbered as they were first seen
         self.marked: set = set()    # (event, request) already on the timeline
-        self.draft = None
         self.stopped_at = 0.0
         self.phases = {"hearing": False, "thinking": False, "speaking": False}
         self.partial: str | None = None
@@ -115,16 +114,11 @@ class Timeline:
             self.stopped_at = conversation.wheels.stopped_at
             self.add("stop")
 
-        if self.draft and self.draft is not conversation.draft and not self.draft.confirmed.is_set():
-            self.mark("turn_cancel", self.draft, reason="words changed")
-        self.draft = conversation.draft
-        for request in [*conversation.requests, *([self.draft] if self.draft else [])]:
-            was_draft = request in self.turns
-            if not was_draft:
+        for request in conversation.requests:
+            if request not in self.turns:
                 self.turns[request] = len(self.turns) + 1
-                self.mark("turn_start", request, prompt=request.text, speculative=not request.confirmed.is_set())
-            if request.confirmed.is_set():
-                self.mark("turn_committed", request, from_speculative=was_draft)
+                self.mark("turn_start", request, prompt=request.text, speculative=False)
+                self.mark("turn_committed", request, from_speculative=False)
         for line in [*speaker.lines, *([speaker.playing] if speaker.playing else [])]:
             self.mark("turn_first_token", line.request)     # its first sentence: the first text the speaker can use
         if is_sounding(speaker) and self.mark("assistant_start", speaker.playing.request):
@@ -276,7 +270,11 @@ class RobotVoice2Service:
         raise RuntimeError("the mic stopped")
 
     async def session(self, audio, wake_audio: list[bytes]) -> None:
-        """One conversation, from the wake word until goodbye, the dashboard's end, or a long silence. It ends in a halt."""
+        """One conversation, from the wake word until goodbye, the dashboard's end, or a long silence.
+
+        It ends in a halt, except after a silence: nothing of its own is moving then, and a halt would
+        end a trip started from the dashboard.
+        """
         self.end_now.clear()
         self.personalities = load_personalities()
         self.timeline.new_session()
@@ -297,16 +295,18 @@ class RobotVoice2Service:
             asyncio.create_task(self.pass_on(heard, events)),
             asyncio.create_task(self.wait_for_end(conversation, session_over)),
         ]
+        idle = False
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
-                task.result()   # raises if a part failed
+                why = task.result()     # raises if a part failed
+                log.info("session over: %s", why)
+                idle = why == "idle"
         finally:
             for task in tasks:
                 task.cancel()
-            if conversation.draft:
-                conversation.drop_draft()
-            conversation.halt(time.monotonic())
+            if not idle:
+                conversation.halt(time.monotonic())
             for request in conversation.requests:
                 request.task.cancel()
             self.error = fault(conversation.record)
@@ -336,22 +336,20 @@ class RobotVoice2Service:
             self.timeline.hear(*event[:2])
             events.put_nowait(event)
 
-    async def wait_for_end(self, conversation: Conversation, session_over: asyncio.Event) -> None:
-        """Return when the session should end. It never goes idle while a request is still under way."""
+    async def wait_for_end(self, conversation: Conversation, session_over: asyncio.Event) -> str:
+        """Return why the session should end, once it should. It never goes idle while a request is still under way."""
         speaker, wheels = conversation.speaker, conversation.wheels
         busy_at = time.monotonic()
         while not self.end_now.is_set():
             await asyncio.sleep(LOOK_SECS)
             talking = speaker.playing or speaker.lines or speaker.person_speaking or is_thinking(conversation)
             if session_over.is_set() and not talking:
-                log.info("session over: goodbye")
-                return
+                return "goodbye"
             if talking or wheels.working_for:
                 busy_at = time.monotonic()
             elif 0 < self.config.session_idle_secs < time.monotonic() - busy_at:
-                log.info("session over: idle")
-                return
-        log.info("session over: ended from the dashboard")
+                return "idle"
+        return "ended from the dashboard"
 
     async def watch(self) -> None:
         """Look at the conversation, and publish often enough for the dashboard to follow it."""

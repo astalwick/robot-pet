@@ -44,15 +44,12 @@ class Speaker:
         self.play_next()
 
     def play_next(self) -> None:
-        """Start the oldest ready line, unless a line is playing or the person is speaking.
+        """Start the oldest line, unless a line is playing or the person is speaking.
 
-        A draft's lines are held: they are not ready until its words are confirmed.
-        Either way, the next line waiting is synthesized ahead, a held draft's included.
+        Either way, the next line waiting is synthesized ahead.
         """
-        ready = [line for line in self.lines if line.request.confirmed.is_set()]
-        if ready and not self.playing and not self.person_speaking:
-            self.playing = ready[0]
-            self.lines.remove(self.playing)
+        if self.lines and not self.playing and not self.person_speaking:
+            self.playing = self.lines.pop(0)
             self.sounding = False
             self.start_synthesis(self.playing)
             self.task = asyncio.create_task(self.play(self.playing))
@@ -109,7 +106,6 @@ class Speaker:
         for line in [line for line in self.lines if line.request is request and line.piece < request.speaks_from]:
             if line.synthesis:
                 line.synthesis.cancel()
-            if request.confirmed.is_set():  # a dropped draft leaves no trace
-                self.record.append(f"You (not said aloud): {line.text}")
+            self.record.append(f"You (not said aloud): {line.text}")
             self.lines.remove(line)
         self.play_next()

@@ -81,6 +81,7 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
     preroll_frames = None
     heard_secs = 0.0            # mic time: the gate and the tail count audio, not the clock
     loud_at = -GATE_HOLD_SECS
+    speech_waiting = False      # someone spoke, and no connection has taken it yet
     uploading = False
     tail_secs = 0.0             # silence sent since the gate closed
     try:
@@ -107,11 +108,13 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
             if not link and not opening and time.monotonic() >= retry_at:
                 opening = asyncio.create_task(connect(url, api_key, events))
 
-            if gate_open:
+            speech_waiting = speech_waiting or gate_open
+            if speech_waiting:  # even if they have finished talking by the time a connection opens
                 unsent.append(frame)
                 del unsent[:-round(BACKLOG_SECS / frame_secs)]
                 if link and await send(link, unsent, usage):
                     unsent.clear()
+                    speech_waiting = False
                     keep_frames = preroll_frames
                     uploading = True
                     tail_secs = 0.0

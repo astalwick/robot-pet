@@ -3,7 +3,7 @@
 It streams the model's answer to the speaker a sentence at a time, runs the
 function calls the model asks for, and calls the model again with their
 results and whatever the request missed meanwhile. It ends when a response
-asks for no function call, or chooses to stay quiet. It keeps nothing of its
+asks for no function call, or chooses to stay quiet or end the session. It keeps nothing of its
 own: where the chain picks up next is kept on the request.
 """
 
@@ -44,6 +44,8 @@ async def think(conversation, client, model: str, prose: str, session_over: asyn
             for call in calls:
                 output = await tools.run(conversation, session_over, request, call.name, call.arguments)
                 results.append({"type": "function_call_output", "call_id": call.call_id, "output": json.dumps(output)})
+            if session_over.is_set():
+                return
             if all(call.name == "stay_quiet" for call in calls):
                 request.unsent = results    # silence is a whole answer: asked what comes next, the model tends to hang up
                 return

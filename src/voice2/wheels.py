@@ -1,9 +1,9 @@
 """The wheels: one thing at a time, for one request.
 
 Taking the wheels ends whatever they were doing. A request may take them only
-if its words are confirmed, it was heard after the last stop, and no later
-request has taken them since. The motion bridge and the nav node check the
-stop time again on their side, so a move that slips past here is refused there.
+if it was heard after the last stop, and no later request has taken them
+since. The motion bridge and the nav node check the stop time again on their
+side, so a move that slips past here is refused there.
 """
 
 from __future__ import annotations
@@ -53,7 +53,6 @@ class Wheels:
 
     async def take(self, request: Request, tool: str, **parameters) -> dict:
         """Do one thing with the wheels for a request, ending whatever they were doing."""
-        await request.confirmed.wait()
         async with self.changing:
             if request.heard_at <= self.stopped_at:
                 return {"ok": False, "error": "stopped"}

@@ -82,7 +82,7 @@ Each milestone ends with: its tests written and passing, the whole suite passing
 Build the test bench before the engine, and find out where the core's guesses about the providers are wrong.
 
 - `tests/voice2_sim.py`: a fake Scribe feed that replays recorded message sequences; a fake Responses stream that replays real event shapes; a fake Flash that returns a distinct sample block per phrase; an output device whose real callback is advanced one block at a time; fake motion and nav endpoints on temporary Unix sockets. Start from `FakeAudio` and `FakeRobot` in `tests/test_voice2_core.py`: move them here when a second test file needs them, and make the motion endpoint model the real bridge's single pending slot, busy reply, immediate stop acknowledgment, and a `cancel` that replies only after the running move has ended.
-- `scripts/voice_rehearsal.py`: feeds WAVs at speech speed through an engine with real providers and fake robot endpoints, and records timings, transcripts, tool events and the audio returned. It takes `--engine voice1` or `--engine voice2` and a switch for drafts. It refuses to start if a robot socket path is under `/run/robot-pet`.
+- `scripts/voice_rehearsal.py`: feeds WAVs at speech speed through an engine with real providers and fake robot endpoints, and records timings, transcripts, tool events and the audio returned. It takes `--engine voice1` or `--engine voice2`. It refuses to start if a robot socket path is under `/run/robot-pet`.
 - Test speech: synthesize the prompt list in the verification plan with a stock ElevenLabs voice, not the robot's. Keep the WAVs in a git-ignored folder. Capture real Scribe message sequences for them and commit the sanitized sequences as fixtures, marked synthetic.
 - Capture real Responses event sequences for a plain answer, a function call with arguments split across events, a hosted web search with a preamble, an image input and a failure. Commit them sanitized.
 - From those captures, settle the hosted search protocol the chain relies on: the order of `response.web_search_call.in_progress`, `response.web_search_call.completed` and `response.output_text.delta`, how a delta names its output item, and whether the model emits any text before a search starts. If it does not, the "let me check" line will never come from the prompt alone. Write that down and ask, rather than tuning the prompt.
@@ -117,15 +117,15 @@ The first end-to-end Voice2, running in the sim and the rehearsal. No robot tool
 - `scribe.py`: events onto the queue. Never an empty partial or commit. Every run of partials ends in `commit` or `lost_input`.
 - `flash.py`: `synthesize(text)`. A call that ends with no audio raises.
 - `chain.py`: `think(request, model_input)`, following the outline in the architecture. About seventy lines. It ends when a response asks for no function calls; catch-up alone never starts a model call. Before every model call after a request's first, once the tool results are in, it calls `conversation.catch_up(request)` and sends what that returns ahead of them. It starts a new piece (`request.piece += 1`) when a hosted search finishes part-way through a response.
-- `tools.py` with the tools for this milestone: hosted web search, `end_session`, `stop`, `stay_quiet`. It waits for `request.confirmed` before any local tool.
+- `tools.py` with the tools for this milestone: hosted web search, `end_session`, `stop`, `stay_quiet`.
 - `usage.py`, `config/voice2.py`, `config/voice2_system_prompt.md`.
 - The import isolation test.
 
-**Tests.** The "Speech in", "Thinking" and "Speech out" sections of the verification plan, plus scenario rows 7, 8 and 9, and the contextual-judgment conversation through the real `chain.py` with a fake model stream. A held search with a second question asked meanwhile, in both completion orders, through the real `chain.py` this time. The stop and quiet tables replayed from the recorded Scribe fixtures. The three talking-over cases in the verification plan, which decide whether one word stays enough to cut the robot off. Then the rehearsal: Voice1, Voice2 with drafts off, Voice2 with drafts on, same WAVs, interleaved.
+**Tests.** The "Speech in", "Thinking" and "Speech out" sections of the verification plan, plus scenario rows 7, 8 and 9, and the contextual-judgment conversation through the real `chain.py` with a fake model stream. A held search with a second question asked meanwhile, in both completion orders, through the real `chain.py` this time. The stop and quiet tables replayed from the recorded Scribe fixtures. The three talking-over cases in the verification plan, which decide whether one word stays enough to cut the robot off. Then the rehearsal: Voice1 and Voice2, same WAVs, interleaved.
 
 **Simulated until the real tools exist.** Anything in this milestone that moves (the judgment conversation's trip, the movement prompts in the rehearsal, the sustained session) runs on stand-in tools against the fake endpoints. Label those results simulated. They are not evidence of tool parity: milestones 4 and 5 run the same cases again through the real tools in `tools.py`, and only those runs count.
 
-**Exit.** With drafts on, Voice2's median from end of speech to first meaningful audio is at most 1.2 s and no slower than Voice1's. The drafts-off number is reported next to it. Gaps between sentences, time to the first words when a tool is slow, and how long the robot keeps sounding after the person starts talking over it are reported as their own numbers. A slow-tool request with more than about 2 s of silence before its first words fails the rehearsal. Stop recognition to both sends written is under 200 ms, not counting the lone-stop wait, which is reported separately. No draft leaks speech, record entries or tool calls in any mismatch case. If the 1.2 s median is missed but Voice2 is faster than Voice1, record the gate as failed, say where the timeline shows the time going, and keep going. If Voice2 is slower than Voice1, stop and ask.
+**Exit.** Voice2's median from end of speech to first meaningful audio is at most 1.2 s and no slower than Voice1's. Gaps between sentences, time to the first words when a tool is slow are reported as their own numbers. A slow-tool request with more than about 2 s of silence before its first words fails the rehearsal. Stop recognition to both sends written is under 200 ms. If the 1.2 s median is missed but Voice2 is faster than Voice1, record the gate as failed, say where the timeline shows the time going, and keep going. If Voice2 is slower than Voice1, stop and ask.
 
 ### 3. Service and engine switch
 
@@ -135,7 +135,7 @@ Voice2 as an installed service.
 - The systemd unit starts the launcher. The redeploy script restarts the voice service for Voice2's files, with `tests/test_redeploy_robot.py` updated to match.
 - Dashboard: the running engine shown from telemetry, the switch control, and settings that follow the running engine.
 - Seeding `voice2.json` from `voice.json` on first start.
-- Session end is a halt, including on service stop. A session does not go idle while a request is under way.
+- Session end is a halt, including on service stop, unless it ended by going idle. A session does not go idle while a request is under way.
 
 **Tests.** The launcher with a missing, invalid, `voice1` and `voice2` selector. The service shell's wake, talk now, end session, idle and re-wake paths against the sim. Seeding never writes `voice.json`. Dashboard handlers for engine and settings.
 
@@ -198,7 +198,7 @@ Fill this in during milestones 4 to 6 and keep it in the results file. One row p
 
 | Voice1 capability | Intended difference in Voice2 |
 | --- | --- |
-| `end_session` | A halt, then the session ends. |
+| `end_session` | A halt, every other request dropped, then the session ends. |
 | `express` | Skips the wiggle while the wheels work for another request. |
 | `look`, `check_health`, `check_surroundings`, `where_am_i`, `inspect_speaker_direction`, `create_place` | None. |
 | `move`, `turn`, `face_me` | Go through `wheels.take`. |
@@ -208,7 +208,7 @@ Fill this in during milestones 4 to 6 and keep it in the results file. One row p
 | `check_navigation` | Returns at once. |
 | `cancel_navigation` | Through `Wheels.cancel`. Ends the trip without a stop. |
 | `start_goal` | Designed in milestone 6. No canned finals. |
-| Hosted web search | Same tool. Also available to drafts. |
+| Hosted web search | Same tool. |
 | Post-motion camera and sensor attachment, trip notes, stall and safety hints | None. |
 | Personality cards, voice, wake word, chimes, DoA | Shared as they are. |
 | Usage and cost | Voice2's own totals, same wire format. |

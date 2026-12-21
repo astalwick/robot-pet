@@ -22,8 +22,6 @@ from voice2 import words
 
 log = setup_logging("robot-voice2")
 
-DRAFTS = True          # start thinking on words that have not been confirmed yet
-SETTLE_SECS = 0.3      # a partial unchanged for this long is acted on
 CONTEXT_ENTRIES = 40   # how much of the record a new request is told
 
 CATCH_UP = (
@@ -38,7 +36,6 @@ class Request:
 
     heard_at: float
     text: str
-    confirmed: asyncio.Event = field(default_factory=asyncio.Event, repr=False)  # set when the words are final
     piece: int = 0                  # its speech comes in pieces: each model call after the first starts a new one,
                                     # and so does a hosted search finishing part-way through a call
     speaks_from: float = 0          # pieces before this one are left unsaid
@@ -55,10 +52,8 @@ class Conversation:
         self.wheels = wheels
         self.think = think      # think(request, model_input) runs the request's chain until the model is done
         self.record = speaker.record    # one record of the room: the person's words are written here, the robot's in the speaker
-        self.requests: list[Request] = []                   # confirmed, oldest first: one conversation is one session
+        self.requests: list[Request] = []                   # oldest first: one conversation is one session
         self.news: list[tuple[Request, str]] = []           # work that ended while the person was speaking
-        self.draft: Request | None = None                   # started on words that are not final yet
-        self.settling: asyncio.TimerHandle | None = None    # fires when a partial stops changing
 
     async def run(self) -> None:
         """The one loop. Every handler below is a plain function: none of them can wait."""
@@ -68,12 +63,10 @@ class Conversation:
             match event:
                 case "partial":
                     self.on_partial(*details)
-                case "settled":
-                    self.on_settled(*details)
                 case "commit":
                     self.on_commit(*details)
                 case "lost_input":
-                    self.on_lost_input()
+                    self.person_done()
                 case "work_ended":
                     self.on_work_ended(*details)
 
@@ -86,26 +79,10 @@ class Conversation:
             self.halt(heard_at)
         elif self.speaker.playing and words.talks_over(text):
             self.cut_off()
-        if self.draft and not words.same_words(self.draft.text, text):
-            self.drop_draft()
-        if self.settling:
-            self.settling.cancel()
-        self.settling = asyncio.get_running_loop().call_later(
-            SETTLE_SECS, self.events.put_nowait, ("settled", text, heard_at)
-        )
-
-    def on_settled(self, text: str, heard_at: float) -> None:
-        """The partial has stopped changing. Act on it without waiting for the commit."""
-        if not self.speaker.person_speaking:
-            return      # the commit got here first
-        if DRAFTS and not self.draft and not words.is_stop(text) and not words.is_quiet(text):
-            self.draft = self.start(text, heard_at)
 
     def on_commit(self, text: str, heard_at: float) -> None:
-        """The words are final."""
+        """The words are final. Anything but a stop or a quiet begins a request on a chain of its own."""
         self.speaker.person_started()   # words can arrive as a commit alone
-        if self.draft and not words.same_words(self.draft.text, text):
-            self.drop_draft()
         if words.is_stop(text):
             self.halt(heard_at)
             self.record.append(f"Person: {text}")
@@ -115,19 +92,11 @@ class Conversation:
         else:
             if self.speaker.playing and words.talks_over(text):
                 self.cut_off()
-            request = self.draft or self.start(text, heard_at)
-            self.draft = None
-            if request.seen == len(self.record):    # nothing happened since it started, and its own words are not news to it
-                request.seen += 1
+            request = Request(heard_at, text)
+            request.task = asyncio.create_task(self.think(request, self.input_for(request)))
             self.record.append(f"Person: {text}")
+            request.seen = len(self.record)     # its own words are not news to it
             self.requests.append(request)
-            request.confirmed.set()
-        self.person_done()
-
-    def on_lost_input(self) -> None:
-        """The words never arrived."""
-        if self.draft:
-            self.drop_draft()
         self.person_done()
 
     def on_work_ended(self, request: Request, outcome: str, by_person: bool) -> None:
@@ -144,12 +113,6 @@ class Conversation:
             request.task = asyncio.create_task(self.report(request, request.task, outcome))
         self.news.clear()
 
-    def start(self, text: str, heard_at: float) -> Request:
-        """Begin a request on a chain of its own. Nothing said later cancels it."""
-        request = Request(heard_at, text, seen=len(self.record))
-        request.task = asyncio.create_task(self.think(request, self.input_for(request)))
-        return request
-
     async def report(self, request: Request, earlier: asyncio.Task, outcome: str) -> None:
         """Take news back to the chain that started the work. The model decides whether to say anything."""
         await asyncio.wait([earlier])
@@ -157,12 +120,23 @@ class Conversation:
         await self.think(request, self.catch_up(request) + [{"role": "system", "content": news}])
 
     def input_for(self, request: Request) -> list[dict]:
-        """What a new chain is told: the conversation so far, what is still under way, and the new words."""
-        context = "The conversation so far, oldest first:\n" + ("\n".join(self.record[-CONTEXT_ENTRIES:]) or "Nothing yet.")
+        """What a new chain is told: the conversation so far, what is still under way, and the new words.
+
+        What the person said and what they heard are given as real turns. As one block of notes, an old
+        "Be quiet" read like a standing order, and the model often kept quiet when asked something later.
+        """
+        model_input = []
+        for entry in self.record[-CONTEXT_ENTRIES:]:
+            if entry.startswith("Person: "):
+                model_input.append({"role": "user", "content": entry.removeprefix("Person: ")})
+            elif entry.startswith("You: ") and not entry.endswith("[cut off]"):
+                model_input.append({"role": "assistant", "content": entry.removeprefix("You: ")})
+            else:
+                model_input.append({"role": "system", "content": entry})
         under_way = [f"“{earlier.text}”" for earlier in self.requests if not earlier.task.done() or self.wheels.working_for is earlier]
         if under_way:
-            context += "\nStill under way: " + ", ".join(under_way)
-        return [{"role": "system", "content": context}, {"role": "user", "content": request.text}]
+            model_input.append({"role": "system", "content": "Still under way: " + ", ".join(under_way)})
+        return model_input + [{"role": "user", "content": request.text}]
 
     def catch_up(self, request: Request) -> list[dict]:
         """Called before every model call after a request's first: what its chain missed, as context.
@@ -179,16 +153,8 @@ class Conversation:
             return []
         return [{"role": "system", "content": CATCH_UP + "\n" + "\n".join(missed)}]
 
-    def drop_draft(self) -> None:
-        """The person said something else. A draft has spoken and moved nothing, so it simply goes."""
-        self.draft.task.cancel()
-        self.speaker.hush(self.draft, math.inf)
-        self.draft = None
-
     def person_done(self) -> None:
-        """The person's turn is over, so the speaker may talk again."""
-        if self.settling:
-            self.settling.cancel()
+        """The person's turn is over, whether or not their words arrived, so the speaker may talk again."""
         self.speaker.person_speaking = False
         self.pass_on_news()
         self.speaker.play_next()
@@ -211,3 +177,11 @@ class Conversation:
         """A stop word always halts: the wheels stop and nothing more is said."""
         self.wheels.halt(heard_at)
         self.quiet()
+
+    def goodbye(self, request: Request) -> None:
+        """The person is leaving. The wheels stop, and nothing asked before is said but the goodbye itself."""
+        self.wheels.halt(request.heard_at)
+        for other in self.requests:
+            if other is not request:
+                self.speaker.hush(other, math.inf)
+                other.task.cancel()

@@ -36,7 +36,6 @@ def turn(seconds):
 def heard_now(text):
     """A request heard this moment, its words already final."""
     request = Request(time.monotonic(), text)
-    request.confirmed.set()
     return request
 
 

@@ -11,6 +11,7 @@ All test speech so far is synthetic: a stock ElevenLabs voice ("George"), not th
 | 0 | 507 (the core only) | none yet | `src/voice/*.py` 5,067 + `src/robot_voice.py` 1,154 = 6,221 |
 | 2 | 1,075 | none yet | the same, still running |
 | 3 | 1,075 | 515 | the same, still installed as the default |
+| after 3 | 1,042 | 513 | the same |
 
 ## Milestone 0: ground truth
 
@@ -261,7 +262,7 @@ One new field. `Request.unsent` keeps the result of `stay_quiet` until the chain
 - `src/robot_voice_start.py` reads `/home/pi/.config/robot-pet/voice-engine` and starts Voice1 or Voice2. Missing or unreadable means Voice1.
 - `src/robot_voice2.py`: wake word, sessions, telemetry, the dashboard's commands, settings that apply while it runs.
 - The dashboard has an engine switch on the voice card. It writes the selector and restarts the voice service. The settings window shows the running engine's own settings, and Voice2 never writes `voice.json`.
-- Every end of a session stops the wheels, the idle one included. So a trip started from the dashboard while a Voice2 session is open is stopped when that session ends.
+- Every end of a session stops the wheels, except going idle (changed after the review, below).
 - Voice2 imports one thing more from Voice1 than planned: `voice.turn_policy`, which the wake detector itself imports and which holds the loudness measure.
 - Not in Voice2's timeline yet: speaker direction, the playback waveform, a mark per stop sent.
 
@@ -283,16 +284,38 @@ Then two short switches through the dashboard's own endpoint, about 5 s on Voice
 
 A deleted or garbage selector file is tested offline only: trying it on the Pi would mean editing a file there by hand. No selector file at all is covered by the first start.
 
+### After the review of milestones 0 to 3
+
+Arlen agreed to these on 2026-12-20.
+
+- **A short first question could be lost.** If the person finished talking before the Scribe connection opened, their words were thrown away. They are now kept (up to 10 s) and sent.
+- **Goodbye hangs up.** It drops every earlier request, and the model isn't called again after `end_session`.
+- **"Wait" is the model's call.** Only "stop" and "halt" act at once.
+- **Going idle no longer halts**, so it can't cancel a trip started from the dashboard.
+- **Drafts are gone**, with the settle timer. They saved nothing (3.27 s with, 3.24 s without).
+- **A new request is given real turns** instead of one block of notes. Tried once, against the real model, old and new at the same time, 40 tries each: asked for a joke right after "Be quiet", the old way was silent 10 times and failed once, the new way never. No difference at two other moments, 0 of 40 each.
+- **The rehearsal gives no times for speech over the robot.** Its fake loudspeaker can't show them. The "robot keeps sounding" numbers under milestone 2 should not be relied on.
+
+Left for the start of milestone 4: a cancelled move always reports success, and a cancel misses a move still waiting its turn. Both are in the motion bridge and need Arlen's approval. Also the rehearsal's stand-in `check_navigation`, which offers a wait and returns at once.
+
+**Tests:** 1,165 pass, 4 skipped. With the first-question, goodbye and idle fixes taken out, their tests fail.
+
+**One live run of three scenes afterwards (live provider, simulated robot).** Every joke was told, including after "Be quiet". "Mm-hmm" got silence and hung up nothing. "Au revoir" hung up. "Hang on" and one of two "actually, wait"s left the wheels alone. Three things to know:
+
+- One battery question took 28 s: the model's two replies took 12 s and 14 s. It took 3.3 s in both earlier runs. Median otherwise as before, 3.2 s.
+- After "Actually, wait" stopped the trip to the office, "Don't tell me when you get there" started it again.
+- "Go to the kitchen. / No, the office." sent the right trips, but the kitchen news was still spoken before the office was.
+
 ### In-room checklist for Arlen
 
 Voice2 can't move the robot yet: no move, trip or battery tool. It can talk, search the web, stop, stay quiet and say goodbye.
 
-1. On the dashboard's voice card, switch to Voice2. Wake it.
+1. On the dashboard's voice card, switch to Voice2. Wake it, and ask something short in the same breath.
 2. Talk in English, then in French.
 3. Ask the weather, and ask something else while it searches.
-4. Interrupt a long answer. Then again with "mm-hmm", and with "actually, wait".
+4. Interrupt a long answer. Then again with "mm-hmm", and with "actually, wait". "Wait" is now the model's call: only "stop" and "halt" act by themselves.
 5. Say "stop talking", then ask it something. It should answer.
-6. Say "thanks". It should keep listening. Then say goodbye. It should hang up.
+6. Say "thanks". It should keep listening. Then ask for the weather and say goodbye straight away. It should say bye and hang up without giving the weather.
 7. Wake it again. Switch personality on the dashboard while it's awake.
 8. Leave it alone for about 10 seconds (the setting it copied from Voice1). It should go back to waiting for the wake word.
 9. Listen for it cutting itself off on its own voice, and note how loud it was.

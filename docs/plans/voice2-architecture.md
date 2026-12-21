@@ -20,9 +20,9 @@ These are the few places where the idea alone would leave room for argument. The
 
 1. **The loop never waits.** One loop reads what the person says. Every handler in it is a plain function. Anything slow is a task that comes back as an event.
 2. **A stop word always halts**, without asking the model. The stop mark is set, a stop goes to both receivers, and everything being said ends. Requests heard before the stop stay silent for good.
-3. **The wheels do one thing at a time.** Taking them ends whatever they were doing first. A request can take them only if its words are confirmed, it was heard after the last stop, and no later request has taken them.
+3. **The wheels do one thing at a time.** Taking them ends whatever they were doing first. A request can take them only if it was heard after the last stop, and no later request has taken them.
 4. **The speaker plays one line at a time**, in the order lines became ready, and never while the person is speaking.
-5. **A draft is a request whose speech and wheels are held** until the words are confirmed.
+5. **Nothing starts on a guess.** A request begins when the person's words are final.
 
 There is no foreground or background request, no priority among lines, no table of outcomes, no queue of movements and no list of words that mean "carry on". Those ideas are gone, and nothing replaces them.
 
@@ -47,9 +47,9 @@ Settled with Arlen. Do not reopen them while building.
 | --- | --- | --- |
 | 1 | How does a new move replace a running one? | The motion bridge gets a `cancel` command. It ends the current move and does not count as a stop. Only a stop advances the stop cutoff. |
 | 2 | A trip is refused with `wheels_busy` right after a move or a stop | The nav status reply exposes the lock. Voice2 waits for it to clear, for a few seconds at most, then submits the trip once. |
-| 3 | When do drafts arrive? | In the first end-to-end milestone, with an off switch (`DRAFTS` in `conversation.py`). |
+| 3 | When do drafts arrive? | **Dropped** on 2026-12-20. They were built and measured, and saved no time: Scribe's full wording usually arrives only 0.2 to 0.4 s before the commit. |
 | 4 | What fills the silence before a slow tool? | The prompt asks the model for a short line in its own words. It is said as soon as it is ready. If the model skips it there is silence. The 1.5 s figure is measured and reported, never a gate. |
-| 5 | Which tools does a draft get? | The same tools as a confirmed request. A hosted search may run in a draft. Local tools wait until the words are confirmed. |
+| 5 | Which tools does a draft get? | No longer applies: there are no drafts. |
 | 6 | How strict is isolation from Voice1? | Voice2 may import a short list of leaf modules from `src/voice` and nothing else. Voice1 is not changed. |
 | 7 | Two requests both want the wheels | The newest request that asks for the wheels gets them. An older request's wheel command is refused and its model is told `replaced`. A request that never asks for the wheels changes nothing. |
 | 8 | Does a single "stop" halt the wheels? | **Changed.** A stop always halts, whether or not anything is moving. See "What got dumber". |
@@ -69,7 +69,8 @@ These are the author's, not Arlen's. Arlen can veto any of them.
 - **The stop check is a timestamp, not a counter.** Voice2 remembers when it last heard a stop and refuses any wheel command from a request heard at or before it. The receivers apply the same rule, so there is one rule in three places.
 - **Nav gets a `nav_stop` command.** A stop records its time at the nav node even when no trip is running.
 - **A halt ends wheel work only.** A lookup that is still running keeps running. What it finds is recorded and not said, because it was heard before the stop.
-- **Ending a session is a halt.** Goodbye, a dashboard end and a service stop all call the same `halt`. There is no second way to end movement.
+- **Ending a session is a halt, unless it went idle.** Goodbye, a dashboard end and a service stop all call the same `halt`. A session that ends because nobody spoke has nothing of its own moving, and a halt there would cancel a trip started from the dashboard.
+- **Goodbye drops everything else.** Earlier requests are cancelled and stay silent. Only the goodbye itself is still said.
 - **`stay_quiet` ends the model's turn.** It is how the model chooses silence, and the one tool whose result does not start another model call. Asked "what now?" after choosing silence, the model often ended the session: a plain "mm-hmm" could hang up. The result goes along with the chain's next model call, if news brings one. Arlen agreed to this on 2026-12-20.
 - **Synthetic test speech.** The agent may generate test prompts with a stock ElevenLabs voice, not the robot's own. Arlen's recordings replace them as the real baseline.
 - **The Pi runs the `voice2` branch during the work.** Redeploy pulls from git, so the branch is pushed to origin. Nothing is pushed to `main`.
@@ -87,7 +88,7 @@ Each of these was a special case in an earlier plan. The idea does not have them
 - Saying anything while the robot talks cuts it off, even "mm-hm". The model sees what was cut and what was left unsaid, and picks up again ("…anyway, it's five degrees") or answers, or stays quiet. That costs a model call, about a second, before it carries on.
 - A line that is cut off is recorded whole with `[cut off]`. Voice2 does not know which words were heard.
 - A hosted search that is already running cannot take in a correction the person makes while it runs. The model sees the correction on its next call.
-- One spoken stop can send the stop pair two or three times: on the partial, when it settles, and on the commit. Stops are harmless to repeat.
+- One spoken stop can send the stop pair two or three times: on each partial and on the commit. Stops are harmless to repeat.
 
 ## The pieces
 
@@ -101,10 +102,10 @@ mic ──► scribe ──► events ──► Conversation ──► chain (on
 
 | File | State | What it holds |
 | --- | --- | --- |
-| `src/voice2/conversation.py` | written | `Request`, `Conversation`. The loop, drafts, the record, catch-up, quiet and halt. |
+| `src/voice2/conversation.py` | written | `Request`, `Conversation`. The loop, the record, catch-up, quiet, halt and goodbye. |
 | `src/voice2/speaker.py` | written | `Speaker`, `Line`. The only code that writes to the ReSpeaker. |
 | `src/voice2/wheels.py` | written | `Wheels`. The stop mark, who has the wheels, every send to a robot socket, the trip watcher. |
-| `src/voice2/words.py` | written | The stop and quiet phrases, the draft match, the talk-over word count. Pure functions. |
+| `src/voice2/words.py` | written | The stop and quiet phrases, the talk-over word count. Pure functions. |
 | `src/voice2/scribe.py` | to write | Mic frames in, `partial`, `commit` and `lost_input` events out. Upload gate, pre-roll, reconnect. |
 | `src/voice2/flash.py` | to write | `synthesize(text)`: one Flash call, PCM chunks out. |
 | `src/voice2/chain.py` | to write | `think(request, model_input)`: the model stream and the tool loop. |
@@ -126,10 +127,9 @@ Three classes hold real concurrent state: `Conversation`, `Speaker` and `Wheels`
 
 | Event | From | What happens |
 | --- | --- | --- |
-| `("partial", text, heard_at)` | Scribe | The person is speaking, so nothing new starts playing. Judge the words for quiet, stop and talking over. Drop a draft whose words no longer match. Restart the settle timer. |
-| `("settled", text, heard_at)` | The settle timer | The partial has not changed for `SETTLE_SECS`. Halt if it is a stop. Otherwise start a draft. |
-| `("commit", text, heard_at)` | Scribe | Halt, quiet, or confirm a request: the matching draft if there is one, a fresh request if not. A commit that arrives with no partial before it still cuts the robot off. The words go in the record. The person is done speaking. |
-| `("lost_input",)` | Scribe | Drop the draft. The person is done speaking. Nothing is replayed. |
+| `("partial", text, heard_at)` | Scribe | The person is speaking, so nothing new starts playing. Judge the words for quiet, stop and talking over. |
+| `("commit", text, heard_at)` | Scribe | Halt, quiet, or start a request. A commit that arrives with no partial before it still cuts the robot off. The words go in the record. The person is done speaking. |
+| `("lost_input",)` | Scribe | The person is done speaking. Nothing is replayed. |
 | `("work_ended", request, outcome, by_person)` | Wheels | Note the outcome in the record. Work that ended by itself goes back to its chain. Work the person ended is only recorded: its chain sees it when it next calls the model. |
 
 `scribe.py` has two duties to the loop. It never sends an empty partial or commit. Every run of partials ends in a `commit` or a `lost_input`, on a timeout of its own if Scribe goes silent, so the speaker cannot be held forever.
@@ -142,9 +142,7 @@ Three classes hold real concurrent state: `Conversation`, `Speaker` and `Wheels`
 | --- | --- |
 | Is it a stop? | With filler words removed ("Bloop", "please", "now", "s'il te plaît"), the whole utterance is a stop phrase, or stop words repeated. "Stop", "stop stop stop", "arrête-toi", "ne bouge plus". Not "can you stop by the kitchen". Not "don't stop". |
 | Is it a quiet? | The whole utterance is a quiet phrase. "Be quiet", "stop talking", "tais-toi", "chut". |
-| Might this stop become a quiet? | It is a stop phrase that begins a quiet phrase: "stop", "arrête". These wait for the settle timer or the commit. |
 | Is the person talking over the robot? | `TALK_OVER_WORDS` words or more while a line is playing. |
-| Did the draft hear the same words? | Exactly the same normalized words as the commit. No fuzzy match. |
 
 A final with more words than the stop ("stop, go to the kitchen instead") is an ordinary request, and taking the wheels for the kitchen ends whatever they were doing.
 
@@ -169,9 +167,9 @@ The person's words go in when they are committed. A line goes in when it finishe
 
 The record and the list of requests last as long as the conversation, which is one run of the voice service. They are short and simply kept. Only the last forty entries go into a new request.
 
-Each request remembers how much of the record its chain has been told (`seen`): the record as it stood when the request started, plus its own words if nothing else happened before they were committed. A draft that waited for its words while something happened is told about it in its next catch-up. Two places use `seen`:
+Each request remembers how much of the record its chain has been told (`seen`). Two places use `seen`:
 
-- **A new request** is given the recent record, which requests are still under way, and its own words (`Conversation.input_for`).
+- **A new request** is given the recent record, which requests are still under way, and its own words (`Conversation.input_for`). What the person said and what they heard are given as real user and assistant turns, and everything else as system notes. As one block of notes, an old "Be quiet" was read as a standing order.
 - **Every later model call of a request** first calls `Conversation.catch_up(request)`, which returns what happened since that chain was last told, as context and not as instructions: "While you were working, this happened. Anything asked here is being handled by its own request: use it only to decide what you say." A tool result, a trip arriving and a hosted search finishing all go through it.
 
 That is how an older request learns it was cut off, that the person asked to be quiet, or that the person already asked something else, without acting on what a newer request is handling.
@@ -187,18 +185,7 @@ A request's speech comes in pieces. Its first model call is piece 0. `catch_up` 
 | The person talks over a line | The piece that line is in, and the waiting lines of that piece. Later pieces still play: a result that was queued behind an interrupted "let me check" is still said. |
 | "Be quiet" | Everything the requests have said or will say, until each one's next model call. That call has been told about the quiet, so the model decides whether to speak. |
 | A stop | The same, but requests heard before the stop never speak again. |
-| A draft is dropped | The draft, and it leaves nothing in the record. |
-
-### Drafts
-
-When a partial settles and is not a stop or a quiet, `Conversation` starts a request from it in the ordinary way. Its `confirmed` event is not set, and that is the only difference. Two places in the core hold a draft back:
-
-- `Speaker.play_next` skips lines whose request is not confirmed. It does synthesize a held line ahead, so it can play the moment the words are confirmed.
-- `Wheels.take` waits for `request.confirmed` before anything else.
-
-`tools.py` adds one line: it waits for `request.confirmed` before running any local tool. A hosted search runs inside the provider and is allowed to.
-
-On the commit, a draft with the same words is confirmed and everything it prepared is released. A draft with different words is dropped: its task is cancelled and its lines go without a trace. A draft has said nothing and moved nothing, so it simply goes. With `DRAFTS` off, requests start at the commit and the same code runs.
+| Goodbye | Everything from every other request, for good. |
 
 ### The chain
 
@@ -247,11 +234,10 @@ Every tool that moves goes through `Wheels.take`. A few need a note:
 
 `Wheels.take(request, tool, **parameters)` is the only way to move. In order:
 
-1. Wait for the request to be confirmed.
-2. Under the lock: refuse with `stopped` if the request was heard at or before the stop mark. Refuse with `replaced` if a later request has taken the wheels.
-3. Record the take. End what the wheels were doing: retire the trip watcher, post `work_ended` for the old request, and send `cancel` to the motion bridge and `nav_cancel` to the nav node. Both are always sent, whatever was running. A cancel with nothing to cancel does nothing.
-4. A trip: wait for `nav_lock` to clear, up to 5 seconds, then send `navigate_to` once. If it is accepted, start the watcher. Whatever comes back is the tool result.
-5. A move: send it, release the lock, and wait for its reply outside the lock so a newer request can take the wheels mid-move.
+1. Under the lock: refuse with `stopped` if the request was heard at or before the stop mark. Refuse with `replaced` if a later request has taken the wheels.
+2. Record the take. End what the wheels were doing: retire the trip watcher, post `work_ended` for the old request, and send `cancel` to the motion bridge and `nav_cancel` to the nav node. Both are always sent, whatever was running. A cancel with nothing to cancel does nothing.
+3. A trip: wait for `nav_lock` to clear, up to 5 seconds, then send `navigate_to` once. If it is accepted, start the watcher. Whatever comes back is the tool result.
+4. A move: send it, release the lock, and wait for its reply outside the lock so a newer request can take the wheels mid-move.
 
 `Wheels.halt(heard_at)` is a plain function. It sets the stop mark, retires the watcher, posts `work_ended` for the request that had the wheels, and starts `stop` and `nav_stop` on two separate connections, both carrying `heard_at`. It does not wait for either.
 
@@ -261,10 +247,10 @@ Socket trouble never raises. A missing socket, a timeout or a reply that is not 
 
 ## Speech
 
-`Speaker.say(request, text)` adds a line. `play_next` starts the oldest line whose request is confirmed, unless a line is playing or the person is speaking. `play` writes the line to the device as its audio arrives, waits for it to finish, and writes it to the record. Then the next line starts.
+`Speaker.say(request, text)` adds a line. `play_next` starts the oldest line, unless a line is playing or the person is speaking. `play` writes the line to the device as its audio arrives, waits for it to finish, and writes it to the record. Then the next line starts.
 
 - Nothing reserves the speaker. Thinking, searching and waiting on a tool hold nothing.
-- The playing line and the next line waiting are synthesized at once. The playing line streams. Only the line ahead is buffered, so the next line is usually ready the moment the current one ends. A read-ahead is cancelled when its piece is hushed or its draft is dropped.
+- The playing line and the next line waiting are synthesized at once. The playing line streams. Only the line ahead is buffered, so the next line is usually ready the moment the current one ends. A read-ahead is cancelled when its piece is hushed.
 - A playing line is never cut for another line. Only `hush` cuts.
 - The person is speaking from their first partial until the commit or `lost_input`. Nothing starts in that time. Lines that were ready wait and play afterwards.
 - A line is playing from when it is picked until it ends, but it is only *sounding* once its first audio has gone to the device. If the person starts speaking before then, the line goes back to the front of the queue, keeps its audio coming, and plays when they finish. Only a line that is sounding can be cut off. A slow voice provider never costs the person an answer.
@@ -342,7 +328,7 @@ Everything else under `src/voice`, and `robot_voice`, is off limits. A test read
 
 **Sessions.** A session does not go idle while any request is still under way.
 
-**Telemetry.** Voice2 publishes the same `voice_update` wire format. The core logs every event it handles. The service adds timeline marks for latency: partial, commit, draft started, first model text, first PCM written, stop recognized, each stop send written.
+**Telemetry.** Voice2 publishes the same `voice_update` wire format. The core logs every event it handles. The service adds timeline marks for latency: partial, commit, first model text, first PCM written, stop recognized, each stop send written.
 
 ## When things fail
 
@@ -375,9 +361,9 @@ Had the person talked over "On my way." with "how long will it take?": the line 
 
 ## Latency
 
-Compare Voice1, Voice2 with drafts off, and Voice2 with drafts on, from the first end-to-end milestone, on the same recordings. Do not promote a slower version. Three numbers are measured separately: time to first audio, gaps between sentences, and time to the first words when a tool is slow. The targets and how they are measured are in the verification plan.
+Compare Voice1 and Voice2, from the first end-to-end milestone, on the same recordings. Do not promote a slower version. Three numbers are measured separately: time to first audio, gaps between sentences, and time to the first words when a tool is slow. The targets and how they are measured are in the verification plan.
 
-The first line is said when its first sentence is complete and Flash has returned its first audio. Synthesizing ahead shortens gaps between sentences. Synthesizing a held draft's first line ahead shortens time to first audio.
+The first line is said when its first sentence is complete and Flash has returned its first audio. Synthesizing ahead shortens gaps between sentences. If answers feel slow in the room, try a shorter end-of-speech pause first: it is a setting.
 
 ## Left out on purpose
 

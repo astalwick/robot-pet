@@ -344,6 +344,7 @@ Everything else under `src/voice`, and `robot_voice`, is off limits. A test read
 | Flash closes with no audio, or stalls | Recorded as `[speech failed]`. The next line plays. |
 | Scribe disconnects | Reconnect as Voice1 does. Send `lost_input`. Never replay. |
 | Motion or nav socket missing, refused or timed out | The tool result is `no_reply`. The model says what it knows. No retry. |
+| A move or turn fails | The result goes back to the model with a hint where one helps. The prompt asks it to stop, say what happened and what it is trying to do, then try again only if it thinks that can work, and otherwise ask. No code enforces this. |
 | A trip is refused | The tool result says so. Never described as a departure. |
 | A trip's status disappears | Five unanswered checks in a row end the watch, and its chain is told that nobody knows whether the trip is still going. |
 | Hosted search did not run or failed | The prompt requires the model to say the lookup failed, never to answer current conditions from memory. |

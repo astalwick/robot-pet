@@ -152,4 +152,11 @@ None.
 
 ### On the robot
 
-DEPLOY_RESULT
+Deployed 2026-12-20 with `scripts/redeploy-robot.sh`. The Pi moved from the `voice-reliability` branch to `voice2`. The only manual write on the Pi was one line, `add8a9d` in `.git/robot-pet-deployed-rev`: that file didn't exist, so the script would have compared against the new HEAD and restarted nothing, leaving the services on voice-reliability's code.
+
+Two things went wrong on the way, both now fixed:
+
+- **A test that depended on timing.** On the slower Pi, the cancel-ordering test saw the two replies in the other order, so the redeploy refused to deploy. The code was right. The test now checks that the move's reply is already waiting when cancel answers, even with a slow send. It still fails when the wait is taken out.
+- **The nav bridge crashed on its first tick.** M1 put `nav_lock` in `status()`, but `tick()` also passes that to `nav_update()`, which doesn't take it. Nothing offline built the hub message from `status()`, so 1089 tests passed. `nav_lock` now goes only in the `nav_status` reply, and a test builds `nav_update(**status())`. Navigation was down for about ten minutes while the robot sat idle.
+
+After the deploy (c68a072): the suite passed on the Pi (1090), all services were active with no restarts, `nav_status` answered with `nav_lock: false`, and voice started as Voice1. I sent no motion or navigation command. Whether cancel and the stop marks work on the real wheels is on the in-room checklist.

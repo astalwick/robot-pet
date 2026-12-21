@@ -266,6 +266,17 @@ class TripTest(unittest.TestCase):
         reply = self.node.navigate_to({"place": "hall", "heard_at": heard_before_stop})
         self.assertEqual(reply["reason"], "stopped")
 
+    def test_nav_status_says_whether_the_lock_is_held_and_the_hub_message_still_builds(self):
+        node = self.node
+        maps = tempfile.TemporaryDirectory()
+        self.addCleanup(maps.cleanup)
+        node.args = mock.Mock(maps_dir=maps.name)
+        node.check = node.scan_agree = node.search_summary = node.recording = None
+        node.map_info, node.barriers, node.tally = None, {}, None
+        node.nav_lock = True
+        self.assertTrue(node.handle_request({"cmd": "nav_status"})["nav_lock"])
+        nav_node.nav_update(**node.status())
+
     def test_a_map_switch_holds_the_trip_before_the_map_changes(self):
         self.drive()
         self.node.map_rendered = None

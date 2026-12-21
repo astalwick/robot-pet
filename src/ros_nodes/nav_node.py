@@ -882,7 +882,6 @@ class NavNode(Node):
             "places": self.places,
             "motor_power_requested": self.navigating(),
             "goal": self.goal,
-            "nav_lock": self.nav_lock,
             "barriers": self.barriers,
             "learned": None if self.tally is None else {"visits": self.tally["visits"], "last_closed": self.tally["last_closed"] or None, "updates_maps": self.updates_maps()},
         }
@@ -1127,7 +1126,7 @@ class NavNode(Node):
     def handle_request(self, request: dict) -> dict:
         cmd = request.get("cmd")
         if cmd == "nav_status":
-            return {"ok": True, **self.status()}
+            return {"ok": True, **self.status(), "nav_lock": self.nav_lock}
         if cmd == "set_mode":
             return self.set_mode(request.get("mode"), request.get("map"))
         if cmd == "save_map":

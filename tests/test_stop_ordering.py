@@ -46,7 +46,7 @@ class StopOrderingTest(unittest.IsolatedAsyncioTestCase):
         self.robot = test_voice2_sim.RealRobot(folder)
         self.addCleanup(self.robot.close)
         test_nav_node.TripTest.setUp(self)    # builds self.node
-        self.node.status = lambda: {"goal": self.node.goal, "nav_lock": self.node.nav_lock}
+        self.node.status = lambda: {"goal": self.node.goal}
         self.nav_heard = []     # every nav command, in the order it arrived
         self.nav_socket = os.path.join(folder, "nav.sock")
         server = await asyncio.start_unix_server(self.serve_nav, self.nav_socket)

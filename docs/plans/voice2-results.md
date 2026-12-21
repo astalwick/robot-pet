@@ -237,6 +237,10 @@ In the 8 goodbyes that didn't end the session it said goodbye and kept listening
 - "Tais-toi" and "mm-hmm" are often misheard in the synthetic voice.
 - A new request is told the last 40 entries of the record. One long explanation that was cut off fills half of that, so in the long session it no longer knew the temperature it had given and looked it up again.
 
+### Not run live
+
+A stale forecast combined with a forced failed lookup, and a stray word over the robot's voice.
+
 ### Broken on purpose, then restored
 
 28 ways, all caught by a test.
@@ -271,6 +275,14 @@ One new field. `Request.unsent` keeps the result of `stay_quiet` until the chain
 
 None.
 
+### On the robot
+
+Deployed 2026-12-20 (bb04433) with `scripts/redeploy-robot.sh`. The suite passed on the Pi (1,176). The restarted services were active with no crashes, and motion and navigation were not restarted. With no selector file, voice started as Voice1.
+
+Then two short switches through the dashboard's own endpoint, about 5 s on Voice2 each time. Voice2 was waiting for the wake word 2.3 and 2.5 s after the switch, and Voice1 2.5 s after switching back. On the second, the microphone had one owner under each engine. Voice1 is selected. Nobody has spoken to Voice2 on the robot yet.
+
+A deleted or garbage selector file is tested offline only: trying it on the Pi would mean editing a file there by hand. No selector file at all is covered by the first start.
+
 ### In-room checklist for Arlen
 
 Voice2 can't move the robot yet: no move, trip or battery tool. It can talk, search the web, stop, stay quiet and say goodbye.
@@ -282,6 +294,6 @@ Voice2 can't move the robot yet: no move, trip or battery tool. It can talk, sea
 5. Say "stop talking", then ask it something. It should answer.
 6. Say "thanks". It should keep listening. Then say goodbye. It should hang up.
 7. Wake it again. Switch personality on the dashboard while it's awake.
-8. Leave it alone for half a minute. It should go back to waiting for the wake word.
+8. Leave it alone for about 10 seconds (the setting it copied from Voice1). It should go back to waiting for the wake word.
 9. Listen for it cutting itself off on its own voice, and note how loud it was.
 10. Switch back to Voice1 and check a conversation there.

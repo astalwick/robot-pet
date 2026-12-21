@@ -23,6 +23,7 @@ import numpy
 
 from drivers.respeaker import ReSpeakerAudio
 from test_voice2_core import Voice2Test
+from voice.doa import DoATracker
 from voice2 import chain, flash, scribe, tools
 from voice2.conversation import CATCH_UP, Request
 from voice2.speaker import Speaker
@@ -259,15 +260,20 @@ class SpeechOutTest(unittest.IsolatedAsyncioTestCase):
 
 
 class ChainCase(Voice2Test):
-    """The real chain, between the real conversation and a fake model."""
+    """The real chain and tools, between the real conversation and a fake model. The camera and telemetry are the fake robot's."""
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.model = FakeModel()
         self.session_over = asyncio.Event()
         self.usage = UsageTotals()
+        self.direction = DoATracker()
+        self.enterContext(mock.patch("voice2.tools.camera_jpeg", self.robot.picture))
+        self.enterContext(mock.patch("voice2.tools.read_telemetry_snapshot", lambda _socket: self.robot.telemetry))
+        self.enterContext(mock.patch("voice2.tools.save_model_frame"))
+        run_tool = functools.partial(tools.run, self.conversation, self.session_over, self.direction)
         self.conversation.think = functools.partial(
-            chain.think, self.conversation, self.model, "gpt-6-luna", "You are Bloop.", self.session_over, self.usage
+            chain.think, self.conversation, self.model, "gpt-6-luna", "You are Bloop.", run_tool, self.usage
         )
 
     def answer(self, words, *scripts):
@@ -296,7 +302,7 @@ class ChainTest(ChainCase):
         self.assertIn("You are Bloop.", call["instructions"])
         self.assertIn("in Longueuil, Quebec.", call["instructions"])
         self.assertEqual((call["model"], call["reasoning"], call["stream"]), ("gpt-6-luna", {"effort": "none"}, True))
-        self.assertEqual([tool.get("name", tool["type"]) for tool in call["tools"]], ["web_search", "stop", "stay_quiet", "end_session"])
+        self.assertEqual(call["tools"], tools.TOOLS)
         self.assertIsNone(call["previous_response_id"])
         self.assertEqual(call["input"][-1], {"role": "user", "content": "Hello."})
         self.assertEqual(self.usage.llm_input_tokens, 100)
@@ -326,17 +332,17 @@ class ChainTest(ChainCase):
         self.assertIn("You: Let me check. [cut off]", self.conversation.record)
 
     async def test_a_split_function_call_runs_once_and_its_result_goes_back_with_its_call_id(self):
-        self.answer("forward", captured("function_call"), said("I can't move yet."))
+        self.answer("forward", captured("function_call"), said("Done."))
         self.hear("commit", "Move forward one and a half metres.")
+        await self.robot.end_move(traveled_m=1.5)
         await self.until(lambda: self.audio.heard)
         first, second = self.model.calls
         self.assertEqual(second["previous_response_id"], "resp_1")
-        self.assertEqual(second["input"], [{
-            "type": "function_call_output",
-            "call_id": "call_004b3e6550eb46c1a986418d93c9d7ce",
-            "output": json.dumps({"ok": False, "error": "unknown tool move"}),
-        }])
-        self.assertEqual(self.robot.names(), [])
+        self.assertEqual(second["input"][0]["type"], "function_call_output")
+        self.assertEqual(second["input"][0]["call_id"], "call_004b3e6550eb46c1a986418d93c9d7ce")
+        self.assertEqual(json.loads(second["input"][0]["output"])["traveled_m"], 1.5)
+        self.assertEqual(self.robot.names(), ["cancel", "nav_cancel", "move"])
+        self.assertEqual(self.robot.moves[0]["distance_meters"], 1.5)
 
     async def test_a_tool_result_goes_back_after_what_the_request_missed_in_order(self):
         hold = asyncio.Event()
@@ -458,7 +464,9 @@ class HeldSearchTest(ChainCase):
         await self.until(lambda: self.audio.heard == ["Let me check."])
         self.hear("commit", "What time is it?")
         await self.until(lambda: len(self.model.calls) == 2)
-        self.assertEqual(self.model.calls[1]["input"][-2]["content"], "Still under way: “What's the weather in Longueuil?”")
+        self.assertIn({"role": "system", "content":
+                       "The person asked: “What's the weather in Longueuil?” Another request is doing that right now. Don't start it again."},
+                      self.model.calls[1]["input"])
 
     async def test_the_second_answer_first(self):
         await self.ask_both()
@@ -621,15 +629,18 @@ class JudgmentConversationTest(ChainCase):
     The trip runs on a stand-in tool against the fake robot until milestone 5. Simulated.
     """
 
-    async def test_the_eight_steps(self):
+    async def asyncSetUp(self):
         real_run = tools.run
 
-        async def with_a_stand_in_trip(conversation, session_over, request, name, arguments):
+        async def with_a_stand_in_trip(conversation, session_over, direction, request, name, arguments):
             if name == "navigate_to":
                 return await conversation.wheels.take(request, "navigate_to", **json.loads(arguments))
-            return await real_run(conversation, session_over, request, name, arguments)
+            return await real_run(conversation, session_over, direction, request, name, arguments)
 
         self.enterContext(mock.patch("voice2.tools.run", with_a_stand_in_trip))
+        await super().asyncSetUp()
+
+    async def test_the_eight_steps(self):
         search_done = asyncio.Event()
         self.audio.finish.clear()
         self.answer("kitchen", said("On my way.") + called("navigate_to", '{"place": "kitchen"}'), [],
@@ -719,6 +730,7 @@ class ImportIsolationTest(unittest.TestCase):
         "voice2", "drivers", "telemetry", "config", "lib", "control", "voice", "control.motion_intent", "robot_nav",
         "voice.wakeword", "voice.personality", "voice.doa", "voice.camera_overlay", "voice.model_frames",
         "robot_voice2", "voice.turn_policy",    # the wake detector's own import, for its loudness measure
+        "robot_model",                          # the camera overlay's own import, for the robot's size
     }
     VOICE1 = {"voice.assistant", "voice.tools", "voice.elevenlabs_io", "voice.agent_runner", "voice.session"}
 

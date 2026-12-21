@@ -153,7 +153,7 @@ Arlen reads the core again, uses Voice2 for a while, and decides whether it is t
 
 - `tools.py` with every Voice1 tool, adapted, except trips (milestone 5) and goals (milestone 6). Every wheel tool goes through `wheels.take`. Fill in the parity checklist below.
 - `scan` is a loop in `tools.py`: one `wheels.take` per turn, a look after each, and each view labelled with its heading. Keep Voice1's capture of the first view before turning, and turn back to the starting heading when a sweep is cut short.
-- `express` skips its wiggle when the wheels are working for another request, so a gesture never ends someone else's move.
+- `express` skips its wiggle whenever the wheels are working, so a gesture never ends a move or a trip.
 - Camera results returned to the chain after motion.
 
 **Tests.** Scenario rows 1, 2, 3, 5 and 6, row 7 again now that something can be moving, and the break-the-test checks for a delayed reply and a duplicate move. Rehearsal: an interruption during a held move, with fake endpoints.
@@ -199,8 +199,9 @@ Fill this in during milestones 4 to 6 and keep it in the results file. One row p
 | Voice1 capability | Intended difference in Voice2 |
 | --- | --- |
 | `end_session` | A halt, every other request dropped, then the session ends. |
-| `express` | Skips the wiggle while the wheels work for another request. |
-| `look`, `check_health`, `check_surroundings`, `where_am_i`, `inspect_speaker_direction`, `create_place` | None. |
+| `express` | Skips the wiggle while the wheels are working. |
+| `look`, `check_health`, `where_am_i`, `inspect_speaker_direction`, `create_place` | None. |
+| `check_surroundings` | Telemetry's `vision` is called `face_detection`: the model took "vision: disabled" for a dead camera. |
 | `move`, `turn`, `face_me` | Go through `wheels.take`. |
 | `scan` | A loop of `wheels.take` turns and looks. Captures the first view, labels each view with its heading, returns to the starting heading after a partial sweep. |
 | `stop` | Runs the halt. Nothing is said afterwards. |

@@ -1,4 +1,4 @@
-"""Fakes for Voice2's tests: the loudspeaker, the voice, the robot's two sockets, and the three providers.
+"""Fakes for Voice2's tests: the loudspeaker, the voice, the robot's sockets, camera and telemetry, and the three providers.
 
 The fake motion socket behaves like the real motion bridge and motion service
 together (`tests/test_voice2_sim.py` holds it up against them): one move runs,
@@ -12,6 +12,7 @@ import asyncio
 import base64
 import json
 import os
+import threading
 from types import SimpleNamespace
 
 import numpy
@@ -48,7 +49,7 @@ async def synthesize(text):
 
 
 class FakeRobot:
-    """The motion bridge and the nav node: two sockets that note what they were sent."""
+    """The motion bridge and the nav node: two sockets that note what they were sent. Also a camera and telemetry."""
 
     async def start(self, folder):
         self.sent = []          # every message, in the order it arrived
@@ -60,6 +61,15 @@ class FakeRobot:
         self.move_replied.set()
         self.waiting = None     # the move in the bridge's one slot, answered with "stopped" if a stop discards it
         self.moves = []         # the moves that actually ran, as the motors would see them
+        self.held = {}          # a message's name -> an Event its reply waits for
+        self.camera = threading.Event()     # the camera answers while this is set
+        self.camera.set()
+        self.telemetry = {
+            "sources": {name: {"stale": False} for name in ("robot_motion", "sensors", "vision", "nav")},
+            "motor_battery": {"status": "ok", "percent_estimate": 80},
+            "sensors": {"status": "ok", "readings": [
+                {"name": "front_center", "role": "forward", "ok": True, "distance_mm": 900, "stop_below_mm": 150}]},
+        }
         self.motion_socket = os.path.join(folder, "motion.sock")
         self.nav_socket = os.path.join(folder, "nav.sock")
         self.servers = [
@@ -70,12 +80,28 @@ class FakeRobot:
     def names(self):
         return [message.get("tool") or message["cmd"] for message in self.sent if message.get("cmd") != "nav_status"]
 
+    def picture(self):
+        """The camera. What it sees tells how many moves the robot had made."""
+        self.camera.wait(5)
+        return f"the view after {len(self.moves)} moves".encode()
+
+    async def end_move(self, **details):
+        """The running move is over, once there is one."""
+        while self.move_end.done():
+            await asyncio.sleep(0)
+        self.move_end.set_result({"ok": True, "result": "completed", **details})
+
+    async def hold(self, name):
+        if name in self.held:
+            await self.held[name].wait()
+
     async def serve_motion(self, reader, writer):
         message = json.loads(await reader.readline())
         self.sent.append(message)
         replied = None
         if message["tool"] == "stop":
             asyncio.get_running_loop().call_soon(self.stop_tick)
+            await self.hold("stop")
             reply = {"ok": True, "result": "stopping"}
         elif message["tool"] == "cancel":
             if not self.move_end.done():
@@ -124,6 +150,7 @@ class FakeRobot:
             reply = {"ok": True, "accepted": True, "goal": self.goal}
         elif message["cmd"] in ("nav_cancel", "nav_stop") and self.goal:
             self.goal = {**self.goal, "state": "cancelled"}
+        await self.hold(message["cmd"])
         writer.write((json.dumps(reply) + "\n").encode())
         writer.close()
 

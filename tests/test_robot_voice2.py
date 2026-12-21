@@ -23,6 +23,7 @@ import robot_voice_start
 from config.voice import VoiceConfig, save_voice_config
 from config.voice2 import Voice2Config, load_voice2_config, save_voice2_config, seed_voice2_config
 from config.voice_engine import read_voice_engine, save_voice_engine
+from drivers.respeaker import DoAReading
 from robot_telemetry import PUBLISH_LINE_LIMIT
 from voice2_sim import FakeAudio, FakeModel, FakeRobot, called, said, synthesize, tone
 
@@ -137,6 +138,17 @@ class FakeDetector:
         self.resets += 1
 
 
+class FakeDirection:
+    """The ReSpeaker's voice direction: someone talking, a quarter turn to the robot's right."""
+
+    @classmethod
+    def open(cls):
+        return cls()
+
+    def read(self):
+        return DoAReading(180, True)
+
+
 class ServiceTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         logging.disable(logging.CRITICAL)
@@ -159,6 +171,9 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             "robot_voice2.QUIET_PUBLISH_SECS": 0.02,
             "robot_voice2.SESSION_PUBLISH_SECS": 0.01,
             "robot_voice2.ReSpeakerAudio": RoomAudio,
+            "robot_voice2.ReSpeakerDoA": FakeDirection,
+            "robot_voice2.DIRECTION_POLL_SECS": 0.01,
+            "voice.doa.STABILITY_DURATION_SECONDS": 0.02,
             "robot_voice2.WakeWordDetector": FakeDetector,
             "robot_voice2.StatusLeds": mock.Mock,
             "robot_voice2.AsyncOpenAI": lambda: self.model,

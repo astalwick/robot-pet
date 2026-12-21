@@ -24,6 +24,8 @@ log = setup_logging("robot-voice2")
 
 CONTEXT_ENTRIES = 40   # how much of the record a new request is told
 
+BEING_DONE = "The person asked: “{}” Another request is doing that right now. Don't start it again."
+
 CATCH_UP = (
     "While you were working, this happened. Anything asked here is being handled by its own request: "
     "use it only to decide what you say."
@@ -123,22 +125,24 @@ class Conversation:
         await self.think(request, self.catch_up(request) + [{"role": "system", "content": news}])
 
     def input_for(self, request: Request) -> list[dict]:
-        """What a new chain is told: the conversation so far, what is still under way, and the new words.
+        """What a new chain is told: the conversation so far, and the new words.
 
         What the person said and what they heard are given as real turns. As one block of notes, an old
         "Be quiet" read like a standing order, and the model often kept quiet when asked something later.
+        What is still being done is a note: as a turn nobody had answered, "Move forward" was done again
+        by whatever was asked during the move.
         """
+        being_done = [earlier.text for earlier in self.requests if not earlier.task.done() or self.wheels.working_for is earlier]
         model_input = []
         for entry in self.record[-CONTEXT_ENTRIES:]:
-            if entry.startswith("Person: "):
+            if entry.startswith("Person: ") and entry.removeprefix("Person: ") in being_done:
+                model_input.append({"role": "system", "content": BEING_DONE.format(entry.removeprefix("Person: "))})
+            elif entry.startswith("Person: "):
                 model_input.append({"role": "user", "content": entry.removeprefix("Person: ")})
             elif entry.startswith("You: ") and not entry.endswith("[cut off]"):
                 model_input.append({"role": "assistant", "content": entry.removeprefix("You: ")})
             else:
                 model_input.append({"role": "system", "content": entry})
-        under_way = [f"“{earlier.text}”" for earlier in self.requests if not earlier.task.done() or self.wheels.working_for is earlier]
-        if under_way:
-            model_input.append({"role": "system", "content": "Still under way: " + ", ".join(under_way)})
         return model_input + [{"role": "user", "content": request.text}]
 
     def catch_up(self, request: Request) -> list[dict]:

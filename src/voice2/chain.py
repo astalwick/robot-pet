@@ -30,9 +30,11 @@ LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MARKUP = re.compile(r"[*#`]+")
 
 
-async def think(conversation, client, model: str, prose: str, session_over: asyncio.Event, usage,
-                request, model_input: list[dict]) -> None:
-    """Run a request's chain until the model asks for nothing more. A failure is recorded, never spoken."""
+async def think(conversation, client, model: str, prose: str, run_tool, usage, request, model_input: list[dict]) -> None:
+    """Run a request's chain until the model asks for nothing more. A failure is recorded, never spoken.
+
+    run_tool(request, name, arguments) is `tools.run`, for this session.
+    """
     model_input = request.unsent + model_input
     request.unsent = []
     try:
@@ -40,12 +42,15 @@ async def think(conversation, client, model: str, prose: str, session_over: asyn
             calls = await respond(conversation, client, model, prose, usage, request, model_input)
             if not calls:
                 return
-            results = []
+            results, views = [], []
             for call in calls:
-                output = await tools.run(conversation, session_over, request, call.name, call.arguments)
+                output = await run_tool(request, call.name, call.arguments)
+                views += output.pop("views", [])
                 results.append({"type": "function_call_output", "call_id": call.call_id, "output": json.dumps(output)})
-            if session_over.is_set():
+            if any(call.name == "end_session" for call in calls):
                 return
+            if views:   # a tool result is only text, so pictures follow in a turn of their own
+                results.append({"role": "user", "content": views})
             if all(call.name == "stay_quiet" for call in calls):
                 request.unsent = results    # silence is a whole answer: asked what comes next, the model tends to hang up
                 return

@@ -41,20 +41,21 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from openai import AsyncOpenAI
 
+from voice.doa import DoATracker
 from voice.personality import load_personalities, lookup_personality
 from voice2_capture import SAMPLE_RATE, SPEECH_DIR, read_wav, speech_end_secs
 from voice2_sim import FakeRobot
 
 REHEARSAL_DIR = ROOT / "data" / "voice2-rehearsal"
 FRAME_SAMPLES = 1280        # the mic block size the ReSpeaker driver hands out
-MOVE_SECS = 1.5             # how long every fake move takes
+MOVE_SECS = 6.0             # how long every fake move takes: long enough to talk during one
 QUIET_SECS = 3.0            # the robot is done once it has been quiet and idle this long
 STEP_TIMEOUT_SECS = 45.0
 TALK_OVER_AFTER_SECS = 1.5  # how long the robot talks before the person talks over it
 ARRIVE = "(the trip arrives)"
 
 # A step is one prompt. A pair means: say the first, and once the robot has been answering
-# for a moment, say the second over it. A third item is how long that moment is.
+# or moving for a moment, say the second over it. A third item is how long that moment is.
 SCENES = {
     # The ten comparison prompts from the verification plan, in order.
     "baseline": [
@@ -63,6 +64,10 @@ SCENES = {
     ],
     "judgment": [
         "kitchen", ("weather", "hang_on", 0.3), "how_far_is_it", "dont_tell_me", ARRIVE, "temperature_again",
+    ],
+    "moves": [
+        ("forward_one", "battery_en", 0.3), "turn_left_look", ("turn_left_look", "what_time", 0.3),
+        ("forward_two", "stop", 0.5), "forward_one", "stop_stop_stop",
     ],
     "talk_over": [("rainbow", "mm_hmm", 6.0), ("rainbow", "actually_wait", 6.0)],
     "stops": [
@@ -195,7 +200,9 @@ async def finish_moves(robot):
         if robot.move_end is not running and not robot.move_end.done():
             running, started = robot.move_end, loop.time()
         if running is robot.move_end and not running.done() and loop.time() - started >= MOVE_SECS:
-            running.set_result({"ok": True, "result": "completed"})
+            move = robot.moves[-1]
+            running.set_result({"ok": True, "result": "completed", "traveled_m": move.get("distance_meters"),
+                                "measured_degrees": move.get("degrees")})
         await asyncio.sleep(0.05)
 
 
@@ -305,7 +312,7 @@ class Rehearsal:
             result["record"] = len(self.session.conversation.record)
         deadline = loop.time() + STEP_TIMEOUT_SECS
         if over:
-            while not self.sounding_after(speech_end) and loop.time() < deadline:
+            while not self.sounding_after(speech_end) and self.robot.move_end.done() and loop.time() < deadline:
                 await asyncio.sleep(0.02)
             await asyncio.sleep(talk_over_after)
             over_samples = read_wav(SPEECH_DIR / f"{over}.wav")
@@ -349,7 +356,7 @@ class Rehearsal:
 
 
 class Voice2Run:
-    """Voice2's parts, put together as its service will, with stand-ins for the robot tools it does not have yet."""
+    """Voice2's parts, put together as its service will, with a made-up camera and one real telemetry reading."""
 
     def __init__(self, rehearsal, config):
         from voice2 import chain, conversation, flash, scribe, speaker, tools, usage, wheels
@@ -371,9 +378,11 @@ class Voice2Run:
         self.speaker = speaker.Speaker(rehearsal.room, synthesize)
         self.conversation = conversation.Conversation(events, self.speaker, self.wheels, None)
         self.conversation.think = functools.partial(
-            chain.think, self.conversation, AsyncOpenAI(), config.openai_model, prose, self.session_over, self.usage
+            chain.think, self.conversation, AsyncOpenAI(), config.openai_model, prose, self.run_tool, self.usage
         )
-        self.add_stand_in_tools(tools)
+        telemetry = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
+        tools.camera_jpeg = camera_jpeg
+        tools.read_telemetry_snapshot = lambda _socket: {**telemetry, "time": time.time()}
         self.note_what_happens(events, chain)
         self.tasks = [
             asyncio.create_task(self.conversation.run()),
@@ -382,29 +391,13 @@ class Voice2Run:
             )),
         ]
 
-    def add_stand_in_tools(self, tools):
-        """SIMULATED. Voice1's schemas and telemetry reading, on the fake robot, until Voice2 has its own tools."""
-        from voice.tools import CHECK_HEALTH_TOOL, CHECK_NAVIGATION_TOOL, NAVIGATE_TO_TOOL, TURN_TOOL, check_health_snapshot
+    async def run_tool(self, request, name, arguments):
+        from voice2 import tools
 
-        telemetry = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
-        real_run = tools.run
-        tools.TOOLS = [*tools.TOOLS, CHECK_HEALTH_TOOL, TURN_TOOL, NAVIGATE_TO_TOOL, CHECK_NAVIGATION_TOOL]
-
-        async def run(conversation, session_over, request, name, arguments):
-            self.note("tool", name=name, arguments=arguments, request=request.text)
-            match name:
-                case "check_health":
-                    return check_health_snapshot({**telemetry, "time": time.time()})
-                case "turn" | "navigate_to":
-                    return await self.wheels.take(request, name, **json.loads(arguments))
-                case "check_navigation":
-                    reply = await self.wheels.ask_nav("nav_status")
-                    if reply.get("goal") and reply["goal"]["state"] == "navigating":
-                        reply["goal"] = {**reply["goal"], "distance_m": 3.2}
-                    return reply
-            return await real_run(conversation, session_over, request, name, arguments)
-
-        tools.run = run
+        self.note("tool", name=name, arguments=arguments, request=request.text)
+        result = await tools.run(self.conversation, self.session_over, DoATracker(), request, name, arguments)
+        self.note("tool_result", name=name, result={key: value for key, value in result.items() if key != "views"})
+        return result
 
     def note_what_happens(self, events, chain):
         """Put the times that explain a delay in the event log: hearing, and each sentence."""

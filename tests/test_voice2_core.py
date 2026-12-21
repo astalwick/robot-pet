@@ -118,10 +118,9 @@ class WalkthroughTest(Voice2Test):
         self.assertEqual(
             self.told[-1],
             [
-                {"role": "user", "content": "Go to the kitchen."},
+                {"role": "system", "content": "The person asked: “Go to the kitchen.” Another request is doing that right now. Don't start it again."},
                 {"role": "assistant", "content": "On my way."},
-                {"role": "user", "content": "What's the weather in Longueuil?"},
-                {"role": "system", "content": "Still under way: “Go to the kitchen.”, “What's the weather in Longueuil?”"},
+                {"role": "system", "content": "The person asked: “What's the weather in Longueuil?” Another request is doing that right now. Don't start it again."},
                 {"role": "user", "content": "How far now?"},
             ],
         )

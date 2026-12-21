@@ -34,7 +34,7 @@ from config.voice2 import (
     save_voice2_config,
     seed_voice2_config,
 )
-from drivers.respeaker import MIC_BLOCKSIZE, WAKE_MIC_QUEUE_SIZE, ReSpeakerAudio
+from drivers.respeaker import MIC_BLOCKSIZE, WAKE_MIC_QUEUE_SIZE, ReSpeakerAudio, ReSpeakerDoA
 from drivers.status_leds import StatusLeds
 from lib.log import setup_logging
 from telemetry.messages import encode_json_line, voice_update
@@ -45,10 +45,11 @@ from telemetry.paths import (
     DEFAULT_VOICE_COMMAND_SOCKET,
 )
 from telemetry.socket_client import publish_message
+from voice.doa import DoATracker
 from voice.personality import load_personalities, lookup_personality
 from voice.turn_policy import pcm16_rms
 from voice.wakeword import WakeWordDetector
-from voice2 import chain, flash, scribe
+from voice2 import chain, flash, scribe, tools
 from voice2.conversation import Conversation
 from voice2.speaker import Speaker
 from voice2.usage import UsageTotals, cost_snapshot
@@ -59,6 +60,7 @@ RETRY_SECS = 5.0            # before trying again after the audio device or wake
 LOOK_SECS = 0.05            # how often `watch` looks at the conversation
 SESSION_PUBLISH_SECS = 0.2
 QUIET_PUBLISH_SECS = 1.0
+DIRECTION_POLL_SECS = 0.1   # how often the ReSpeaker is asked where the voice is coming from
 ENDING_SECS = 2.0           # the longest a session waits for its stops to be sent and Scribe to close
 WAKE_HANDOFF_FRAMES = round(0.3 * 16000 / MIC_BLOCKSIZE)   # what Scribe is given of the mic from before the wake
 TIMELINE_SECS = 30.0
@@ -158,6 +160,8 @@ class RobotVoice2Service:
         self.personalities = load_personalities()
         self.usage = UsageTotals()
         self.leds = StatusLeds()
+        self.direction = DoATracker()                       # where the person's voice last came from
+        self.direction_reader: ReSpeakerDoA | None = None
         self.timeline = Timeline()
         self.error: str | None = None
         self.detector: WakeWordDetector | None = None       # loaded and usable while voice is on
@@ -171,6 +175,7 @@ class RobotVoice2Service:
         commands = await self.open_command_socket()
         stopping = asyncio.create_task(stop_event.wait())
         watching = asyncio.create_task(self.watch())
+        following = asyncio.create_task(self.follow_voice())
         voice = None
         try:
             while not stop_event.is_set():
@@ -195,6 +200,7 @@ class RobotVoice2Service:
             if voice:
                 await end(voice)
             await end(watching)
+            await end(following)
             stopping.cancel()
             self.config = replace(self.config, wake_word_enabled=False)
             self.publish()
@@ -285,7 +291,8 @@ class RobotVoice2Service:
         speaker = Speaker(audio, self.synthesize)
         wheels = Wheels(events, self.motion_socket, self.nav_socket)
         conversation = Conversation(events, speaker, wheels, None)
-        conversation.think = functools.partial(self.think, conversation, client, session_over)
+        run_tool = functools.partial(tools.run, conversation, session_over, self.direction)
+        conversation.think = functools.partial(self.think, conversation, client, run_tool)
         self.conversation = conversation
         chime = asyncio.create_task(play_chime(audio, self.config.wake_chime_path if wake_audio else None))
         tasks = [
@@ -314,10 +321,10 @@ class RobotVoice2Service:
             self.timeline.enter(hearing=False, thinking=False, speaking=False)
             await asyncio.wait([chime, *tasks, *wheels.stop_sends], timeout=ENDING_SECS)
 
-    async def think(self, conversation, client, session_over, request, model_input) -> None:
+    async def think(self, conversation, client, run_tool, request, model_input) -> None:
         """The personality and model are looked up each time, so a change reaches the next answer."""
         _name, _voice_id, prose = lookup_personality(self.config.personality, self.personalities)
-        await chain.think(conversation, client, self.config.openai_model, prose, session_over, self.usage, request, model_input)
+        await chain.think(conversation, client, self.config.openai_model, prose, run_tool, self.usage, request, model_input)
 
     def synthesize(self, text: str):
         _name, voice_id, _prose = lookup_personality(self.config.personality, self.personalities)
@@ -350,6 +357,25 @@ class RobotVoice2Service:
             elif 0 < self.config.session_idle_secs < time.monotonic() - busy_at:
                 return "idle"
         return "ended from the dashboard"
+
+    async def follow_voice(self) -> None:
+        """Keep up with where the person's voice comes from, while voice is on. The robot's own voice does not count."""
+        working = True
+        while True:
+            await asyncio.sleep(DIRECTION_POLL_SECS if working else RETRY_SECS)
+            if not self.detector:
+                continue
+            try:
+                self.direction_reader = self.direction_reader or await asyncio.to_thread(ReSpeakerDoA.open)
+                reading = await asyncio.to_thread(self.direction_reader.read)
+            except Exception as exc:
+                if working:
+                    log.warning("no voice direction from the ReSpeaker: %s", exc)
+                self.direction_reader, working = None, False
+                continue
+            working = True
+            robot_speaking = self.conversation is not None and is_sounding(self.conversation.speaker)
+            self.direction.update(reading, time.monotonic(), robot_speaking)
 
     async def watch(self) -> None:
         """Look at the conversation, and publish often enough for the dashboard to follow it."""
@@ -406,6 +432,7 @@ class RobotVoice2Service:
             personality=config.personality,
             timeline=self.timeline.snapshot(),
             cost=cost_snapshot(self.usage),
+            doa={"connected": self.direction_reader is not None, **tools.speaker_direction(self.direction)},
         ))
 
     async def open_command_socket(self) -> asyncio.AbstractServer | None:

@@ -106,16 +106,16 @@ mic ──► scribe ──► events ──► Conversation ──► chain (on
 | `src/voice2/speaker.py` | written | `Speaker`, `Line`. The only code that writes to the ReSpeaker. |
 | `src/voice2/wheels.py` | written | `Wheels`. The stop mark, who has the wheels, every send to a robot socket, the trip watcher. |
 | `src/voice2/words.py` | written | The stop and quiet phrases, the talk-over word count. Pure functions. |
-| `src/voice2/scribe.py` | to write | Mic frames in, `partial`, `commit` and `lost_input` events out. Upload gate, pre-roll, reconnect. |
-| `src/voice2/flash.py` | to write | `synthesize(text)`: one Flash call, PCM chunks out. |
-| `src/voice2/chain.py` | to write | `think(request, model_input)`: the model stream and the tool loop. |
-| `src/voice2/tools.py` | to write | Tool schemas, snapshot readers and dispatch. Adapted from `voice/tools.py`. |
-| `src/voice2/usage.py` | to write | Cost totals. Copied from `voice/usage.py`. |
-| `src/robot_voice2.py` | to write | The service: config polling, command socket, wake loop, session start and end, telemetry, LEDs. |
-| `src/robot_voice_start.py` | to write | The launcher. Reads the selector and replaces itself with the chosen engine. |
-| `src/config/voice_engine.py` | to write | Reading and writing the selector file. |
-| `src/config/voice2.py` | to write | `Voice2Config`: provider settings, devices, personality. Same shape as `config/voice.py`. |
-| `config/voice2_system_prompt.md` | to write | Voice2's own prompt. Voice1's prompts are not edited. |
+| `src/voice2/scribe.py` | written | Mic frames in, `partial`, `commit` and `lost_input` events out. Upload gate, pre-roll, reconnect. |
+| `src/voice2/flash.py` | written | `synthesize(text)`: one Flash call, PCM chunks out. |
+| `src/voice2/chain.py` | written | `think(request, model_input)`: the model stream and the tool loop. |
+| `src/voice2/tools.py` | written | Tool schemas, snapshot readers and dispatch. Adapted from `voice/tools.py`. |
+| `src/voice2/usage.py` | written | Cost totals. Copied from `voice/usage.py`. |
+| `src/robot_voice2.py` | written | The service: config polling, command socket, wake loop, session start and end, telemetry, LEDs. |
+| `src/robot_voice_start.py` | written | The launcher. Reads the selector and replaces itself with the chosen engine. |
+| `src/config/voice_engine.py` | written | Reading and writing the selector file. |
+| `src/config/voice2.py` | written | `Voice2Config`: provider settings, devices, personality. Same shape as `config/voice.py`. |
+| `config/voice2_system_prompt.md` | written | Voice2's own prompt. Voice1's prompts are not edited. |
 
 Three classes hold real concurrent state: `Conversation`, `Speaker` and `Wheels`. Everything else is plain functions. Timing constants live at the top of the module that uses them, each with a comment, not in the config file.
 
@@ -169,7 +169,7 @@ The record and the list of requests last as long as the conversation, which is o
 
 Each request remembers how much of the record its chain has been told (`seen`). Two places use `seen`:
 
-- **A new request** is given the recent record, which requests are still under way, and its own words (`Conversation.input_for`). What the person said and what they heard are given as real user and assistant turns, and everything else as system notes. As one block of notes, an old "Be quiet" was read as a standing order.
+- **A new request** is given the recent record, and its own words (`Conversation.input_for`). Something asked earlier that is still being done is shown in its place as a note saying another request is doing it, not as the person's turn. As a turn nobody had answered, "move forward" was done again by whatever was asked during the move. What the person said and what they heard are given as real user and assistant turns, and everything else as system notes. As one block of notes, an old "Be quiet" was read as a standing order.
 - **Every later model call of a request** first calls `Conversation.catch_up(request)`, which returns what happened since that chain was last told, as context and not as instructions: "While you were working, this happened. Anything asked here is being handled by its own request: use it only to decide what you say." A tool result, a trip arriving and a hosted search finishing all go through it.
 
 That is how an older request learns it was cut off, that the person asked to be quiet, or that the person already asked something else, without acting on what a newer request is handling.
@@ -189,7 +189,7 @@ A request's speech comes in pieces. Its first model call is piece 0. `catch_up` 
 
 ### The chain
 
-`chain.py` is one function, `think(request, model_input)`, about seventy lines. It is protocol and holds no state of its own.
+`chain.py` is one function, `think(request, model_input)`, about seventy lines. The session hands it `run_tool`, which is `tools.run` with the session's own parts filled in. It is protocol and holds no state of its own.
 
 ```
 think(request, model_input):
@@ -203,6 +203,7 @@ think(request, model_input):
         response completed                  ->  request.chain_id = its id
         no function calls were kept         ->  return
         results = await each kept call, from tools.py, run in order
+        any pictures the tools took         ->  one more user turn after the results
         model_input = conversation.catch_up(request) + results
 ```
 
@@ -228,7 +229,7 @@ Every tool that moves goes through `Wheels.take`. A few need a note:
 
 - **`cancel_navigation`** ends the current trip without a stop. It goes through `Wheels` (a small `Wheels.cancel` that releases and sends `nav_cancel`), so the trip watcher and the owner of the wheels stay right.
 - **`scan`** is a loop in `tools.py`: take the wheels for each turn, look, and label what was seen with its heading. It captures the first view before turning, and turns back to the starting heading when a sweep is cut short. A newer request or a stop ends it through the wheels.
-- **`express`** is a wiggle. It skips the wiggle when the wheels are working for another request.
+- **`express`** is a wiggle. It skips the wiggle whenever the wheels are working, for its own request too, so a gesture never ends a trip it was meant to celebrate.
 
 ## Wheels
 

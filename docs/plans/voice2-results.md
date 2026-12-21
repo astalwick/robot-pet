@@ -12,6 +12,7 @@ All test speech so far is synthetic: a stock ElevenLabs voice ("George"), not th
 | 2 | 1,075 | none yet | the same, still running |
 | 3 | 1,075 | 515 | the same, still installed as the default |
 | after 3 | 1,045 | 513 | the same |
+| 4 | 1,417 | 540 | the same |
 
 ## Milestone 0: ground truth
 
@@ -331,3 +332,30 @@ Voice2 can't move the robot yet: no move, trip or battery tool. It can talk, sea
 8. Leave it alone for about 10 seconds (the setting it copied from Voice1). It should go back to waiting for the wake word.
 9. Listen for it cutting itself off on its own voice, and note how loud it was.
 10. Switch back to Voice1 and check a conversation there.
+
+## Milestone 4: tools and moves
+
+**Commit:** see `git log` for "Voice2 M4". Every Voice1 tool except trips and goals, as plain functions in `tools.py`. Every tool that moves goes through `wheels.take`. The parity checklist in the implementation plan is filled in for them. Voice2's telemetry readers gave exactly Voice1's output for one real reading from the Pi, for no reading, and for a made-up one with a cliff and obstacles (simulated).
+
+### A question asked during a move started the move again (live provider, simulated robot)
+
+The first live run found this. "Move forward one meter", then "What's your battery at?" while it moved: the battery request answered and then sent a move of its own. A text-only probe with the real model and the fake robot counted it.
+
+| What the model was told | Runs with an extra move |
+| --- | --- |
+| "Still under way: …" after the record | 21 of 24 |
+| Told not to start it again, and why, in the prompt and that line | 6 of 84 |
+| The same line at every model call | 5 of 60 |
+| The unfinished request shown as a note in its place, not as the person's turn | 0 of 60 |
+
+The last is what the code does, and it needed no rule about tools. The cause was in the conversation itself: a turn from the person with no answer after it invites one. One of twelve "…and then turn right" runs went back to finish the forward move the turn had ended, which is a fair reading of the words.
+
+The model also said it could not see, because the sensor result carried `vision: disabled`, which is about face detection. It is now called `face_detection`.
+
+### Tests
+
+`tests/test_voice2_tools.py`: scenario rows 1, 2, 3, 5 and 6 against the real tools, chain, wheels and conversation, plus scan, face_me, express, look, a dead camera and missing telemetry (all simulated). Broken on purpose in scratch copies: a stopped request not refused, a move sent twice, the picture taken before the turn, `express` taking the wheels, pictures not passed on. Each made at least one test fail.
+
+### Changes to the core in this milestone
+
+- `Conversation.input_for`: unfinished requests are notes, as above.

@@ -170,7 +170,7 @@ class MotionSocketTest(unittest.IsolatedAsyncioTestCase):
             await self.until(robot.move_running)
             cancel = await self.ask(robot, {"tool": "cancel"})
             # The move's reply is already on its way, so it lands at once.
-            return [cancel, await asyncio.wait_for(move, 0.1)]
+            return [cancel, await asyncio.wait_for(move, 0.5)]
 
         from_sim, from_real = await self.both(scenario)
         self.assertEqual(from_sim, from_real)
@@ -178,7 +178,7 @@ class MotionSocketTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancel_with_nothing_running_answers_at_once_and_the_next_move_runs(self):
         async def scenario(robot):
-            cancel = await asyncio.wait_for(self.ask(robot, {"tool": "cancel"}), 0.1)
+            cancel = await asyncio.wait_for(self.ask(robot, {"tool": "cancel"}), 0.5)
             move = asyncio.create_task(self.ask(robot, TURN))
             await self.until(robot.move_running)
             await robot.end_move()

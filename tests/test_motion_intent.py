@@ -988,15 +988,24 @@ class MotionIntentBridgeTest(unittest.TestCase):
         self.assertEqual(self.bridge.take_cancels(), [])
 
     def test_cancel_answers_only_after_the_running_move_has_answered(self):
-        replies = []
-        move_thread = threading.Thread(
-            target=lambda: replies.append(("move", request_motion_intent(self.socket_path, "move", timeout=2.0, distance_meters=0.5)))
-        )
-        move_thread.start()
+        # The move's caller reads nothing until cancel has answered; by then the
+        # move's own reply must already be waiting on its connection, even when
+        # sending it is slow.
+        send = self.bridge._send
+
+        def slow_send(conn, response):
+            if response.get("error") == "cancelled":
+                time.sleep(0.2)
+            send(conn, response)
+
+        self.bridge._send = slow_send
+        move = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(move.close)
+        move.connect(self.socket_path)
+        move.sendall(b'{"tool":"move","distance_meters":0.5}\n')
         _, complete = self._take_pending()
-        cancel_thread = threading.Thread(
-            target=lambda: replies.append(("cancel", request_motion_intent(self.socket_path, "cancel", timeout=2.0)))
-        )
+        replies = []
+        cancel_thread = threading.Thread(target=lambda: replies.append(request_motion_intent(self.socket_path, "cancel", timeout=2.0)))
         cancel_thread.start()
 
         cancels = []
@@ -1010,13 +1019,10 @@ class MotionIntentBridgeTest(unittest.TestCase):
         # What the main loop does: end the move, then say the cancel is done.
         complete({"ok": False, "error": "cancelled"})
         cancels[0].set()
-        move_thread.join(timeout=2.0)
         cancel_thread.join(timeout=2.0)
-        self.assertEqual(replies, [
-            ("move", {"ok": False, "error": "cancelled"}),
-            ("cancel", {"ok": True, "result": "cancelled"}),
-        ])
-
+        self.assertEqual(replies, [{"ok": True, "result": "cancelled"}])
+        move.setblocking(False)
+        self.assertEqual(json.loads(move.recv(4096)), {"ok": False, "error": "cancelled"})
 
 class MotionIntentClientErrorTest(unittest.TestCase):
     def test_missing_socket_returns_motion_socket_missing(self):

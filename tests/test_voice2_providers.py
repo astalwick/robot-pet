@@ -767,6 +767,7 @@ class ImportIsolationTest(unittest.TestCase):
     ALLOWED_MODULES = {
         "voice2", "drivers", "telemetry", "config", "lib", "control", "voice", "control.motion_intent", "robot_nav",
         "voice.wakeword", "voice.personality", "voice.doa", "voice.camera_overlay", "voice.model_frames",
+        "robot_voice2", "voice.turn_policy",    # the wake detector's own import, for its loudness measure
     }
     VOICE1 = {"voice.assistant", "voice.tools", "voice.elevenlabs_io", "voice.agent_runner", "voice.session"}
 
@@ -775,7 +776,7 @@ class ImportIsolationTest(unittest.TestCase):
             "import sys, json\n"
             f"sys.path.insert(0, {os.path.join(ROOT, 'src')!r})\n"
             "import voice2.conversation, voice2.speaker, voice2.wheels, voice2.words, voice2.scribe, voice2.flash\n"
-            "import voice2.chain, voice2.tools, voice2.usage, config.voice2\n"
+            "import voice2.chain, voice2.tools, voice2.usage, config.voice2, robot_voice2\n"
             f"src = {os.path.join(ROOT, 'src')!r}\n"
             "print(json.dumps([name for name, module in sys.modules.items()"
             " if (getattr(module, '__file__', None) or '').startswith(src)]))\n"

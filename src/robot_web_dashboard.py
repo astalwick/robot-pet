@@ -65,6 +65,14 @@ from config.voice import (
     load_voice_config,
     save_voice_config,
 )
+from config.voice2 import (
+    DEFAULT_CONFIG_PATH as DEFAULT_VOICE2_CONFIG_PATH,
+    VOICE2_FIELDS,
+    Voice2Config,
+    load_voice2_config,
+    save_voice2_config,
+)
+from config.voice_engine import DEFAULT_SELECTOR_PATH, VOICE_ENGINES, save_voice_engine
 from lib.log import setup_logging
 from telemetry.paths import (
     DEFAULT_MAP_PNG_PATH,
@@ -355,6 +363,16 @@ def restart_robot_nav_bridge() -> subprocess.CompletedProcess[str]:
     )
 
 
+def restart_robot_voice() -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["sudo", "systemctl", "restart", "robot-voice.service"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
 def run_lidar_transition(transition: str) -> subprocess.CompletedProcess[str]:
     # The dashboard isn't a ROS process, so it borrows the ROS env for this one call.
     command = (
@@ -407,6 +425,8 @@ class WebDashboardState:
         nav_socket: str = DEFAULT_NAV_SOCKET,
         map_png_path: str = DEFAULT_MAP_PNG_PATH,
         localization_config_path: str = DEFAULT_LOCALIZATION_CONFIG_PATH,
+        voice2_config_path: str = DEFAULT_VOICE2_CONFIG_PATH,
+        voice_engine_path: str = DEFAULT_SELECTOR_PATH,
     ):
         self.loop = loop
         self.snapshot_store = snapshot_store
@@ -420,6 +440,8 @@ class WebDashboardState:
         self.nav_socket = nav_socket
         self.map_png_path = map_png_path
         self.localization_config_path = localization_config_path
+        self.voice2_config_path = voice2_config_path
+        self.voice_engine_path = voice_engine_path
         self.log_hub = BroadcastHub(loop)
         self.journal_follower = JournalFollower(self.log_hub)
         self._lock = threading.Lock()
@@ -671,6 +693,13 @@ def voice_config_payload(config: VoiceConfig) -> dict[str, Any]:
     }
 
 
+def voice2_config_payload(config: Voice2Config) -> dict[str, Any]:
+    return {
+        "values": config.to_dict(),
+        "fields": [dict(field) for field in VOICE2_FIELDS],
+    }
+
+
 def localization_config_payload(config: LocalizationSettings) -> dict[str, Any]:
     return {
         "values": config.to_dict(),
@@ -746,6 +775,16 @@ CONFIGS: dict[str, dict[str, Any]] = {
         "payload": voice_config_payload,
         "saved_log": "Voice config saved.",
     },
+    "voice2": {
+        "path_attr": "voice2_config_path",
+        "load": load_voice2_config,
+        "save": save_voice2_config,
+        "from_dict": Voice2Config.from_dict,
+        "default": Voice2Config,
+        "error": VoiceConfigError,
+        "payload": voice2_config_payload,
+        "saved_log": "Voice2 config saved.",
+    },
     "sensors": {
         "path_attr": "sensors_config_path",
         "load": load_sensors_config,
@@ -773,13 +812,21 @@ def _config_path(state: WebDashboardState, name: str) -> str:
     return getattr(state, CONFIGS[name]["path_attr"])
 
 
+def running_voice_config(state: WebDashboardState) -> str:
+    """Whose settings the voice section shows and saves: the engine telemetry says is running."""
+    voice = (state.snapshot_store.latest() or {}).get("voice") or {}
+    return "voice2" if voice.get("engine") == "voice2" else "voice"
+
+
 async def config_get(request: web.Request) -> web.Response:
+    state: WebDashboardState = request.app["state"]
     name = request.match_info["name"]
+    if name == "voice":
+        name = running_voice_config(state)
     spec = CONFIGS.get(name)
     if spec is None:
         raise web.HTTPNotFound()
 
-    state: WebDashboardState = request.app["state"]
     path = _config_path(state, name)
     try:
         config = await asyncio.to_thread(spec["load"], path)
@@ -795,12 +842,14 @@ async def config_get(request: web.Request) -> web.Response:
 
 
 async def config_apply(request: web.Request) -> web.Response:
+    state: WebDashboardState = request.app["state"]
     name = request.match_info["name"]
+    if name == "voice":
+        name = running_voice_config(state)
     spec = CONFIGS.get(name)
     if spec is None:
         raise web.HTTPNotFound()
 
-    state: WebDashboardState = request.app["state"]
     path = _config_path(state, name)
 
     try:
@@ -809,7 +858,7 @@ async def config_apply(request: web.Request) -> web.Response:
             raise ValueError("expected a JSON object")
     except (json.JSONDecodeError, TypeError, ValueError) as exc:
         return web.json_response({"error": f"Invalid {name} config: {exc}"}, status=400)
-    if name == "voice":
+    if name in ("voice", "voice2"):
         if "wake_word_enabled" in patch:
             patch["enabled"] = bool(patch["wake_word_enabled"])
         elif "enabled" in patch:
@@ -907,6 +956,31 @@ async def config_apply(request: web.Request) -> web.Response:
 
     state.log_hub.publish(spec["saved_log"])
     return web.json_response({"ok": True, **spec["payload"](config)})
+
+
+async def voice_engine_handler(request: web.Request) -> web.Response:
+    """Choose the voice engine and restart the voice service, which starts it."""
+    state: WebDashboardState = request.app["state"]
+    try:
+        engine = (await request.json())["engine"]
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        return web.json_response({"error": f"expected an engine: {exc!r}"}, status=400)
+    if engine not in VOICE_ENGINES:
+        return web.json_response({"error": f"unknown engine: {engine!r}"}, status=400)
+
+    state.log_hub.publish(f"Switching to {engine} and restarting robot-voice...")
+    try:
+        await asyncio.to_thread(save_voice_engine, engine, state.voice_engine_path)
+        result = await asyncio.to_thread(restart_robot_voice)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        state.log_hub.publish(f"Voice engine switch failed: {exc}")
+        return web.json_response({"error": str(exc)}, status=500)
+    if result.returncode != 0:
+        output = (result.stderr or result.stdout).strip()
+        state.log_hub.publish(f"{engine} is chosen, but robot-voice restart failed: {output}")
+        return web.json_response({"error": output}, status=500)
+    state.log_hub.publish(f"robot-voice restarted with {engine}.")
+    return web.json_response({"ok": True, "engine": engine})
 
 
 async def voice_command_handler(request: web.Request) -> web.Response:
@@ -1052,6 +1126,7 @@ def build_app(state: WebDashboardState) -> web.Application:
     app.router.add_get("/config/{name}", config_get)
     app.router.add_post("/config/{name}", config_apply)
     app.router.add_post("/voice/command", voice_command_handler)
+    app.router.add_post("/voice/engine", voice_engine_handler)
     app.router.add_post("/lidar/power", lidar_power_handler)
     app.router.add_post("/nav/command", nav_command_handler)
     app.router.add_get("/map.png", map_png_handler)
@@ -1082,6 +1157,8 @@ async def run_service(args: argparse.Namespace) -> None:
         nav_socket=args.nav_socket,
         map_png_path=args.map_png,
         localization_config_path=args.localization_config,
+        voice2_config_path=args.voice2_config,
+        voice_engine_path=args.voice_engine,
     )
 
     subscriber = TelemetrySubscriberThread(snapshot_store, args.telemetry_socket)
@@ -1113,6 +1190,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--drive-tuning-config", default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--vision-config", default=DEFAULT_VISION_CONFIG_PATH)
     parser.add_argument("--voice-config", default=DEFAULT_VOICE_CONFIG_PATH)
+    parser.add_argument("--voice2-config", default=DEFAULT_VOICE2_CONFIG_PATH)
+    parser.add_argument("--voice-engine", default=DEFAULT_SELECTOR_PATH, help="the file that names the engine to run")
     parser.add_argument("--sensors-config", default=DEFAULT_SENSORS_CONFIG_PATH)
     parser.add_argument("--localization-config", default=DEFAULT_LOCALIZATION_CONFIG_PATH)
     parser.add_argument("--voice-command-socket", default=DEFAULT_VOICE_COMMAND_SOCKET)

@@ -1,0 +1,486 @@
+"""The Voice2 service around the conversation: the launcher, seeding, wake, session, ending and the dashboard's commands.
+
+The conversation, speaker, wheels and chain are the real ones. The ReSpeaker,
+the wake model and the three providers are faked, and the robot is two fake sockets.
+"""
+
+import asyncio
+import json
+import logging
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+import robot_voice2
+import robot_voice_start
+from config.voice import VoiceConfig, save_voice_config
+from config.voice2 import Voice2Config, load_voice2_config, save_voice2_config, seed_voice2_config
+from config.voice_engine import read_voice_engine, save_voice_engine
+from robot_telemetry import PUBLISH_LINE_LIMIT
+from voice2_sim import FakeAudio, FakeModel, FakeRobot, called, said, synthesize, tone
+
+
+class LauncherTest(unittest.TestCase):
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.selector = Path(self.enterContext(tempfile.TemporaryDirectory())) / "voice-engine"
+
+    def started(self):
+        """The script the launcher becomes, and the arguments it passes on."""
+        with (
+            mock.patch("robot_voice_start.read_voice_engine", lambda: read_voice_engine(str(self.selector))),
+            mock.patch("os.execv") as execv,
+            mock.patch("sys.argv", ["robot_voice_start.py", "--nav-socket", "/tmp/nav.sock"]),
+        ):
+            robot_voice_start.main()
+        python, (same_python, script, *arguments) = execv.call_args.args
+        self.assertEqual(python, same_python)
+        self.assertTrue(Path(script).is_file())
+        self.assertEqual(arguments, ["--nav-socket", "/tmp/nav.sock"])
+        return Path(script).name
+
+    def test_a_missing_selector_starts_voice1(self):
+        self.assertEqual(self.started(), "robot_voice.py")
+        self.assertIn("no selector", read_voice_engine(str(self.selector))[1])
+
+    def test_an_invalid_selector_starts_voice1(self):
+        for garbage in (b"", b"voice3\n", b"\xff\x00\x9c", b"voice2 voice1"):
+            with self.subTest(garbage):
+                self.selector.write_bytes(garbage)
+                self.assertEqual(self.started(), "robot_voice.py")
+                self.assertIn("not an engine", read_voice_engine(str(self.selector))[1])
+
+    def test_the_selector_picks_the_engine(self):
+        for engine, script in (("voice1", "robot_voice.py"), ("voice2", "robot_voice2.py")):
+            save_voice_engine(engine, str(self.selector))
+            self.assertEqual(self.started(), script)
+
+
+class SeedingTest(unittest.TestCase):
+    def setUp(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.voice1, self.voice2 = str(folder / "voice.json"), str(folder / "voice2.json")
+
+    def test_the_first_start_takes_voice1s_settings_and_leaves_its_file_alone(self):
+        save_voice_config(VoiceConfig(enabled=True, wake_word_enabled=True, output_gain=1.7, personality="pirate"), self.voice1)
+        before = Path(self.voice1).read_bytes()
+        seed_voice2_config(self.voice2, self.voice1)
+        config = load_voice2_config(self.voice2)
+        self.assertEqual((config.wake_word_enabled, config.output_gain, config.personality), (True, 1.7, "pirate"))
+        self.assertEqual(Path(self.voice1).read_bytes(), before)
+
+    def test_voice1_switched_off_seeds_voice2_off(self):
+        save_voice_config(VoiceConfig(enabled=False, wake_word_enabled=True), self.voice1)
+        seed_voice2_config(self.voice2, self.voice1)
+        self.assertFalse(load_voice2_config(self.voice2).wake_word_enabled)
+
+    def test_later_starts_keep_voice2s_own_settings(self):
+        save_voice_config(VoiceConfig(output_gain=1.7), self.voice1)
+        save_voice2_config(Voice2Config(output_gain=0.4), self.voice2)
+        seed_voice2_config(self.voice2, self.voice1)
+        self.assertEqual(load_voice2_config(self.voice2).output_gain, 0.4)
+
+
+class RoomAudio(FakeAudio):
+    """The ReSpeaker: the loudspeaker, a mic that hears a quiet room, and the chimes."""
+
+    opened = []     # every device opened, so a test can see that only one is ever open
+
+    def __init__(self, **settings):
+        super().__init__()
+        self.settings = settings
+        self.chimes = []
+
+    async def start_io(self, stop_event):
+        self.is_open = True
+        self.opened.append(self)
+
+    async def stop_io(self):
+        self.is_open = False
+
+    async def mic_frames(self, **settings):
+        while True:
+            await asyncio.sleep(0.002)
+            yield tone(100, 0.08)
+
+    async def play_wav(self, path):
+        self.chimes.append(Path(path).name)
+
+
+class FakeDetector:
+    """Hears the wake word when a test says so."""
+
+    def __init__(self, *settings):
+        self.last_score = 0.0
+        self.fire_count = 0
+        self.last_fire_at = 0.0
+        self.resets = 0
+        self.wake = False
+
+    def load(self):
+        return "hey_bloop"
+
+    def check(self, frame):
+        fired, self.wake = self.wake, False
+        self.fire_count += fired
+        return fired
+
+    def reset(self):
+        self.resets += 1
+
+
+class ServiceTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.robot = FakeRobot()
+        await self.robot.start(folder)
+        self.model = FakeModel({
+            "Tell me a story.": [said("Once upon a time there was a robot. It lived in a kitchen.")],
+            "Bye.": [called("end_session"), said("See you later.")],
+            "What time is it?": [said("Ten past four.")],
+        })
+        self.published = []
+        self.scribes = []       # (the queue it reports to, the wake audio it was given) for each session
+        RoomAudio.opened = []
+        for name, value in {
+            "voice2.conversation.SETTLE_SECS": 0.03,
+            "robot_voice2.POLL_SECS": 0.02,
+            "robot_voice2.RETRY_SECS": 0.05,
+            "robot_voice2.LOOK_SECS": 0.004,
+            "robot_voice2.QUIET_PUBLISH_SECS": 0.02,
+            "robot_voice2.SESSION_PUBLISH_SECS": 0.01,
+            "robot_voice2.ReSpeakerAudio": RoomAudio,
+            "robot_voice2.WakeWordDetector": FakeDetector,
+            "robot_voice2.StatusLeds": mock.Mock,
+            "robot_voice2.AsyncOpenAI": lambda: self.model,
+            "robot_voice2.publish_message": lambda _socket, message: self.published.append(message),
+            "voice2.scribe.listen": self.listen,
+            "voice2.flash.synthesize": lambda text, _key, voice_id, _usage: self.synthesize(text, voice_id),
+        }.items():
+            self.enterContext(mock.patch(name, value))
+        self.enterContext(mock.patch.dict(os.environ, {"ELEVENLABS_API_KEY": "a", "OPENAI_API_KEY": "b"}))
+        chime = Path(folder) / "wake.wav"
+        chime.touch()
+        self.config_path = os.path.join(folder, "voice2.json")
+        self.voice1_path = os.path.join(folder, "voice.json")
+        self.command_socket = os.path.join(folder, "commands", "voice.sock")
+        self.config = Voice2Config(wake_word_enabled=True, wake_chime_path=str(chime), session_end_chime_path="/end.wav")
+        save_voice2_config(self.config, self.config_path)
+        self.voices = []        # the voice each line was spoken with
+        self.clock = 0.0
+        self.stop_event = asyncio.Event()
+        self.service = robot_voice2.RobotVoice2Service(
+            self.config_path, self.voice1_path, "/telemetry.sock", self.command_socket,
+            self.robot.motion_socket, self.robot.nav_socket)
+        self.running = asyncio.create_task(self.service.run(self.stop_event))
+
+    async def asyncTearDown(self):
+        self.stop_event.set()
+        await self.running
+        self.robot.close()
+
+    async def listen(self, frames, events, api_key, vad_silence_threshold_secs, usage, wake_audio):
+        self.scribes.append((events, wake_audio))
+        async for _frame in frames:
+            pass
+
+    def synthesize(self, text, voice_id):
+        self.voices.append(voice_id)
+        return synthesize(text)
+
+    def hear(self, event, text):
+        self.clock += 1
+        self.scribes[-1][0].put_nowait((event, text, self.clock))
+
+    async def until(self, condition):
+        async with asyncio.timeout(3):
+            while not condition():
+                await asyncio.sleep(0.005)
+
+    def status(self):
+        return self.published[-1]["status"] if self.published else None
+
+    async def command(self, line):
+        reader, writer = await asyncio.open_unix_connection(self.command_socket)
+        writer.write((line if isinstance(line, str) else json.dumps(line)).encode() + b"\n")
+        ack = json.loads(await reader.readline())
+        writer.close()
+        return ack
+
+    async def armed(self):
+        await self.until(lambda: self.service.armed and self.status() == "waiting")
+
+    async def awake(self):
+        """Say the wake word, after a moment of quiet room, and wait for the session."""
+        await self.armed()
+        await asyncio.sleep(0.03)
+        sessions = len(self.scribes)
+        self.service.detector.wake = True
+        await self.until(lambda: len(self.scribes) > sessions)
+
+    @property
+    def audio(self):
+        return RoomAudio.opened[-1]
+
+
+class WakeAndSessionTest(ServiceTest):
+    async def test_wake_talk_goodbye_and_wake_again(self):
+        await self.awake()
+        self.assertEqual(len(self.scribes[-1][1]), robot_voice2.WAKE_HANDOFF_FRAMES)
+        await self.until(lambda: self.audio.chimes == ["wake.wav"])
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: self.audio.heard == ["Ten past four."])
+        self.hear("commit", "Bye.")
+        await self.until(lambda: not self.service.conversation)
+        self.assertEqual(self.audio.heard, ["Ten past four.", "See you later."])
+        await self.armed()
+        self.assertEqual(self.audio.chimes, ["wake.wav", "end.wav"])
+        self.assertEqual(self.service.detector.resets, 1)
+
+        await self.awake()
+        self.assertEqual(self.service.conversation.record, [])
+        self.assertEqual(len(RoomAudio.opened), 1)
+
+    async def test_talk_now_starts_without_a_chime_and_end_session_ends_it(self):
+        await self.armed()
+        self.assertEqual((await self.command({"cmd": "end_session"}))["reason"], "no_active_session")
+        self.assertEqual(await self.command({"cmd": "talk_now"}), {"ok": True, "accepted": True, "reason": None})
+        await self.until(lambda: self.scribes)
+        self.assertEqual(self.scribes[-1][1], [])
+        self.assertEqual(self.audio.chimes, [])
+        self.assertEqual((await self.command({"cmd": "talk_now"}))["reason"], "session_already_active")
+        self.assertTrue((await self.command({"cmd": "end_session"}))["accepted"])
+        await self.armed()
+
+    async def test_every_ending_halts_the_robot(self):
+        await self.awake()
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.audio.in_air)
+        await self.command({"cmd": "end_session"})
+        await self.armed()
+        self.assertIsNone(self.audio.in_air)
+        self.assertEqual(sorted(self.robot.names()), ["nav_stop", "stop"])
+
+    async def test_stopping_the_service_mid_sentence_halts_and_hands_back_the_mic(self):
+        await self.awake()
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.audio.in_air)
+        self.stop_event.set()
+        await self.running
+        self.assertEqual(sorted(self.robot.names()), ["nav_stop", "stop"])
+        self.assertIsNone(self.audio.in_air)
+        self.assertFalse(self.audio.is_open)
+        self.assertEqual(self.status(), "disabled")
+        self.assertFalse(os.path.exists(self.command_socket))
+
+    async def test_a_quiet_session_ends_by_itself_but_not_while_a_request_is_under_way(self):
+        answer = asyncio.Event()
+        self.model.answers["Look it up."] = [[answer, *said("Found it.")]]
+        save_voice2_config(robot_voice2.replace(self.config, session_idle_secs=0.15), self.config_path)
+        await self.until(lambda: self.service.config.session_idle_secs == 0.15)
+        await self.awake()
+        self.hear("commit", "Look it up.")
+        await asyncio.sleep(0.4)
+        self.assertTrue(self.service.conversation)
+        answer.set()
+        await self.until(lambda: self.audio.heard == ["Found it."])
+        await self.until(lambda: not self.service.conversation)
+
+    async def test_a_session_does_not_go_idle_while_the_robot_is_on_a_trip(self):
+        save_voice2_config(robot_voice2.replace(self.config, session_idle_secs=0.1), self.config_path)
+        await self.until(lambda: self.service.config.session_idle_secs == 0.1)
+        await self.awake()
+        self.service.conversation.wheels.working_for = object()
+        await asyncio.sleep(0.3)
+        self.assertTrue(self.service.conversation)
+        self.service.conversation.wheels.working_for = None
+        await self.until(lambda: not self.service.conversation)
+
+    async def test_goodbye_is_heard_to_the_end(self):
+        await self.awake()
+        self.audio.finish.clear()
+        self.hear("commit", "Bye.")
+        await self.until(lambda: self.audio.in_air == "See you later.")
+        await asyncio.sleep(0.1)
+        self.assertTrue(self.service.conversation)
+        self.audio.finish.set()
+        await self.until(lambda: not self.service.conversation)
+        self.assertEqual(self.audio.heard, ["See you later."])
+
+    async def test_an_answer_still_being_thought_of_ends_with_the_session(self):
+        self.model.answers["Look it up."] = [[asyncio.Event()]]
+        await self.awake()
+        self.hear("commit", "Look it up.")
+        await self.until(lambda: self.model.calls)
+        request = self.service.conversation.requests[-1]
+        await self.command({"cmd": "end_session"})
+        await self.armed()
+        self.assertTrue(request.task.cancelled())
+
+    async def test_a_dropped_draft_leaves_nothing_behind_when_the_session_ends(self):
+        self.model.answers["Tell me"] = [[asyncio.Event()]]
+        await self.awake()
+        self.hear("partial", "Tell me")
+        await self.until(lambda: self.service.conversation.draft)
+        draft = self.service.conversation.draft
+        await self.command({"cmd": "end_session"})
+        await self.armed()
+        self.assertTrue(draft.task.done())
+        self.assertEqual(self.audio.heard, [])
+
+
+class SettingsAndFaultsTest(ServiceTest):
+    async def test_a_new_personality_reaches_the_next_answer_and_is_saved(self):
+        self.service.personalities = {"default": ("voice-a", "Plain."), "pirate": ("voice-b", "Arr.")}
+        with mock.patch("robot_voice2.load_personalities", return_value=self.service.personalities):
+            await self.awake()
+            self.hear("commit", "What time is it?")
+            await self.until(lambda: self.audio.heard == ["Ten past four."])
+            self.assertEqual((await self.command({"cmd": "set_personality", "name": "robot"}))["reason"], "unknown_personality")
+            self.assertTrue((await self.command({"cmd": "set_personality", "name": "pirate"}))["accepted"])
+            self.hear("commit", "What time is it?")
+            await self.until(lambda: len(self.audio.heard) == 2)
+        self.assertEqual(self.voices, ["voice-a", "voice-b"])
+        self.assertIn("Arr.", self.model.calls[-1]["instructions"])
+        self.assertEqual(load_voice2_config(self.config_path).personality, "pirate")
+        self.assertTrue(self.service.conversation)
+        self.assertEqual(len(RoomAudio.opened), 1)
+        self.assertFalse(os.path.exists(self.voice1_path))
+
+    async def test_a_personality_changed_in_the_file_does_not_end_the_session(self):
+        await self.awake()
+        save_voice2_config(robot_voice2.replace(self.config, personality="pirate"), self.config_path)
+        await self.until(lambda: self.published[-1]["personality"] == "pirate")
+        await asyncio.sleep(0.05)
+        self.assertTrue(self.service.conversation)
+        self.assertEqual(len(RoomAudio.opened), 1)
+
+    async def test_turning_voice_off_and_on(self):
+        await self.awake()
+        save_voice2_config(robot_voice2.replace(self.config, wake_word_enabled=False), self.config_path)
+        await self.until(lambda: self.status() == "disabled" and not self.audio.is_open)
+        self.assertEqual((await self.command({"cmd": "talk_now"}))["reason"], "not_armed")
+        save_voice2_config(self.config, self.config_path)
+        await self.armed()
+        self.assertEqual([audio.is_open for audio in RoomAudio.opened], [False, True])
+
+    async def test_a_bad_config_file_says_so_and_recovers(self):
+        await self.armed()
+        Path(self.config_path).write_text("{nope")
+        await self.until(lambda: self.status() == "error")
+        self.assertIn("Invalid voice2 config", self.published[-1]["last_error"])
+        save_voice2_config(self.config, self.config_path)
+        await self.armed()
+        self.assertIsNone(self.published[-1]["last_error"])
+
+    async def test_a_missing_mic_says_so_and_is_tried_again(self):
+        await self.armed()
+        with mock.patch.object(RoomAudio, "start_io", side_effect=RuntimeError("no such device")):
+            save_voice2_config(robot_voice2.replace(self.config, input_gain=1.5), self.config_path)
+            await self.until(lambda: self.status() == "error")
+            self.assertEqual(self.published[-1]["last_error"], "no such device")
+        await self.armed()
+
+    async def test_missing_keys_stay_armed_and_say_so(self):
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            await self.armed()
+            self.service.detector.wake = True
+            await self.until(lambda: "Missing" in (self.published[-1]["last_error"] or ""))
+            self.assertEqual(self.status(), "waiting")
+            self.assertEqual(self.scribes, [])
+
+    async def test_a_model_fault_shows_until_the_robot_next_speaks(self):
+        self.model.answers["Break."] = [RuntimeError("model down")]
+        await self.awake()
+        self.hear("commit", "Break.")
+        await self.until(lambda: "[model failed" in (self.published[-1]["last_error"] or ""))
+        self.assertEqual(self.audio.heard, [])
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: self.published[-1]["last_assistant_text"] == "Ten past four.")
+        self.assertIsNone(self.published[-1]["last_error"])
+
+    async def test_a_part_that_fails_ends_the_session_with_a_halt_and_arms_again(self):
+        await self.awake()
+        with mock.patch.object(robot_voice2.Timeline, "hear", side_effect=RuntimeError("broken")):
+            self.hear("commit", "What time is it?")
+            await self.until(lambda: self.published[-1]["last_error"] == "broken")
+        await self.armed()
+        self.assertEqual(sorted(self.robot.names()), ["nav_stop", "stop"])
+
+    async def test_commands_that_make_no_sense_are_refused(self):
+        await self.armed()
+        self.assertEqual((await self.command("{nope"))["reason"], "invalid_json")
+        self.assertEqual((await self.command("[1]"))["reason"], "invalid_payload")
+        self.assertEqual((await self.command({"cmd": "dance"}))["reason"], "unknown_cmd")
+
+
+class TelemetryTest(ServiceTest):
+    def events(self):
+        return [event for event in self.published[-1]["timeline"]["events"] if event["type"] != "phase"]
+
+    async def test_a_turn_as_the_dashboard_sees_it(self):
+        await self.awake()
+        self.hear("partial", "What time is it?")
+        await self.until(lambda: any(event["type"] == "turn_first_token" for event in self.events()))
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: any(event["type"] == "turn_committed" for event in self.events()))
+        await self.until(lambda: self.audio.heard)
+        payload = self.published[-1]
+        self.assertEqual(payload["engine"], "voice2")
+        self.assertTrue(payload["enabled"])
+        self.assertEqual(payload["last_committed_transcript"], "What time is it?")
+        kinds = [event["type"] for event in self.events()]
+        self.assertEqual(kinds[:3], ["partial", "turn_start", "turn_first_token"])
+        self.assertLess(kinds.index("commit"), kinds.index("turn_committed"))
+        start = next(event for event in self.events() if event["type"] == "turn_start")
+        committed = next(event for event in self.events() if event["type"] == "turn_committed")
+        self.assertTrue(start["speculative"])
+        self.assertTrue(committed["from_speculative"])
+        self.assertEqual(start["turn_id"], committed["turn_id"])
+
+    async def test_a_dropped_draft_shows_as_cancelled(self):
+        await self.awake()
+        self.hear("partial", "What time is it?")
+        await self.until(lambda: any(event["type"] == "turn_start" for event in self.events()))
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: any(event["type"] == "turn_cancel" for event in self.events()))
+        cancelled = next(event for event in self.events() if event["type"] == "turn_cancel")
+        self.assertEqual(cancelled["turn_id"], 1)
+
+    async def test_speaking_shows_while_a_line_is_in_the_air(self):
+        await self.awake()
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.status() == "speaking")
+        self.assertTrue(self.published[-1]["assistant_speaking"])
+        self.audio.finish.set()
+        await self.until(lambda: self.status() == "listening")
+
+    async def test_a_full_timeline_fits_through_the_telemetry_hub(self):
+        await self.awake()
+        for _ in range(700):
+            self.service.timeline.hear("partial", "What is the weather going to be like in Montreal tomorrow?")
+        await self.until(lambda: len(self.published[-1]["timeline"]["events"]) == 700)
+        self.assertLess(len(json.dumps(self.published[-1])) + 700 * 40, PUBLISH_LINE_LIMIT)
+
+    async def test_a_stop_is_marked(self):
+        await self.awake()
+        self.hear("commit", "Stop.")
+        await self.until(lambda: any(event["type"] == "stop" for event in self.events()))
+        await self.until(lambda: sorted(self.robot.names()) == ["nav_stop", "stop"])
+
+
+if __name__ == "__main__":
+    unittest.main()

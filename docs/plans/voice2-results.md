@@ -10,6 +10,7 @@ All test speech so far is synthetic: a stock ElevenLabs voice ("George"), not th
 | --- | --- | --- | --- |
 | 0 | 507 (the core only) | none yet | `src/voice/*.py` 5,067 + `src/robot_voice.py` 1,154 = 6,221 |
 | 2 | 1,075 | none yet | the same, still running |
+| 3 | 1,075 | 515 | the same, still installed as the default |
 
 ## Milestone 0: ground truth
 
@@ -250,3 +251,37 @@ In the 8 goodbyes that didn't end the session it said goodbye and kept listening
 A lone "stop" halts at once, so `may_become_quiet` and the settle check are gone.
 
 One new field. `Request.unsent` keeps the result of `stay_quiet` until the chain's next model call, if there is one. The provider refuses that call without it.
+
+## Milestone 3: service and engine switch
+
+- `src/robot_voice_start.py` reads `/home/pi/.config/robot-pet/voice-engine` and starts Voice1 or Voice2. Missing or unreadable means Voice1.
+- `src/robot_voice2.py`: wake word, sessions, telemetry, the dashboard's commands, settings that apply while it runs.
+- The dashboard has an engine switch on the voice card. It writes the selector and restarts the voice service. The settings window shows the running engine's own settings, and Voice2 never writes `voice.json`.
+- Every end of a session stops the wheels, the idle one included. So a trip started from the dashboard while a Voice2 session is open is stopped when that session ends.
+- Voice2 imports one thing more from Voice1 than planned: `voice.turn_policy`, which the wake detector itself imports and which holds the loudness measure.
+- Not in Voice2's timeline yet: speaker direction, the playback waveform, a mark per stop sent.
+
+**Broken on purpose, then restored.** 22 ways, all caught, four only after adding a test: requests left running after a session, a goodbye cut off, a personality change restarting voice, and the voice on/off switch doing nothing under Voice2.
+
+**Checked by hand (simulated):** the dashboard on this Mac with made-up telemetry. Switching engine both ways changed the selector, the shown gain and the settings window's fields.
+
+**Tests:** 1,176 pass, 4 skipped. Three tests that depended on timing now wait for the thing they check.
+
+### Changes to the core in this milestone
+
+None.
+
+### In-room checklist for Arlen
+
+Voice2 can't move the robot yet: no move, trip or battery tool. It can talk, search the web, stop, stay quiet and say goodbye.
+
+1. On the dashboard's voice card, switch to Voice2. Wake it.
+2. Talk in English, then in French.
+3. Ask the weather, and ask something else while it searches.
+4. Interrupt a long answer. Then again with "mm-hmm", and with "actually, wait".
+5. Say "stop talking", then ask it something. It should answer.
+6. Say "thanks". It should keep listening. Then say goodbye. It should hang up.
+7. Wake it again. Switch personality on the dashboard while it's awake.
+8. Leave it alone for half a minute. It should go back to waiting for the wake word.
+9. Listen for it cutting itself off on its own voice, and note how loud it was.
+10. Switch back to Voice1 and check a conversation there.

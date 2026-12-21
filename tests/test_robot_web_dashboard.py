@@ -449,6 +449,57 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(saved["enabled"])
         self.assertFalse(saved["wake_word_enabled"])
 
+    def run_engine(self, engine):
+        """Telemetry says this engine is running."""
+        self.state.voice2_config_path = os.path.join(self.tmpdir.name, "voice2.json")
+        self.store.publish({"voice": {"engine": engine}})
+
+    async def test_voice_settings_are_the_running_engines(self):
+        for engine, path, other in (
+            ("voice2", "voice2.json", "voice.json"),
+            ("voice1", "voice.json", "voice2.json"),
+        ):
+            with self.subTest(engine):
+                self.run_engine(engine)
+                other_path = os.path.join(self.tmpdir.name, other)
+                before = open(other_path).read() if os.path.exists(other_path) else None
+                async with self.client.post("/config/voice", json={"wake_word_enabled": True, "output_gain": 0.6}) as resp:
+                    self.assertEqual(resp.status, 200)
+                async with self.client.get("/config/voice") as resp:
+                    payload = await resp.json()
+                self.assertEqual(payload["values"]["output_gain"], 0.6)
+                self.assertEqual("barge_in_enabled" in payload["values"], engine == "voice1")
+                self.assertTrue(json.load(open(os.path.join(self.tmpdir.name, path)))["wake_word_enabled"])
+                self.assertEqual(open(other_path).read() if os.path.exists(other_path) else None, before)
+                async with self.client.post("/config/voice", json={"enabled": False}) as resp:
+                    self.assertFalse((await resp.json())["values"]["wake_word_enabled"])
+
+    async def test_choosing_an_engine_writes_the_selector_and_restarts_voice(self):
+        self.state.voice_engine_path = os.path.join(self.tmpdir.name, "voice-engine")
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with mock.patch("robot_web_dashboard.restart_robot_voice", return_value=done) as restart:
+            async with self.client.post("/voice/engine", json={"engine": "voice2"}) as resp:
+                self.assertEqual(resp.status, 200)
+        restart.assert_called_once()
+        self.assertEqual(open(self.state.voice_engine_path).read(), "voice2\n")
+
+    async def test_a_made_up_engine_changes_nothing(self):
+        self.state.voice_engine_path = os.path.join(self.tmpdir.name, "voice-engine")
+        with mock.patch("robot_web_dashboard.restart_robot_voice") as restart:
+            for body in ({"engine": "voice3"}, {}, ["voice2"]):
+                async with self.client.post("/voice/engine", json=body) as resp:
+                    self.assertEqual(resp.status, 400)
+        restart.assert_not_called()
+        self.assertFalse(os.path.exists(self.state.voice_engine_path))
+
+    async def test_a_failed_restart_is_reported(self):
+        self.state.voice_engine_path = os.path.join(self.tmpdir.name, "voice-engine")
+        failed = subprocess.CompletedProcess([], 1, "", "a password is required")
+        with mock.patch("robot_web_dashboard.restart_robot_voice", return_value=failed):
+            async with self.client.post("/voice/engine", json={"engine": "voice2"}) as resp:
+                self.assertEqual(resp.status, 500)
+                self.assertEqual((await resp.json())["error"], "a password is required")
+
     async def test_get_voice_personalities_lists_cards(self):
         async with self.client.get("/voice/personalities") as resp:
             self.assertEqual(resp.status, 200)

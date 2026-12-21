@@ -84,8 +84,8 @@ def planned_services(paths: list[str]) -> set[str]:
             want("gamepad-teleop.service")
             want("robot-pi-battery.service")
         elif (
-            path in ("src/robot_voice.py", "config/shared_robot_guidance.md")
-            or path.startswith(("src/voice/", "config/personality/"))
+            path in ("src/robot_voice.py", "src/robot_voice2.py", "src/robot_voice_start.py", "config/shared_robot_guidance.md")
+            or path.startswith(("src/voice/", "src/voice2/", "config/personality/"))
             or (path.startswith("config/") and path.endswith("_system_prompt.md"))
         ):
             want("robot-voice.service")
@@ -201,8 +201,11 @@ class TestRedeployRobot(unittest.TestCase):
         self.assertIn("sudo systemctl restart --no-block robot-web-dashboard.service", body)
 
     def test_voice_paths_restart_voice_only(self):
-        services = planned_services(["src/voice/assistant.py"])
-        self.assertEqual(services, {"robot-voice.service"})
+        body = SCRIPT.read_text()
+        for path in ("src/voice/assistant.py", "src/voice2/chain.py", "src/robot_voice2.py", "src/robot_voice_start.py"):
+            self.assertEqual(planned_services([path]), {"robot-voice.service"})
+        for pattern in ("src/voice2/*", "src/robot_voice2.py", "src/robot_voice_start.py"):
+            self.assertIn(pattern, body)
 
     def test_prompt_files_restart_voice(self):
         # The voice reads its prompts and personality cards once, at startup.

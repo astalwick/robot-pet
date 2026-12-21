@@ -17,6 +17,8 @@ let lastTalkButtonLabel = '';
 let lastTalkButtonState = '';
 let personalitiesLoaded = false;
 let pendingPersonality = null;
+let pendingEngine = null;
+let settingsEngine = null;  // whose settings configStore.voice holds
 
 const VOICE_SESSION_STATUSES = new Set(['starting', 'listening', 'hearing', 'thinking', 'speaking']);
 
@@ -89,10 +91,26 @@ function gainControlRow(label, key) {
     `;
 }
 
+function engineRow() {
+  return `
+      <div class="row control-row">
+        <span class="label">engine</span>
+        <span class="bar-cell">
+          <select id="voice-engine-select" title="Switch voice engine (restarts the voice service)" aria-label="Voice engine">
+            <option value="voice1">Voice1</option>
+            <option value="voice2">Voice2</option>
+          </select>
+        </span>
+        <span class="value" data-voice-value="engine">--</span>
+      </div>
+    `;
+}
+
 function ensureVoiceRows() {
   if (voiceRowsReady) return;
   document.getElementById('voice-rows').innerHTML = [
     voiceActivityRow(),
+    engineRow(),
     voiceValueRow('direction', 'speaker dir'),
     voiceValueRow('listen'),
     voiceValueRow('personality'),
@@ -120,6 +138,18 @@ function updateGainControl(key) {
   const input = document.querySelector(`input[data-voice-key="${key}"]`);
   if (input) input.value = gain.toFixed(1);
   setVoiceValue(key, gain.toFixed(1));
+}
+
+function updateEngine(engine) {
+  setVoiceValue('engine', engine || '--', engine ? '' : 'muted');
+  if (!engine) return;
+  if (engine !== settingsEngine) {
+    settingsEngine = engine;
+    configStore.voice.load();  // each engine has its own settings file
+  }
+  const select = document.getElementById('voice-engine-select');
+  if (engine === pendingEngine) pendingEngine = null;
+  if (pendingEngine === null && document.activeElement !== select) select.value = engine;
 }
 
 function updateVoiceToggleButton() {
@@ -232,6 +262,7 @@ export function renderVoice(snapshot, sources) {
 
   ensureVoiceRows();
   setVoiceValue('status', cardStatus.text, cardStatus.cls);
+  updateEngine(voice.engine);
   const doa = formatDoa(voice.doa);
   setVoiceValue('direction', doa.text, doa.cls);
   setVoiceValue('listen', wakeOn ? 'wake on' : 'wake off', wakeOn ? 'ok' : 'muted');
@@ -340,6 +371,27 @@ async function onPersonalityChange(event) {
   }
 }
 
+async function onEngineChange(event) {
+  if (event.target.id !== 'voice-engine-select') return;
+  pendingEngine = event.target.value;
+  event.target.blur();
+  let error;
+  try {
+    const response = await fetch('/voice/engine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ engine: pendingEngine }),
+    });
+    if (!response.ok) error = (await response.json()).error;
+  } catch (exc) {
+    error = exc;
+  }
+  if (error) {
+    pendingEngine = null;
+    appendLog(`voice engine switch failed: ${error}`);
+  }
+}
+
 async function onSessionControl() {
   if (!latestVoice || !displayWakeEnabled() || !canControlSession(latestVoice)) return;
   const inSession = latestVoice && voiceInSession(latestVoice);
@@ -367,5 +419,6 @@ export function bindVoiceHandlers(bindOn) {
   bindOn('voice-personality-select', 'change', onPersonalityChange);
   bindOn('voice-rows', 'input', onVoiceGainInput);
   bindOn('voice-rows', 'change', onVoiceGainCommit);
+  bindOn('voice-rows', 'change', onEngineChange);
   populatePersonalitySelect();
 }

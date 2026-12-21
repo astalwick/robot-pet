@@ -13,10 +13,11 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from drivers.respeaker import DoAReading
 from test_voice2_providers import ChainCase
-from voice2_sim import called, said
+from voice2_sim import called, said, searched
 
 MOVE = called("move", '{"distance_meters": 1.0}')
 TURN = called("turn", '{"degrees": 90}')
+GO_TO_KITCHEN = called("navigate_to", '{"place": "kitchen"}')
 
 
 class ToolCase(ChainCase):
@@ -258,6 +259,144 @@ class SeeingAndFacingTest(ToolCase):
     async def test_create_place_names_the_spot(self):
         await self.ask("Call this the den.", called("create_place", '{"name": "den"}'), said("Got it."))
         self.assertEqual(self.robot.sent, [{"cmd": "create_place", "name": "den"}])
+
+
+class TripTest(ToolCase):
+    async def go_to_the_kitchen(self, *news):
+        self.answer("Go to the kitchen", GO_TO_KITCHEN, said("On my way."), *news)
+        self.hear("commit", "Go to the kitchen.")
+        await self.until(lambda: self.audio.heard == ["On my way."])
+
+    def arrive(self):
+        self.robot.goal = {**self.robot.goal, "state": "arrived"}
+
+    async def ask_the_weather_then_how_far(self):
+        self.search_done = asyncio.Event()
+        self.answer("weather", searched("Let me check.", "Five degrees and snowing.", self.search_done))
+        self.answer("How far", called("check_navigation"), said("About three metres."))
+        self.hear("commit", "What's the weather in Longueuil today?")
+        await self.until(lambda: self.audio.heard[-1] == "Let me check.")
+        self.audio.finish.clear()
+        self.hear("commit", "How far now?")
+        await self.until(lambda: self.audio.in_air == "About three metres.")
+        self.assertEqual(self.result(self.model.calls[-1])["goal"]["remaining_m"], 3.2)
+        asked = self.calls_with("How far now?")[0]["input"]
+        self.assertEqual(asked[:2], [
+            {"role": "user", "content": "Go to the kitchen."},
+            {"role": "system", "content": "[trip under way, for “Go to the kitchen.”]"},
+        ])
+
+    async def test_the_walkthrough_with_the_arrival_during_the_distance_answer(self):
+        await self.go_to_the_kitchen(said("I'm in the kitchen."))
+        await self.ask_the_weather_then_how_far()
+        self.arrive()
+        await self.until(lambda: len(self.calls_with("Your work ended")) == 1)
+        self.search_done.set()
+        self.audio.finish.set()
+        await self.until(lambda: len(self.audio.heard) == 5)
+        await self.a_moment()
+        self.assertEqual(self.audio.heard[:3], ["On my way.", "Let me check.", "About three metres."])
+        self.assertCountEqual(self.audio.heard[3:], ["I'm in the kitchen.", "Five degrees and snowing."])
+        self.assertEqual(self.robot.names(), ["cancel", "nav_cancel", "navigate_to"])
+
+    async def test_the_walkthrough_with_the_forecast_first(self):
+        await self.go_to_the_kitchen(said("I'm in the kitchen."))
+        await self.ask_the_weather_then_how_far()
+        self.audio.finish.set()
+        self.search_done.set()
+        await self.until(lambda: self.audio.heard[-1] == "Five degrees and snowing.")
+        self.arrive()
+        await self.until(lambda: self.audio.heard[-1] == "I'm in the kitchen.")
+        await self.a_moment()
+        self.assertEqual(self.audio.heard, [
+            "On my way.", "Let me check.", "About three metres.", "Five degrees and snowing.", "I'm in the kitchen."])
+        self.assertEqual(self.robot.names(), ["cancel", "nav_cancel", "navigate_to"])
+
+    async def test_a_new_destination_replaces_the_trip_and_only_it_reports(self):
+        await self.go_to_the_kitchen()
+        self.answer("office", called("navigate_to", '{"place": "office"}'), said("The office, then."), said("I'm in the office."))
+        self.hear("commit", "Go to the office instead.")
+        await self.until(lambda: "The office, then." in self.audio.heard)
+        self.arrive()
+        await self.until(lambda: "I'm in the office." in self.audio.heard)
+        await self.a_moment()
+        self.assertEqual(self.audio.heard, ["On my way.", "The office, then.", "I'm in the office."])
+        self.assertEqual(len(self.calls_with("Your work ended")), 1)
+
+    async def test_a_refused_or_failed_trip_comes_with_its_reason(self):
+        for refusal, reason, note in (
+            ({"ok": False, "error": "unknown_place", "places": ["office"]}, "unknown_place", None),
+            ({"ok": True, "accepted": False, "reason": "off_map"}, "off_map", "does not know where it is"),
+            ({"ok": True, "accepted": False, "reason": "wheels_busy"}, "wheels_busy", "asking again"),
+        ):
+            with self.subTest(reason):
+                self.robot.refusal = refusal
+                await self.ask(f"Go to the {reason}.", GO_TO_KITCHEN, said("I can't."))
+                result = self.result(self.model.calls[-1])
+                self.assertIn(reason, result.values())
+                self.assertIn(note or "", result.get("note", ""))
+                self.assertIsNone(self.wheels.working_for)
+        self.robot.refusal = None
+        self.audio.heard.clear()
+        await self.go_to_the_kitchen(said("I got lost."))
+        self.robot.goal = {**self.robot.goal, "state": "failed", "reason": "lost"}
+        await self.until(lambda: "I got lost." in self.audio.heard)
+        self.assertIn("could not work out where it is", json.dumps(self.model.calls[-1]["input"]))
+
+    async def test_never_mind_ends_the_trip_and_nothing_more_is_said_of_it(self):
+        await self.go_to_the_kitchen()
+        await self.ask("Never mind.", called("cancel_navigation"), said("Okay, staying here."))
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True, "result": "cancelled"})
+        self.assertEqual(self.robot.goal["state"], "cancelled")
+        await self.ask("Cancel it again.", called("cancel_navigation"), said("There's nothing to cancel."))
+        self.assertEqual(self.result(self.model.calls[-1])["result"], "nothing_to_cancel")
+        await self.a_moment()
+        self.assertEqual(self.calls_with("Your work ended"), [])
+
+    async def test_never_mind_reaches_a_trip_the_model_was_still_deciding_on(self):
+        hold = asyncio.Event()
+        self.answer("Go to the kitchen", [hold] + GO_TO_KITCHEN, [])
+        self.hear("commit", "Go to the kitchen.")
+        await self.until(lambda: self.model.calls)
+        await self.ask("Never mind.", called("cancel_navigation"), said("Okay."))
+        hold.set()
+        await self.until(lambda: self.conversation.requests[0].task.done())
+        self.assertNotIn("navigate_to", self.robot.names())
+
+    async def test_stop_then_go_waits_for_the_wheels_to_be_let_go(self):
+        self.robot.nav_lock = True
+        self.answer("Go to the kitchen", GO_TO_KITCHEN, said("On my way."), said("I'm here."))
+        self.hear("partial", "Stop")
+        self.hear("commit", "Stop.")
+        self.hear("commit", "Go to the kitchen.")
+        await self.until(lambda: "nav_cancel" in self.robot.names())
+        await self.a_moment()
+        self.assertNotIn("navigate_to", self.robot.names())
+        self.robot.nav_lock = False
+        await self.until(lambda: self.audio.heard == ["On my way."])
+        self.assertEqual(self.robot.names().count("navigate_to"), 1)
+
+    async def test_a_stop_while_the_nav_node_is_still_accepting(self):
+        self.robot.held["navigate_to"] = asyncio.Event()
+        self.answer("Go to the kitchen", GO_TO_KITCHEN, said("On my way."))
+        self.hear("commit", "Go to the kitchen.")
+        await self.until(lambda: self.robot.goal)
+        self.hear("commit", "Stop.")
+        await self.until(lambda: self.robot.goal["state"] == "cancelled")
+        self.robot.held["navigate_to"].set()
+        await self.until(lambda: self.conversation.requests[0].task.done() and not self.wheels.working_for)
+        await self.a_moment()
+        self.assertEqual(self.audio.heard, [])
+        self.assertEqual(self.robot.names()[-2:], ["stop", "nav_stop"])
+
+    async def test_goodbye_during_a_trip_stops_it_and_says_only_goodbye(self):
+        await self.go_to_the_kitchen(said("I'm in the kitchen."))
+        await self.ask("Goodbye.", said("Bye!") + called("end_session"))
+        await self.until(lambda: self.audio.heard[-1] == "Bye!")
+        await self.a_moment()
+        self.assertTrue(self.session_over.is_set())
+        self.assertEqual(self.robot.goal["state"], "cancelled")
+        self.assertEqual(self.audio.heard, ["On my way.", "Bye!"])
 
 
 if __name__ == "__main__":

@@ -1311,10 +1311,10 @@ class RobotMotionTest(unittest.TestCase):
         replies = []
         move = threading.Thread(target=lambda: replies.append(request_motion_intent(socket_path, "move", timeout=5.0, distance_meters=0.5)))
         deadline = time.monotonic() + 2.0
-        while not os.path.exists(socket_path) and time.monotonic() < deadline:
+        while not request_motion_intent(socket_path, "cancel", timeout=2.0)["ok"] and time.monotonic() < deadline:
             time.sleep(0.01)
         move.start()
-        while runner.pending_intent_complete is None and time.monotonic() < deadline:
+        while runner.drive_state != "roboclaw_silent" and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertEqual(runner.drive_state, "roboclaw_silent")
 

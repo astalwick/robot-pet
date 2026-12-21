@@ -210,7 +210,8 @@ Fill this in during milestones 4 to 6 and keep it in the results file. One row p
 | `cancel_navigation` | Through `Wheels.cancel`. Ends the trip without a stop. |
 | `start_goal` | Designed in milestone 6. No canned finals. |
 | Hosted web search | Same tool. |
-| Post-motion camera and sensor attachment, trip notes, stall and safety hints | None. |
+| Post-motion camera and sensor attachment, stall and safety hints | None. |
+| Trip notes | None tells the model to wait on `check_navigation`. `off_map` says it is the robot that is lost: the model took it for the place. `wheels_busy` has a note. |
 | Personality cards, voice, wake word, chimes, DoA | Shared as they are. |
 | Usage and cost | Voice2's own totals, same wire format. |
 

@@ -144,7 +144,7 @@ class StopOrderingTest(unittest.IsolatedAsyncioTestCase):
         self.node.nav_lock = True
         with mock.patch.object(wheels, "NAV_LOCK_POLL_SECS", 0.01):
             reply = await self.wheels.take(heard_now("Go to the kitchen."), "navigate_to", place="kitchen")
-        self.assertEqual(reply, {"ok": True, "accepted": False, "reason": "wheels_busy"})
+        self.assertEqual((reply["accepted"], reply["reason"]), (False, "wheels_busy"))
         self.assertIsNone(self.wheels.working_for)
         self.assertIsNone(self.node.goal)
 

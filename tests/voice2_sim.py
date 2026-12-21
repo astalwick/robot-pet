@@ -55,6 +55,7 @@ class FakeRobot:
         self.sent = []          # every message, in the order it arrived
         self.goal = None
         self.nav_lock = False
+        self.refusal = None     # what the nav node answers instead of accepting a trip
         self.move_end = asyncio.get_running_loop().create_future()  # the running move answers when this is set
         self.move_end.set_result(None)                              # nothing is running yet
         self.move_replied = asyncio.Event()                         # the running move's reply has gone out
@@ -145,11 +146,15 @@ class FakeRobot:
         message = json.loads(await reader.readline())
         self.sent.append(message)
         reply = {"ok": True, "nav_lock": self.nav_lock, "goal": self.goal}
-        if message["cmd"] == "navigate_to":
-            self.goal = {"target": message["place"], "state": "navigating"}
+        if message["cmd"] == "navigate_to" and self.refusal:
+            reply = self.refusal
+        elif message["cmd"] == "navigate_to":
+            self.goal = {"target": message["place"], "state": "navigating", "remaining_m": 3.2}
             reply = {"ok": True, "accepted": True, "goal": self.goal}
-        elif message["cmd"] in ("nav_cancel", "nav_stop") and self.goal:
-            self.goal = {**self.goal, "state": "cancelled"}
+        elif message["cmd"] in ("nav_cancel", "nav_stop"):
+            reply["accepted"] = bool(self.goal) and self.goal["state"] in ("held", "navigating")
+            if reply["accepted"]:
+                self.goal = {**self.goal, "state": "cancelled"}
         await self.hold(message["cmd"])
         writer.write((json.dumps(reply) + "\n").encode())
         writer.close()

@@ -23,6 +23,7 @@ from telemetry.socket_client import read_telemetry_snapshot
 from voice.camera_overlay import annotate_snapshot
 from voice.doa import ALREADY_FACING_TOLERANCE_DEGREES, STABLE_CACHE_MAX_AGE_SECONDS, to_relative_degrees
 from voice.model_frames import save_model_frame
+from voice2.wheels import TRIP_NOTES, with_trip_note
 
 log = setup_logging("robot-voice2")
 
@@ -36,7 +37,6 @@ PICTURE_MARKS = (
     "right with degrees=-20), fixed corridor lines at half a meter and one meter ahead, and an orange "
     "SENSED corridor pair at the nearest forward sensor distance."
 )
-OFF_MAP_NOTE = "cannot find its place on any saved map; it needs putting somewhere it knows, or this area mapping"
 
 
 def tool(name: str, description: str, /, **parameters: dict) -> dict:
@@ -118,6 +118,20 @@ TOOLS = [
             "description": "The place name, for example 'kitchen' or 'living room': lowercase letters, digits, spaces, - and _ only.",
         },
     ),
+    tool(
+        "navigate_to",
+        "Drive to a saved place by name, planning around obstacles. Returns once the trip is accepted or refused, "
+        "and you are told when it ends. A trip can be held, waiting for the lidar, the robot's position or the "
+        "planner: it leaves by itself. An unknown place returns the places that exist. A new trip replaces the one "
+        "under way. Follow the note in the result.",
+        place={"type": "string", "description": "A saved place name, exactly as where_am_i or an earlier error listed it."},
+    ),
+    tool(
+        "check_navigation",
+        "How the trip is going right now: held (and what it waits for), navigating (with the distance remaining), "
+        "arrived, cancelled or failed. Answers at once.",
+    ),
+    tool("cancel_navigation", "End the trip under way and stay here. Use it when the person no longer wants to go."),
     tool("stay_quiet", "Say nothing this time. Use it when there is nothing the person would want to hear."),
     tool(
         "end_session",
@@ -138,6 +152,15 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
             return {"ok": True, "stopped": True}
         case "move" | "turn":
             return await drive(wheels, request, name, **arguments)
+        case "navigate_to":
+            result = await wheels.take(request, "navigate_to", **arguments)
+            if result.get("accepted"):  # so a question asked on the way doesn't set off again
+                conversation.record.append(f"[trip under way, for “{request.text}”]")
+            return result
+        case "check_navigation":
+            return await check_navigation(wheels)
+        case "cancel_navigation":
+            return await wheels.cancel(request)
         case "face_me":
             return await face_me(wheels, request, speaker_direction(direction))
         case "express":
@@ -170,6 +193,15 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
 
 
 # Moving
+
+
+async def check_navigation(wheels) -> dict:
+    status = await wheels.ask_nav("nav_status")
+    if not status["ok"]:
+        return status
+    if not status.get("goal"):
+        return {"ok": True, "goal": None, "note": "no navigation goal has been given"}
+    return with_trip_note({"ok": True, "goal": status["goal"], "pose": status.get("pose")})
 
 
 async def drive(wheels, request, name: str, **parameters) -> dict:
@@ -415,7 +447,7 @@ def where_am_i(around: dict | None) -> dict:
     if nav["mode"] == "mapping":
         output["note"] = "building a new map; save it before saving places"
     elif nav["state"] == "off_map":
-        output["note"] = OFF_MAP_NOTE
+        output["note"] = TRIP_NOTES["off_map"]
     elif not nav["localized"]:
         output["note"] = "not localized yet on this map"
     nearest = nearest_place(places, nav["map"], pose["x"], pose["y"]) if nav["localized"] and pose else None

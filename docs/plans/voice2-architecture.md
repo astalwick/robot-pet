@@ -163,7 +163,7 @@ You (not said aloud): It should take a minute.
 [trip {"target": "kitchen", "state": "arrived"}, for “Go to the kitchen.”]
 ```
 
-The person's words go in when they are committed. A line goes in when it finishes playing, is cut off, fails, or is left unsaid. Work that ends goes in when the wheels say so. Nothing else writes to it.
+The person's words go in when they are committed. After a stop or a quiet comes `[done]`: the code has already carried it out, and without that note the model sometimes stopped again on the next request and lost it. A line goes in when it finishes playing, is cut off, fails, or is left unsaid. Work that ends goes in when the wheels say so. Nothing else writes to it.
 
 The record and the list of requests last as long as the conversation, which is one run of the voice service. They are short and simply kept. Only the last forty entries go into a new request.
 
@@ -217,7 +217,9 @@ A provider failure is caught here, logged, and written to the record as `[model 
 
 A move is awaited inside the tool call that asked for it. Its reply is the tool result, and the chain goes on from there. That is "back to the chain that started it" with no machinery.
 
-A trip outlives its tool call. `Wheels` watches it and posts `work_ended` when it arrives, fails or is lost. If the person is speaking, the news waits until they finish, so the model hears what they said first ("don't tell me when you get there"). The wheels do not wait for anything. `Conversation.report` then waits for the request's earlier model call to finish, and gives the chain its catch-up and one message: what ended and how, tell the person briefly if they would want to know, otherwise call `stay_quiet`.
+A trip outlives its tool call. `Wheels` watches it and posts `work_ended` when it arrives, fails or is lost. If the person is speaking, the news waits until they finish, so the model hears what they said first ("don't tell me when you get there"). The wheels do not wait for anything. `Conversation.report` then waits for the request's earlier model call to finish, and gives the chain its catch-up and one message: what ended and how, tell the person in a few words, or call `stay_quiet` if they asked not to be told. Asked to judge whether the person "would want to know", the model kept every arrival to itself.
+
+When a trip is accepted, the record says it is under way. The command itself stays the person's turn, since it has had its answer.
 
 When the person ended the work, with a stop or by asking for something else, `Wheels` posts `work_ended` with `by_person` set. The outcome goes in the record and no model call is made.
 
@@ -227,7 +229,7 @@ When the person ended the work, with a stop or by asking for something else, `Wh
 
 Every tool that moves goes through `Wheels.take`. A few need a note:
 
-- **`cancel_navigation`** ends the current trip without a stop. It goes through `Wheels` (a small `Wheels.cancel` that releases and sends `nav_cancel`), so the trip watcher and the owner of the wheels stay right.
+- **`cancel_navigation`** ends the current trip without a stop. It goes through `Wheels.cancel`, which releases the wheels as a take does and sends both cancels, so the trip watcher and the owner of the wheels stay right. It counts as a take: an earlier request the model is still deciding on can't start its trip afterwards. It sets no stop mark.
 - **`scan`** is a loop in `tools.py`: take the wheels for each turn, look, and label what was seen with its heading. It captures the first view before turning, and turns back to the starting heading when a sweep is cut short. A newer request or a stop ends it through the wheels.
 - **`express`** is a wiggle. It skips the wiggle whenever the wheels are working, for its own request too, so a gesture never ends a trip it was meant to celebrate.
 

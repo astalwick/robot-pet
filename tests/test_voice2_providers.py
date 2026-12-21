@@ -626,19 +626,8 @@ class StopAndQuietFixtureTest(ChainCase):
 class JudgmentConversationTest(ChainCase):
     """The conversation that needs judgment, with a fake model: checks what each model call is told.
 
-    The trip runs on a stand-in tool against the fake robot until milestone 5. Simulated.
+    The trip runs against the fake robot. Simulated.
     """
-
-    async def asyncSetUp(self):
-        real_run = tools.run
-
-        async def with_a_stand_in_trip(conversation, session_over, direction, request, name, arguments):
-            if name == "navigate_to":
-                return await conversation.wheels.take(request, "navigate_to", **json.loads(arguments))
-            return await real_run(conversation, session_over, direction, request, name, arguments)
-
-        self.enterContext(mock.patch("voice2.tools.run", with_a_stand_in_trip))
-        await super().asyncSetUp()
 
     async def test_the_eight_steps(self):
         search_done = asyncio.Event()

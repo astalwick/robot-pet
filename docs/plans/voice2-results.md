@@ -13,6 +13,7 @@ All test speech so far is synthetic: a stock ElevenLabs voice ("George"), not th
 | 3 | 1,075 | 515 | the same, still installed as the default |
 | after 3 | 1,045 | 513 | the same |
 | 4 | 1,417 | 540 | the same |
+| 5 | 1,481 | 540 | the same |
 
 ## Milestone 0: ground truth
 
@@ -318,21 +319,6 @@ Arlen's verdict: it went well, minor issues, and it feels better. Heavier use ma
 
 After the two-word change, one live run on the Mac: the explanation carried on through "mm-hmm", and "actually, wait" cut it off. **Tests:** 1,167 pass, 4 skipped.
 
-### In-room checklist for Arlen
-
-Voice2 can't move the robot yet: no move, trip or battery tool. It can talk, search the web, stop, stay quiet and say goodbye.
-
-1. On the dashboard's voice card, switch to Voice2. Wake it, and ask something short in the same breath.
-2. Talk in English, then in French.
-3. Ask the weather, and ask something else while it searches.
-4. Interrupt a long answer. Then again with "mm-hmm" (it should talk on), with "actually, wait", and with just "wait".
-5. Say "stop talking", then ask it something. It should answer.
-6. Say "thanks". It should keep listening. Then ask for the weather and say goodbye straight away. It should say bye and hang up without giving the weather.
-7. Wake it again. Switch personality on the dashboard while it's awake.
-8. Leave it alone for about 10 seconds (the setting it copied from Voice1). It should go back to waiting for the wake word.
-9. Listen for it cutting itself off on its own voice, and note how loud it was.
-10. Switch back to Voice1 and check a conversation there.
-
 ## Milestone 4: tools and moves
 
 **Commit:** see `git log` for "Voice2 M4". Every Voice1 tool except trips and goals, as plain functions in `tools.py`. Every tool that moves goes through `wheels.take`. The parity checklist in the implementation plan is filled in for them. Voice2's telemetry readers gave exactly Voice1's output for one real reading from the Pi, for no reading, and for a made-up one with a cliff and obstacles (simulated).
@@ -343,8 +329,8 @@ The first live run found this. "Move forward one meter", then "What's your batte
 
 | What the model was told | Runs with an extra move |
 | --- | --- |
-| "Still under way: …" after the record | 21 of 24 |
-| Told not to start it again, and why, in the prompt and that line | 6 of 84 |
+| "Still under way: …" after the record | 21 of 32 |
+| Told not to start it again, and why, in the prompt and that line | 6 of 92 |
 | The same line at every model call | 5 of 60 |
 | The unfinished request shown as a note in its place, not as the person's turn | 0 of 60 |
 
@@ -359,3 +345,93 @@ The model also said it could not see, because the sensor result carried `vision:
 ### Changes to the core in this milestone
 
 - `Conversation.input_for`: unfinished requests are notes, as above.
+
+## Milestone 5: trips
+
+**Commit:** see `git log` for "Voice2 M5". `navigate_to`, `check_navigation` and `cancel_navigation`, with the news of a trip's end going back to the request that started it. Not yet run on the robot.
+
+### What the real model got wrong, and what fixed it (live provider, simulated robot, text only)
+
+| What happened | Before | After |
+| --- | --- | --- |
+| A trip arrives or fails and nothing is said | 24 of 24 arrivals silent; most failures too | Said in 59 of 60, and "don't tell me when you get there" kept it quiet 20 of 20 |
+| A question asked during a trip, after an earlier "stop talking", gets no answer | 9 of 20 with milestone 4's prompt, 15 of 20 with this one | 0 of 20 |
+| "Don't tell me when you get there" sets off again | 4 of 20 on the way to fixing the row above | 0 of 20 |
+| After "Stop talking", "Go to the kitchen" neither goes nor says anything | 5 of 20 | 0 of 20 |
+
+- **Arrivals:** the news said to tell the person "if they would want to know". The model decided they wouldn't. It now says to tell them unless they asked not to be told.
+- **Silence:** milestone 4 showed work in progress as a note, "Another request is doing that right now. Don't start it again." During a trip the model took that for the next question. A trip has already had its "On my way", so it is a plain turn again, and the record says `[trip under way, for …]`.
+- **A command after a stop:** the code carries out "stop" and "stop talking" itself, but the model only saw the words. Asked for something new, it sometimes called `stop` first, and that stop cancelled the new request. The record now says `[done]` after them. With it, a trip or a turn after a stop worked 80 of 80, other questions were answered 80 of 80, and "could you stop there for a second?" still stopped 20 of 20.
+- **`off_map`:** Voice1's note made the model say the kitchen was on no map. It now says that it is the robot that is lost.
+
+Also counted, with nothing to fix: refusals (unknown place, off the map, wheels busy) were never spoken of as a departure, a new destination replaced the old one, and "never mind" cancelled. A question about the weather with an old forecast in the record was looked up again 6 of 6. A search that found nothing was admitted 10 of 10.
+
+**Left as it is:** the note still covers moves, because every other wording brought repeated moves back (3 of 90, then 10 of 90). So after "stop talking", a question asked during a move can still go unanswered: 6 of 20 when it was the same question that had been stopped, 1 of 40 otherwise.
+
+### Tests
+
+`TripTest` in `tests/test_voice2_tools.py` (all simulated): the walkthrough through the real `chain.py` with the exact line order, in both completion orders; a new destination; refusals and a failure with their reasons; "never mind", also while the model is still deciding; "Stop. Go to the kitchen." waiting for the wheels; a stop while the nav node is still accepting; goodbye during a trip. Broken on purpose in scratch copies, six ways, each caught: cancel not counting as a take, cancel leaving the watcher, a trip sent twice, no wait for the lock, a refused trip still watched, no notes.
+
+### Changes to the core in this milestone
+
+- `Wheels.cancel`, and `with_trip_note` on what the nav node says.
+- `Conversation.input_for`, the wording of the news, and `[done]` after a stop or a quiet, as above.
+
+### With audio (live provider, simulated robot, about 40 requests)
+
+The judgment and sustained scenes ran just before the `[done]` fix, the stops scene again after it.
+
+- Every stop reached both the wheels and the nav node, and nothing moved afterwards.
+- "How far is it?" named the right place each time, also after changing to the office. "Don't tell me when you get there" kept the arrival quiet.
+- First sound came 3.3 to 3.5 s after the person finished speaking, in the middle case of each scene. A turn and a joke with a wiggle took 9 s, because it spoke after moving.
+
+Seen once each:
+
+- "Go to the kitchen. No, the office." cancelled the kitchen trip and then stayed put, and said so. The same words in text went to the office 42 of 42.
+- One request to OpenAI sent nothing for 20 s, so "What time is it?" got no answer. The next question worked.
+- After a French joke, it answered an English request in French.
+
+### In-room checklist for Arlen: milestones 4 and 5
+
+Everything in quotes is said to the robot. Start a new conversation for each test. Leave Voice1 selected afterwards if test A or B fails.
+
+**Test A: stop, with the wheels off the floor.** Nothing else until this passes.
+
+- You: "Move forward two meters." While the wheels turn: "Stop." They stop, and it says nothing.
+- You: "Turn around." While they turn: "Stop stop stop." They stop.
+- You: "Stop stop stop", with nothing moving. Nothing moves.
+- You: "Explain in detail how a rainbow forms." While it talks: "Stop." It goes quiet and nothing moves.
+
+**Test B: stop, on the floor.** A clear space, your hand near the power switch, filming if you can.
+
+- You: "Move forward one meter." Let it finish.
+- You: "Move forward two meters." On the way: "Stop."
+
+**Test C: moves and the camera.**
+
+- You: "Turn left and tell me what you see." It describes the view after the turn.
+- You: "Move forward one meter." On the way: "What's your battery at?" It answers, and moves only once.
+- You: "Look at me."
+
+**Test D: a trip with questions on the way.**
+
+- You: "Go to the kitchen." It says it's on its way, or what it is waiting for.
+- You: "What's the weather today?"
+- You: "How far is it now?" The distance is right.
+- It arrives and says so.
+
+**Test E: a change of mind.** Use two places it knows.
+
+- You: "Go to the kitchen." On the way: "Actually, go to the office."
+- On the way there: "Never mind, stay here." It stops, and says nothing later about arriving.
+
+**Test F: a quiet trip.**
+
+- You: "Go to the kitchen." Then: "Tell me about the moon." While it talks: "Be quiet." It goes quiet and keeps driving.
+- You: "Don't tell me when you get there." It arrives in silence.
+
+**Test G: a real stop.**
+
+- You: "Go to the office." On the way: "Stop." It stops and stays stopped.
+- You: "Go to the kitchen." It sets off again.
+- On the way: "Goodbye." It stops, says bye and hangs up.

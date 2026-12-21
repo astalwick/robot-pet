@@ -24,6 +24,8 @@ log = setup_logging("robot-voice2")
 
 CONTEXT_ENTRIES = 40   # how much of the record a new request is told
 
+# Follows a stop or a quiet, so that the model doesn't stop again and lose what is asked next.
+DONE = "[done]"
 BEING_DONE = "The person asked: “{}” Another request is doing that right now. Don't start it again."
 
 CATCH_UP = (
@@ -90,10 +92,10 @@ class Conversation:
         self.speaker.person_started()   # words can arrive as a commit alone
         if words.is_stop(text):
             self.halt(heard_at)
-            self.record.append(f"Person: {text}")
+            self.record += [f"Person: {text}", DONE]
         elif words.is_quiet(text):
             self.quiet()
-            self.record.append(f"Person: {text}")
+            self.record += [f"Person: {text}", DONE]
         else:
             if self.speaker.playing and words.talks_over(text):
                 self.cut_off()
@@ -121,7 +123,7 @@ class Conversation:
     async def report(self, request: Request, earlier: asyncio.Task, outcome: str) -> None:
         """Take news back to the chain that started the work. The model decides whether to say anything."""
         await asyncio.wait([earlier])
-        news = f"Your work ended: {outcome}. Tell the person briefly if they would want to know. Otherwise call stay_quiet."
+        news = f"Your work ended: {outcome}. Tell the person in a few words. If they asked not to be told, call stay_quiet instead."
         await self.think(request, self.catch_up(request) + [{"role": "system", "content": news}])
 
     def input_for(self, request: Request) -> list[dict]:
@@ -130,9 +132,10 @@ class Conversation:
         What the person said and what they heard are given as real turns. As one block of notes, an old
         "Be quiet" read like a standing order, and the model often kept quiet when asked something later.
         What is still being done is a note: as a turn nobody had answered, "Move forward" was done again
-        by whatever was asked during the move.
+        by whatever was asked during the move. A trip has had its answer, so it stays a turn, and the record
+        says that it's under way: as a note, it made the model keep quiet when asked something else.
         """
-        being_done = [earlier.text for earlier in self.requests if not earlier.task.done() or self.wheels.working_for is earlier]
+        being_done = [earlier.text for earlier in self.requests if not earlier.task.done()]
         model_input = []
         for entry in self.record[-CONTEXT_ENTRIES:]:
             if entry.startswith("Person: ") and entry.removeprefix("Person: ") in being_done:

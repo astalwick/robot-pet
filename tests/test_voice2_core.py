@@ -108,7 +108,7 @@ class WalkthroughTest(Voice2Test):
         self.model = {"Go to the kitchen.": self.go_to_kitchen, "weather": weather, "How far": how_far, "Your work ended": arrived}
 
         self.hear("commit", "Go to the kitchen.")
-        await self.until(lambda: self.robot.goal and self.audio.heard)
+        await self.until(lambda: self.audio.heard and self.conversation.requests[0].task.done())
         self.hear("commit", "What's the weather in Longueuil?")
         self.hear("commit", "How far now?")
         await self.until(lambda: "About three metres." in self.audio.heard)
@@ -118,7 +118,7 @@ class WalkthroughTest(Voice2Test):
         self.assertEqual(
             self.told[-1],
             [
-                {"role": "system", "content": "The person asked: “Go to the kitchen.” Another request is doing that right now. Don't start it again."},
+                {"role": "user", "content": "Go to the kitchen."},
                 {"role": "assistant", "content": "On my way."},
                 {"role": "system", "content": "The person asked: “What's the weather in Longueuil?” Another request is doing that right now. Don't start it again."},
                 {"role": "user", "content": "How far now?"},
@@ -183,6 +183,7 @@ class StopTest(Voice2Test):
                 "You (not said aloud): It lived in a kitchen.",
                 "[stopped by the person, for “Go to the kitchen.”]",
                 "Person: Stop moving!",
+                "[done]",
             ],
         )
         self.assertEqual(len(self.told), 2)     # the stopped trip went back to no chain

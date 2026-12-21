@@ -1,0 +1,98 @@
+"""The chain: one request's model calls, from its words to its last tool result.
+
+It streams the model's answer to the speaker a sentence at a time, runs the
+function calls the model asks for, and calls the model again with their
+results and whatever the request missed meanwhile. It ends when a response
+asks for no function call, or chooses to stay quiet. It keeps nothing of its
+own: where the chain picks up next is kept on the request.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+from lib.log import setup_logging
+from voice2 import tools
+from voice2.usage import record_openai_usage
+
+log = setup_logging("robot-voice2")
+
+PROMPT = (Path(__file__).resolve().parents[2] / "config" / "voice2_system_prompt.md").read_text()
+STALL_SECS = 20.0   # the model sending nothing for this long is a failure; a hosted search can take about 8 s
+
+SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)]*\s+")
+CITATION = re.compile(r"\s*\(\[[^\]]*\]\([^)]*\)\)")    # ([nhl.com](https://...)) after a searched answer
+LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+MARKUP = re.compile(r"[*#`]+")
+
+
+async def think(conversation, client, model: str, prose: str, session_over: asyncio.Event, usage,
+                request, model_input: list[dict]) -> None:
+    """Run a request's chain until the model asks for nothing more. A failure is recorded, never spoken."""
+    model_input = request.unsent + model_input
+    request.unsent = []
+    try:
+        while True:
+            calls = await respond(conversation, client, model, prose, usage, request, model_input)
+            if not calls:
+                return
+            results = []
+            for call in calls:
+                output = await tools.run(conversation, session_over, request, call.name, call.arguments)
+                results.append({"type": "function_call_output", "call_id": call.call_id, "output": json.dumps(output)})
+            if all(call.name == "stay_quiet" for call in calls):
+                request.unsent = results    # silence is a whole answer: asked what comes next, the model tends to hang up
+                return
+            model_input = conversation.catch_up(request) + results
+    except Exception:
+        log.exception("model failed for %r", request.text)
+        conversation.record.append(f"[model failed, for “{request.text}”]")
+
+
+async def respond(conversation, client, model: str, prose: str, usage, request, model_input: list[dict]) -> list:
+    """One model call. Its text goes to the speaker a sentence at a time. Returns the function calls it asked for."""
+    instructions = f"{PROMPT}\n{prose}\n\nIt is {datetime.now():%A %-d %B %Y, %H:%M} in Longueuil, Quebec."
+    calls = []
+    text = ""
+    async with asyncio.timeout(STALL_SECS) as deadline:
+        stream = await client.responses.create(
+            model=model,
+            instructions=instructions,
+            input=model_input,
+            previous_response_id=request.chain_id,
+            tools=tools.TOOLS,
+            reasoning={"effort": "none"},
+            stream=True,
+        )
+        async for event in stream:
+            deadline.reschedule(asyncio.get_running_loop().time() + STALL_SECS)
+            match event.type:
+                case "response.output_text.delta":
+                    text += event.delta
+                    while end := SENTENCE_END.search(text):
+                        say(conversation.speaker, request, text[:end.end()])
+                        text = text[end.end():]
+                case "response.output_text.done":
+                    say(conversation.speaker, request, text)
+                    text = ""
+                case "response.web_search_call.completed":
+                    request.piece += 1  # the answer is new speech, even if the heads-up was talked over
+                case "response.output_item.done" if event.item.type == "function_call":
+                    calls.append(event.item)
+                case "response.completed":
+                    request.chain_id = event.response.id
+                    if usage:
+                        record_openai_usage(usage, event.response.usage, model)
+                    return calls
+    raise RuntimeError("the model stream ended without completing")
+
+
+def say(speaker, request, text: str) -> None:
+    """Hand one sentence to the speaker, without the markup and citations the model sometimes writes."""
+    text = MARKUP.sub("", LINK.sub(r"\1", CITATION.sub("", text))).strip()
+    if text:
+        speaker.say(request, text)

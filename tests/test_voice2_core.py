@@ -166,7 +166,7 @@ class StopTest(Voice2Test):
         self.audio.finish.clear()
         self.hear("commit", "Go to the kitchen.")
         self.hear("commit", "Tell me a story.")
-        await self.until(lambda: self.robot.goal and self.audio.in_air)
+        await self.until(lambda: self.wheels.working_for and self.audio.in_air)
 
         self.hear("partial", "Stop moving!")
         await self.until(lambda: {"stop", "nav_stop"} <= set(self.robot.names()))
@@ -231,28 +231,18 @@ class StopTest(Voice2Test):
         self.assertNotIn("move", self.robot.names())
         self.assertEqual(self.audio.heard, [])
 
-    async def test_a_lone_stop_waits_a_moment_then_halts(self):
+    async def test_a_lone_stop_halts_at_once_whatever_the_commit_says(self):
         self.model = {"kitchen": self.go_to_kitchen}
         self.hear("commit", "Go to the kitchen.")
         await self.until(lambda: self.robot.goal)
 
-        self.hear("partial", "Stop")
-        await asyncio.sleep(0)
-        self.assertNotIn("stop", self.robot.names())    # it may yet be "stop talking"
+        self.hear("partial", "Stop.")
+        self.hear("commit", "Sure. The kitchen is just down the hallway.")   # the robot's own voice, as Scribe really sent it
         await self.until(lambda: "stop" in self.robot.names())
+        self.assertEqual(self.wheels.stopped_at, 2.0)
         self.assertEqual(self.robot.goal["state"], "cancelled")
 
-    async def test_a_lone_stop_cuts_the_robot_off_while_it_waits(self):
-        self.model = {"story": self.tell_story}
-        self.audio.finish.clear()
-        self.hear("commit", "Tell me a story.")
-        await self.until(lambda: self.audio.in_air)
-
-        self.hear("partial", "Stop")
-        await self.until(lambda: self.audio.in_air is None)
-        self.assertEqual(self.wheels.stopped_at, 0.0)   # silent at once; the halt still waits a moment
-
-    async def test_stop_stop_stop_halts_on_the_second_word_and_asks_the_model_nothing(self):
+    async def test_stop_stop_stop_halts_on_the_first_word_and_asks_the_model_nothing(self):
         self.model = {"kitchen": self.go_to_kitchen}
         self.hear("commit", "Go to the kitchen.")
         await self.until(lambda: self.robot.goal)
@@ -260,7 +250,6 @@ class StopTest(Voice2Test):
         self.hear("partial", "Stop")
         self.hear("partial", "Stop stop")
         await self.until(lambda: "stop" in self.robot.names())
-        self.assertEqual(self.wheels.stopped_at, 3.0)   # no wait: "stop stop" cannot become "stop talking"
         self.hear("commit", "Stop stop stop.")
         await self.a_moment()
 
@@ -274,7 +263,6 @@ class StopTest(Voice2Test):
         self.hear("commit", "Go to the kitchen.")
         await self.until(lambda: self.robot.goal and self.audio.in_air)
 
-        self.hear("partial", "Stop")
         self.hear("partial", "Stop talking")
         self.hear("commit", "Stop talking.")
         await self.a_moment()
@@ -622,12 +610,6 @@ class WordsTest(unittest.TestCase):
             self.assertTrue(words.is_quiet(text), text)
         for text in ("It's quiet in here.", "Stop.", "Silence is golden."):
             self.assertFalse(words.is_quiet(text), text)
-
-    def test_only_a_stop_that_begins_a_quiet_phrase_waits(self):
-        self.assertTrue(words.may_become_quiet("Stop"))
-        self.assertTrue(words.may_become_quiet("Arrête"))
-        self.assertFalse(words.may_become_quiet("Stop moving"))
-        self.assertFalse(words.may_become_quiet("Halt"))
 
     def test_a_draft_matches_only_the_same_words(self):
         self.assertTrue(words.same_words("go to the kitchen", "Go to the kitchen."))

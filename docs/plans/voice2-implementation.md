@@ -172,7 +172,7 @@ Arlen reads the core again, uses Voice2 for a while, and decides whether it is t
 
 **Exit.** The walkthrough in the architecture runs through the real `chain.py` in the sim with the exact line order asserted. A refused trip is never spoken of as a departure.
 
-**For Arlen.** Five conversations during trips: a follow-up question before arrival, a held route, a new destination, "stop talking" mid-trip, and a real stop.
+**For Arlen.** Five conversations during trips: a follow-up question before arrival, a held route, a new destination, "be quiet" mid-trip, and a real stop.
 
 ### 6. Goals
 

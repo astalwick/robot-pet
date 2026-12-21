@@ -48,12 +48,6 @@ def is_quiet(text: str) -> bool:
     return phrase(text) in QUIET_PHRASES
 
 
-def may_become_quiet(text: str) -> bool:
-    """True for a stop phrase that also begins a quiet phrase: "stop" may yet be "stop talking"."""
-    start = phrase(text) + " "
-    return any(quiet.startswith(start) for quiet in QUIET_PHRASES)
-
-
 def same_words(draft: str, commit: str) -> bool:
     """A draft is confirmed only when the commit says exactly the same words."""
     return normalize(draft) == normalize(commit)

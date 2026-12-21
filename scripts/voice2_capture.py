@@ -74,6 +74,13 @@ PROMPTS = {
     "actually_wait": ["Actually, wait."],
     "weather_split": ["What's the weather", 1.0, "in Longueuil today?"],
     "moon": ["Tell me about the moon."],    # a long answer, for the rehearsal to talk over
+    "rainbow": ["Explain in detail how a rainbow forms."],
+    "what_time": ["What time is it?"],
+    "hang_on": ["Hang on a second."],
+    "how_far_is_it": ["How far is it?"],
+    "dont_tell_me": ["Don't tell me when you get there."],
+    "temperature_again": ["What was the temperature again?"],
+    "be_quiet": ["Be quiet."],
 }
 
 # Made from the prompts above: (name, prompt, how).

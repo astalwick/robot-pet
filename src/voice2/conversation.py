@@ -44,6 +44,7 @@ class Request:
     speaks_from: float = 0          # pieces before this one are left unsaid
     seen: int = 0                   # how much of the record its chain has been told
     chain_id: str | None = None     # where its next model call picks up
+    unsent: list[dict] = field(default_factory=list)    # tool results that call still has to be given
     task: asyncio.Task | None = field(default=None, repr=False)  # its chain, thinking
 
 
@@ -81,7 +82,7 @@ class Conversation:
         self.speaker.person_started()
         if words.is_quiet(text):
             self.quiet()
-        elif words.is_stop(text) and not words.may_become_quiet(text):  # a lone "stop" may yet turn into "stop talking"
+        elif words.is_stop(text):   # at once, though it may yet turn into "stop talking"
             self.halt(heard_at)
         elif self.speaker.playing and words.talks_over(text):
             self.cut_off()
@@ -97,9 +98,7 @@ class Conversation:
         """The partial has stopped changing. Act on it without waiting for the commit."""
         if not self.speaker.person_speaking:
             return      # the commit got here first
-        if words.is_stop(text):
-            self.halt(heard_at)
-        elif DRAFTS and not self.draft and not words.is_quiet(text):
+        if DRAFTS and not self.draft and not words.is_stop(text) and not words.is_quiet(text):
             self.draft = self.start(text, heard_at)
 
     def on_commit(self, text: str, heard_at: float) -> None:

@@ -9,6 +9,7 @@ All test speech so far is synthetic: a stock ElevenLabs voice ("George"), not th
 | Milestone | `src/voice2` | `src/robot_voice2.py` | Voice1 it replaces |
 | --- | --- | --- | --- |
 | 0 | 507 (the core only) | none yet | `src/voice/*.py` 5,067 + `src/robot_voice.py` 1,154 = 6,221 |
+| 2 | 1,075 | none yet | the same, still running |
 
 ## Milestone 0: ground truth
 
@@ -160,3 +161,92 @@ Two things went wrong on the way, both now fixed:
 - **The nav bridge crashed on its first tick.** M1 put `nav_lock` in `status()`, but `tick()` also passes that to `nav_update()`, which doesn't take it. Nothing offline built the hub message from `status()`, so 1089 tests passed. `nav_lock` now goes only in the `nav_status` reply, and a test builds `nav_update(**status())`. Navigation was down for about ten minutes while the robot sat idle.
 
 After the deploy (c68a072): the suite passed on the Pi (1090), all services were active with no restarts, `nav_status` answered with `nav_lock: false`, and voice started as Voice1. I sent no motion or navigation command. Whether cancel and the stop marks work on the real wheels is on the in-room checklist.
+
+## Milestone 2: providers around the core
+
+Scribe, the Responses stream and Flash, joined to the core. Voice2 can talk, search the web, stop, stay quiet and end a session. It has no real move, trip or battery tool yet: in the rehearsals those are **simulated** stand-ins with Voice1's schemas, on the fake robot.
+
+### Speed (live provider, measured from this Mac): the 1.2 s gate failed
+
+Three rounds, conditions taking turns, same ten prompts, same day and hour. Latency runs from the last word fed in to the first robot sample.
+
+| | Voice1 | Voice2, drafts off | Voice2, drafts on |
+| --- | --- | --- | --- |
+| Asked / answered / missed | 33 / 23 / 10 | 33 / 30 / 3 | 33 / 31 / 2 |
+| Median | 3.77 s | 3.24 s | **3.27 s** |
+| Worst | 6.65 s | 5.16 s | 5.87 s |
+| Answers over 3 s | 19 | 17 | 18 |
+| Chat, median | 4.47 s | 2.49 s | 2.59 s |
+| Function tool, median | 3.55 s | 3.65 s | 3.43 s |
+| Search, median (first words are the heads-up) | 2.74 s | 3.07 s | 2.89 s |
+| Median of each round | 3.76, 4.46, 3.77 | 3.16, 3.46, 3.24 | 3.17, 3.27, 3.00 |
+
+Medians and worst cases are per prompt, with the talked-over pair counted once. Voice2 is faster than Voice1 overall, through chat. With a function tool or a search the two are about the same.
+
+Where the time goes, medians with drafts on:
+
+| | No tool first | Tool first |
+| --- | --- | --- |
+| End of speech → commit | 0.89 s | 0.96 s |
+| Commit → tool call | | 0.93 s |
+| → first sentence | 1.20 s | 1.04 s |
+| → first audio | 0.35 s | 0.33 s |
+| Whole answer | 2.50 s | 3.43 s |
+
+Even with nothing else in the way, one model call and Flash take about 1.4 s, so 1.2 s is out of reach with this model and these providers.
+
+**Drafts gained nothing measurable.** 40 started, 26 dropped. The first settled words are usually only the start of the sentence.
+
+The table was measured before the wording changes below, which change what the model decides, not the path the audio takes.
+
+### Other timings (live provider, simulated robot)
+
+- **First words when a search is needed: failed.** The limit is about 2 s of silence. The heads-up came after a median of 2.89 s, between 1.4 and 2.8 s in the later scenes.
+- **Stop recognized → both sends:** 0 to 7 ms, against a limit of 200 ms.
+- **Robot keeps sounding when talked over:** 0.5 to 1.7 s from the person's first sound. "Actually, wait" is the slow one: Scribe takes longest to send its first word.
+- **Gaps between sentences:** 0.2 to 1.4 s in the scenes, one of 3.2 s in the timing rounds.
+- **Drafts:** no speech, record entry or tool call leaked from a dropped draft, offline or live.
+
+### When the model hangs up or stays quiet (live provider)
+
+The model kept ending conversations nobody had ended. Three changes, each checked by replaying the same phrases through the real `chain.py` and model, after real rehearsal conversations:
+
+| Said | Before | Now |
+| --- | --- | --- |
+| "Mm-hmm" ends the session | about 90% | 0 of 80 |
+| "Thanks", "Thanks, Bloop!", "Merci!" ends it | 128 of 160 | 3 of 320 |
+| A real goodbye ends it (five phrasings) | 200 of 200 | 392 of 400 |
+| Silence when asked for a joke after "Be quiet." | 28 of 30 | 2 of 30, but **29 of 40** in a later conversation: not fixed |
+
+- `stay_quiet` ends the model's turn. It used to be asked "what now?", and often answered by hanging up. Arlen agreed to this exception.
+- The prompt says it keeps listening after every answer. Telling the model that thanks is not a goodbye hardly helped, and made it go silent on real requests.
+- The prompt says being told to be quiet only ends what it was saying.
+
+In the 8 goodbyes that didn't end the session it said goodbye and kept listening, until the idle limit. After "thanks" it sometimes says nothing instead of "you're welcome".
+
+### Found in the live scenes, not fixed
+
+- **"Stop talking" can also end a trip.** Scribe sent "Stop" about 0.8 s before "Stop talking.", both times. Arlen accepted this on 2026-12-20, so a lone "stop" now halts at once. That also saves the stop in the 0.01 echo capture, which the old 0.3 s wait lost. The 0.03 and 0.3 captures still lose it.
+- **Jokes are still met with silence.** In the final sustained scene the model chose `stay_quiet` for two of three jokes. Replayed: 29 of 40 right after "Be quiet.", 3 and 13 of 40 for the later one.
+- **Hosted search makes every model call about 0.3 s slower** (first output 0.66 s with it, 0.35 s without, 36 calls each). As a function with a model call of its own, first words came after 0.53 s instead of 1.72 s, but the answer took 4.24 s instead of 2.13 s (12 searches each). Kept hosted.
+- **The rehearsal played audio that had been cleared**, so some sounds after an interruption were counted as answers. Fixed. The medians above don't change. Its counts are now called `made_a_sound` and `silent`, because that is all they show.
+- **"Hang on a second" and "Actually, wait" call `stop`**, which ends a trip. The prompt says "wait" means stop, as Voice1's does.
+- **"Go to the kitchen. / No, the office."** usually sends the right trips. Once each, in earlier runs: the kitchen news was repeated, the replaced trip was described as a failure, and the model called `stop` and never asked for the office.
+- **A stop said quietly over the robot can be lost.** With the person at a hundredth of the robot's level, the robot's own words arrive within the 0.3 s wait and hide the "stop". Only the real microphone can say how often that happens.
+- "Tais-toi" and "mm-hmm" are often misheard in the synthetic voice.
+- A new request is told the last 40 entries of the record. One long explanation that was cut off fills half of that, so in the long session it no longer knew the temperature it had given and looked it up again.
+
+### Broken on purpose, then restored
+
+28 ways, all caught by a test.
+
+- **Speech in:** no pre-roll; no silent tail; audio lost while connecting; an empty commit swallowed; a dropped link says nothing; lost words never time out; empty partials sent; wake audio dropped.
+- **Speech out:** silence from Flash counts as said; a stalled Flash call waits forever; hush leaves the buffer playing.
+- **Chain and tools:** sentences held to the end; citations spoken; the search answer in the heads-up's piece; results sent ahead of the catch-up; a stream cut short passes; a stalled model waits forever; a failure not recorded; usage not counted; a draft runs its tools; the stop tool stops nothing; `end_session` forgets; the model asked what's next after `stay_quiet`; its unsent result lost.
+- **Core and isolation:** a dropped draft still speaks; any "stop" in a sentence halts; "stop talking" halts the wheels; Voice1 imported.
+
+### Changes to the core in this milestone
+
+A lone "stop" halts at once, so `may_become_quiet` and the settle check are gone.
+
+One new field. `Request.unsent` keeps the result of `stay_quiet` until the chain's next model call, if there is one. The provider refuses that call without it.

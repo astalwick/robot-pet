@@ -12,7 +12,7 @@ Almost everything below follows from that. When you are unsure what Voice2 shoul
 
 ## What the robot should do
 
-Bloop acknowledges "Go to the kitchen" and starts driving. "What's the weather in Longueuil today?" starts a live search. While that search is pending, "How far now?" gets a fresh answer from the navigation bridge. The forecast and the arrival are still owed, and both are spoken when they are ready. Talking over the robot cuts off what it was saying, and the model hears that it was cut off. "Stop talking" ends speech and the trip carries on. "Stop stop stop" halts the wheels.
+Bloop acknowledges "Go to the kitchen" and starts driving. "What's the weather in Longueuil today?" starts a live search. While that search is pending, "How far now?" gets a fresh answer from the navigation bridge. The forecast and the arrival are still owed, and both are spoken when they are ready. Talking over the robot cuts off what it was saying, and the model hears that it was cut off. "Be quiet" ends speech and the trip carries on. So does "stop talking", unless Scribe sends "stop" on its own first. "Stop stop stop" halts the wheels.
 
 ## The details the idea does not settle
 
@@ -63,14 +63,14 @@ Settled with Arlen. Do not reopen them while building.
 
 These are the author's, not Arlen's. Arlen can veto any of them.
 
-- **A lone "stop" waits 0.3 s before halting.** Scribe sends "stop" before it sends "stop talking", so halting on the first word would end a trip every time the person only wanted silence. The robot stops talking at once, as for any word; only the wheels wait. "Stop stop", "stop moving" and "halt" do not wait. The other option is to halt on the first word and accept that "stop talking" also ends a trip. That option deletes `may_become_quiet` and four lines.
+- **A lone "stop" halts at once.** Scribe often sends "stop" before "stop talking", so "stop talking" can also end a trip. Arlen accepted that on 2026-12-20. A 0.3 s wait was tried first: it was too short to tell the two apart, and it lost a real stop when the robot's own voice arrived during the wait.
 - **One word cuts the robot off.** `TALK_OVER_WORDS` starts at 1. It is a hearing setting, tuned on the real ReSpeaker by counting how often the robot cuts itself off, not a language rule. Whether the words mattered is the model's call. This is a trial: the verification plan has three cases it must pass ("mm-hmm", "actually, wait", and a stray word that never commits), and their results decide whether it stays. A list of acknowledgment words is not the fix.
 - **Usage is copied, not shared.** `voice.usage` imports `voice.elevenlabs_io`, which loads the whole Voice1 engine. Voice2 keeps its own copy of the cost code.
 - **The stop check is a timestamp, not a counter.** Voice2 remembers when it last heard a stop and refuses any wheel command from a request heard at or before it. The receivers apply the same rule, so there is one rule in three places.
 - **Nav gets a `nav_stop` command.** A stop records its time at the nav node even when no trip is running.
 - **A halt ends wheel work only.** A lookup that is still running keeps running. What it finds is recorded and not said, because it was heard before the stop.
 - **Ending a session is a halt.** Goodbye, a dashboard end and a service stop all call the same `halt`. There is no second way to end movement.
-- **`stay_quiet` is an ordinary tool.** It is how the model chooses silence.
+- **`stay_quiet` ends the model's turn.** It is how the model chooses silence, and the one tool whose result does not start another model call. Asked "what now?" after choosing silence, the model often ended the session: a plain "mm-hmm" could hang up. The result goes along with the chain's next model call, if news brings one. Arlen agreed to this on 2026-12-20.
 - **Synthetic test speech.** The agent may generate test prompts with a stock ElevenLabs voice, not the robot's own. Arlen's recordings replace them as the real baseline.
 - **The Pi runs the `voice2` branch during the work.** Redeploy pulls from git, so the branch is pushed to origin. Nothing is pushed to `main`.
 - **Constructor arguments at three boundaries.** `Speaker` is given the audio device and the function that synthesizes a line. `Conversation` is given the function that runs a chain. `Wheels` is given the two socket paths. That is what lets the tests run the real core against a fake model, fake audio and fake sockets.

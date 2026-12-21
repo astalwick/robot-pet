@@ -14,17 +14,17 @@ STOP_PHRASES = {
 }
 QUIET_PHRASES = {
     "quiet", "be quiet", "stop talking", "stop speaking", "shut up", "hush",
-    "silence", "chut", "tais-toi", "arrête de parler",
+    "silence", "wait", "chut", "tais-toi", "arrête de parler",
 }
 FILLER_WORDS = {
     "bloop", "hey", "ok", "okay", "please", "now", "right", "just",
     "s'il", "te", "plaît", "plait", "maintenant",
 }
 
-# How many words cut the robot off. This is a hearing policy, to be set from
-# recordings on the real robot, not a language rule: whether what the person
-# said matters is the model's call, once it has the words.
-TALK_OVER_WORDS = 1
+# How many words cut the robot off. At one, any little sound did: an "mm-hmm"
+# ended the whole answer. Whether what the person said matters is the model's
+# call, once it has the words.
+TALK_OVER_WORDS = 2
 
 
 def normalize(text: str) -> list[str]:

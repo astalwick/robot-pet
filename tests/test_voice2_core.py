@@ -327,21 +327,48 @@ class SpeakerTest(Voice2Test):
         self.assertEqual(self.robot.goal["state"], "navigating")
         self.assertIn("You: On my way. [cut off]", self.conversation.record)
 
-    async def test_one_word_cuts_the_robot_off_and_the_model_hears_what_went_unsaid(self):
+    async def test_two_words_cut_the_robot_off_and_the_model_hears_what_went_unsaid(self):
         self.model = {"story": self.tell_story}
         self.audio.finish.clear()
         self.hear("commit", "Tell me a story.")
         await self.until(lambda: self.audio.in_air)
 
-        self.hear("partial", "Oh")
+        self.hear("partial", "Oh really")
         await self.until(lambda: self.audio.in_air is None)
-        self.hear("commit", "Oh.")
+        self.hear("commit", "Oh really?")
         await self.until(lambda: len(self.told) == 2)
 
         self.assertEqual(
             [message["content"] for message in self.told[-1][1:3]],
             ["You: Once upon a time there was a robot. [cut off]", "You (not said aloud): It lived in a kitchen."],
         )
+
+    async def test_one_little_word_changes_nothing_until_a_second_follows(self):
+        self.model = {"story": self.tell_story}
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.audio.in_air)
+
+        self.hear("partial", "Actually")
+        await self.a_moment()
+        self.assertTrue(self.audio.in_air)
+        self.assertFalse(self.speaker.person_speaking)  # so the next line isn't held up either
+        self.hear("partial", "Actually, wait")
+        await self.until(lambda: self.audio.in_air is None)
+
+    async def test_wait_quiets_the_robot_and_leaves_the_wheels_alone(self):
+        self.model = {"story": self.tell_story}
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.audio.in_air)
+
+        self.hear("partial", "Wait")
+        await self.until(lambda: self.audio.in_air is None)
+        self.hear("commit", "Wait.")
+        await self.a_moment()
+        self.assertEqual(self.speaker.lines, [])
+        self.assertEqual(len(self.told), 1)     # nothing for the model to answer
+        self.assertEqual(self.wheels.stopped_at, 0)
 
     async def test_a_result_queued_behind_an_interrupted_line_is_still_said(self):
         async def look_it_up(request):
@@ -355,10 +382,10 @@ class SpeakerTest(Voice2Test):
         self.hear("commit", "How far is the door?")
         await self.until(lambda: self.audio.in_air and self.speaker.lines)
 
-        self.hear("partial", "Hmm")
+        self.hear("partial", "Hang on")
         await self.until(lambda: self.audio.in_air is None)
         self.audio.finish.set()
-        self.hear("commit", "Hmm.")
+        self.hear("commit", "Hang on.")
         await self.until(lambda: self.audio.heard)
 
         self.assertEqual(self.audio.heard, ["Three metres."])
@@ -397,11 +424,11 @@ class SpeakerTest(Voice2Test):
         self.hear("commit", "What time is it?")
         await self.until(lambda: self.audio.in_air and len(self.speaker.lines) == 2)
 
-        self.hear("partial", "Wait")
+        self.hear("partial", "Hang on")
         await self.a_moment()
         self.assertIsNone(self.speaker.playing)     # "Ten past four." waits for the person
         self.audio.finish.set()
-        self.hear("commit", "Wait.")
+        self.hear("commit", "Hang on.")
         await self.until(lambda: self.audio.heard)
         self.assertEqual(self.audio.heard, ["Ten past four."])
 
@@ -526,9 +553,9 @@ class WordsTest(unittest.TestCase):
             self.assertFalse(words.is_stop(text), text)
 
     def test_quiet_phrases_in_english_and_french(self):
-        for text in ("Be quiet.", "Stop talking!", "Shut up, Bloop.", "Tais-toi !", "Arrête de parler.", "Chut."):
+        for text in ("Be quiet.", "Stop talking!", "Shut up, Bloop.", "Wait.", "Tais-toi !", "Arrête de parler.", "Chut."):
             self.assertTrue(words.is_quiet(text), text)
-        for text in ("It's quiet in here.", "Stop.", "Silence is golden."):
+        for text in ("It's quiet in here.", "Stop.", "Wait for me in the kitchen.", "Silence is golden."):
             self.assertFalse(words.is_quiet(text), text)
 
 

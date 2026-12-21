@@ -72,12 +72,15 @@ class Conversation:
 
     def on_partial(self, text: str, heard_at: float) -> None:
         """The person is part-way through saying something. The robot stops talking for them."""
+        sounding = self.speaker.playing and self.speaker.sounding
+        if sounding and not (words.talks_over(text) or words.is_stop(text) or words.is_quiet(text)):
+            return      # an "mm-hmm" changes nothing: the robot talks on
         self.speaker.person_started()
         if words.is_quiet(text):
             self.quiet()
         elif words.is_stop(text):   # at once, though it may yet turn into "stop talking"
             self.halt(heard_at)
-        elif self.speaker.playing and words.talks_over(text):
+        elif self.speaker.playing:
             self.cut_off()
 
     def on_commit(self, text: str, heard_at: float) -> None:

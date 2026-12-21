@@ -57,7 +57,7 @@ Run with `python3 -m unittest`. Exercise the real Voice2 session, provider proto
 | 9 | Hold model start, Flash handshake, first PCM or final packet separately. Close Flash cleanly without audio. Disconnect Scribe. | A later answer can play. No false spoken history. Identify failure, recover on the next turn, no duplicated command. Preserve an interrupted goal and a pending search. |
 | 10 | Interrupt goal narration, request new destination, end session, re-wake | Goal survives speech alone. A newer wheel request retires it. The exit policy holds, including current trip state and no late speech after exit. |
 | 11 | Through the real `chain.py`, repeat the interruption cases the core tests cover with a fake model: talk over "let me check" while a fast local tool's result is already queued; speak while another request's answer is waiting; send a commit with no partial before it; repeat a word the robot is saying; say "be quiet" while a later piece is being written; stop while a search is pending | The queued result is still said. The waiting answer does not start until the person is done. The commit alone cuts the robot off. The repeated word is a request. Nothing from before the quiet is said until a model call that was told about it. The search's answer is recorded unsaid and never spoken. Every model call after a request's first carries the catch-up, in the order things happened. |
-| 12 | A false one-word partial while the robot is sounding, then `lost_input` instead of a commit | Report what is left of the answer. Today the cut piece is lost: no request was made, so no model call picks it up. This case, with the two live ones in B, decides `TALK_OVER_WORDS`. A failure is a question for Arlen, not a list of acknowledgment words. |
+| 12 | A false one-word partial while the robot is sounding, then `lost_input` instead of a commit | The answer carries on. With two false words the cut piece is still lost: no request was made, so no model call picks it up. |
 
 ### Stop ordering must pass at the actual receivers
 
@@ -102,7 +102,7 @@ Until milestone 5, the trip in this conversation runs on a stand-in tool and the
 
 Also check that an older request does not act on a later command it only learned of from its catch-up: the kitchen request, told about "go to the office instead" handled by a newer request, does not send its own `navigate_to`. Report each step as passed or failed with the transcript. This is about the model's judgment with the record it is given. A failure is a prompt or record problem to report, not a reason for a rule in the core.
 
-**Talking over the robot.** Three cases decide whether one word stays enough to cut the robot off. Splice the person's words into the rehearsal halfway through a long explanation:
+**Talking over the robot.** Three cases, with two words needed to cut the robot off. Splice the person's words into the rehearsal halfway through a long explanation:
 
 | Case | Required |
 | --- | --- |

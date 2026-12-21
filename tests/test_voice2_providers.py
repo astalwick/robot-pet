@@ -508,7 +508,7 @@ class InterruptionTest(ChainCase):
         self.answer("Thanks", said("You're welcome."))
         self.hear("commit", "Tell me a story.")
         await self.until(lambda: self.audio.in_air)
-        self.hear("commit", "Thanks.")
+        self.hear("commit", "Thanks, Bloop.")
         self.audio.finish.set()
         await self.until(lambda: self.audio.heard == ["You're welcome."])
         self.assertIn("You: Once upon a time there was a robot. [cut off]", self.conversation.record)
@@ -687,39 +687,30 @@ class TalkingOverTest(ChainCase):
         self.hear("commit", "Explain how you move.")
         await self.until(lambda: self.audio.in_air == "First, the wheels turn.")
 
-    async def test_mm_hmm_cuts_the_line_and_the_model_is_told_what_went_unsaid(self):
+    async def test_the_explanation_carries_on_through_an_mm_hmm(self):
         await self.explaining()
-        self.answer("Mm-hmm", said("Then, the robot moves."))
+        self.answer("Mm-hmm", called("stay_quiet"))
         self.hear("partial", "Mm-hmm")
         self.audio.finish.set()
         self.hear("commit", "Mm-hmm.")
-        await self.until(lambda: self.calls_with("Mm-hmm."))
-        told = [message["content"] for message in self.calls_with("Mm-hmm.")[0]["input"]]
-        self.assertIn("You: First, the wheels turn. [cut off]", told)
-        self.assertIn("You (not said aloud): Then, the robot moves.", told)
+        await self.until(lambda: self.calls_with("Mm-hmm.") and len(self.audio.heard) == 3)
+        self.assertEqual(self.audio.heard, ["First, the wheels turn.", "Then, the robot moves.", "Finally, it stops."])
 
     async def test_actually_wait_stops_the_robot_and_it_listens(self):
         await self.explaining()
         self.answer("Actually", said("Yes?"))
-        self.hear("partial", "Actually")
+        self.hear("partial", "Actually, wait")
         await self.until(lambda: self.audio.in_air is None)
         self.audio.finish.set()
         self.hear("commit", "Actually, wait.")
         await self.until(lambda: self.audio.heard == ["Yes?"])
 
-    async def test_a_stray_word_that_never_commits_loses_the_rest_of_the_answer(self):
-        """Scenario 12, as it stands: the cut piece is lost because no request picks it up."""
+    async def test_the_answer_survives_a_stray_word_that_never_commits(self):
         await self.explaining()
         self.hear("partial", "Uh")
         self.audio.finish.set()
         self.events.put_nowait(("lost_input",))
-        await self.a_moment()
-        self.assertEqual(self.audio.heard, [])
-        self.assertEqual(self.conversation.record[-3:], [
-            "You: First, the wheels turn. [cut off]",
-            "You (not said aloud): Then, the robot moves.",
-            "You (not said aloud): Finally, it stops.",
-        ])
+        await self.until(lambda: len(self.audio.heard) == 3)
 
 
 class ImportIsolationTest(unittest.TestCase):

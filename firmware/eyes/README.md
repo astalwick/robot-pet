@@ -8,8 +8,9 @@ and each one flows into the next.
     brew install sdl2
     make
 
-Click an expression to flow into it. Drag the sliders to tune it. **Copy** puts the tuned expression
-on the clipboard as a row to paste into `src/expressions.cpp`. Slider changes are lost when the viewer closes.
+The eyes wake up as it opens. Click an expression to flow into it. Drag the sliders to tune it. **Copy** puts the
+tuned expression on the clipboard as a row to paste into `src/expressions.cpp`. Slider changes are lost when the
+viewer closes. **Fall asleep** switches the eyes off, and **Wake up** switches them back on.
 
 If the ESP32 is plugged in, it changes expression along with the viewer. Close the viewer before `make flash`,
 as they share the same port.
@@ -39,6 +40,9 @@ Plug the board in with a USB cable that carries data (on the DevKitC, use the po
 
 This needs [uv](https://docs.astral.sh/uv/). Once it's running, type an expression's name to change to it,
 or `look 0.5 -0.2` to look somewhere: x goes from -1 to 1 (right on the screen), y from -1 to 1 (down).
+
+The eyes wake up when they get power. `sleep` makes them doze off and switches the screens off, and `wake` wakes
+them again. An expression sent while they sleep shows once they're awake.
 
 If the eyes come out yellow instead of cyan, red and blue are swapped.
 

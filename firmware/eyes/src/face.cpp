@@ -166,6 +166,75 @@ static float blink_closed(float age, float seconds) {
   return closed * closed * (3 - 2 * closed);
 }
 
+// Goes from 0 to 1 between two times.
+static float ramp(float age, float start, float end) {
+  float progress = age <= start ? 0 : age >= end ? 1 : (age - start) / (end - start);
+  return progress * progress * (3 - 2 * progress);
+}
+
+// Where the lids and the eyes are at some point while waking up or falling asleep.
+struct Drowsy {
+  float age, closed, look_x, look_y;
+};
+
+const float FOREVER = 1e9f;
+const Drowsy WAKING[] = {
+  {0.6f, 1.00f,  0.0f, 0.3f},
+  {1.1f, 0.50f,  0.0f, 0.3f},  // peers out
+  {1.4f, 0.55f,  0.0f, 0.3f},
+  {2.0f, 1.00f,  0.0f, 0.4f},  // nods off again
+  {2.3f, 1.00f,  0.0f, 0.4f},
+  {2.7f, 0.25f,  0.0f, 0.1f},
+  {2.9f, 1.00f,  0.0f, 0.0f},  // two quick blinks
+  {3.1f, 0.10f,  0.0f, 0.0f},
+  {3.3f, 1.00f,  0.0f, 0.0f},
+  {3.5f, 0.00f,  0.0f, 0.0f},
+  {3.8f, 0.00f, -0.8f, 0.0f},  // where am I?
+  {4.4f, 0.00f, -0.8f, 0.0f},
+  {4.6f, 0.00f,  0.8f, 0.0f},
+  {5.2f, 0.00f,  0.8f, 0.0f},
+  {5.4f, 0.00f,  0.0f, 0.0f},
+  {FOREVER, 0.00f, 0.0f, 0.0f},
+};
+const Drowsy FALLING_ASLEEP[] = {
+  {0.0f, 0.00f,  0.0f, 0.0f},
+  {0.9f, 0.65f,  0.0f, 0.3f},
+  {1.3f, 0.70f,  0.0f, 0.4f},
+  {1.6f, 0.30f,  0.0f, 0.1f},  // catches itself
+  {1.9f, 0.35f,  0.0f, 0.1f},
+  {2.8f, 1.00f,  0.0f, 0.4f},
+  {FOREVER, 1.00f, 0.0f, 0.4f},
+};
+const float WAKING_SECONDS = 5.4f;
+const float ASLEEP_AGE = 3.2f;  // when the screens start to switch off
+
+static Drowsy drowsy_at(const Drowsy* moments, float age) {
+  int next = 1;
+  while (moments[next].age < age) next++;
+  const Drowsy& from = moments[next - 1];
+  const Drowsy& to = moments[next];
+  float amount = ramp(age, from.age, to.age);
+  return {age, from.closed + (to.closed - from.closed) * amount,
+          from.look_x + (to.look_x - from.look_x) * amount,
+          from.look_y + (to.look_y - from.look_y) * amount};
+}
+
+// Switches the screens on and off like an old TV: a dot, a line, then the picture.
+static void step_screens(Face& face) {
+  float age = face.awake_age;
+  if (face.awake) {
+    face.brightness = ramp(age, 0, 0.08f);
+    face.beam_width = ramp(age, 0.15f, 0.35f);
+    face.beam = 1 - ramp(age, 0.45f, 0.65f);
+    face.heat = 1 - ramp(age, 0.55f, 1.2f);
+  } else {
+    face.beam = ramp(age, ASLEEP_AGE, ASLEEP_AGE + 0.15f);
+    face.heat = face.beam;
+    face.beam_width = 1 - ramp(age, ASLEEP_AGE + 0.2f, ASLEEP_AGE + 0.4f);
+    face.brightness = 1 - ramp(age, ASLEEP_AGE + 0.6f, ASLEEP_AGE + 1.3f);
+  }
+}
+
 static void step_face(Face& face, float seconds) {
   const Idle& idle = EXPRESSIONS[face.expression].idle;
 
@@ -180,6 +249,15 @@ static void step_face(Face& face, float seconds) {
   }
   if ((face.next_gesture -= seconds) < 0) start_gesture(face);
 
+  // Being drowsy decides where it looks, and keeps the lids at least this far shut.
+  face.awake_age += seconds;
+  step_screens(face);
+  Drowsy drowsy = face.awake ? drowsy_at(WAKING, face.awake_age) : drowsy_at(FALLING_ASLEEP, face.awake_age);
+  if (!face.awake || face.awake_age < WAKING_SECONDS) {
+    face.glance_x = drowsy.look_x;
+    face.glance_y = drowsy.look_y;
+  }
+
   if (face.expression == SCARED) {  // trembling
     face.speed.gaze_x += random_between(-0.5f, 0.5f);
     face.speed.gaze_y += random_between(-0.3f, 0.3f);
@@ -193,8 +271,8 @@ static void step_face(Face& face, float seconds) {
 
   // A wink closes whichever eye is already half shut.
   float closed = blink_closed(face.blink_age, face.winking ? 0.5f : idle.blink_seconds);
-  face.left_closed = face.winking && !face.mirrored ? 0 : closed;
-  face.right_closed = face.winking && face.mirrored ? 0 : closed;
+  face.left_closed = fmaxf(face.winking && !face.mirrored ? 0 : closed, drowsy.closed);
+  face.right_closed = fmaxf(face.winking && face.mirrored ? 0 : closed, drowsy.closed);
 }
 
 void start_face(Face& face) {
@@ -203,6 +281,19 @@ void start_face(Face& face) {
   start_blink(face, false);
   start_gesture(face);
   glance(face);
+  wake_up(face);
+}
+
+void wake_up(Face& face) {
+  if (face.awake) return;
+  face.awake = true;
+  face.awake_age = 0;
+}
+
+void fall_asleep(Face& face) {
+  if (!face.awake) return;
+  face.awake = false;
+  face.awake_age = 0;
 }
 
 void set_expression(Face& face, Expression expression) {

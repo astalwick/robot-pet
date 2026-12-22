@@ -105,10 +105,11 @@ int open_board() {
   return board;
 }
 
-// Keeps the ESP32 on the same expression as the viewer. It can be plugged in at any time.
-void update_board(Expression expression) {
+// Keeps the ESP32 on the same expression as the viewer, awake or asleep. It can be plugged in at any time.
+void update_board(const Face& face) {
   static int board = -1;
   static Expression sent = EXPRESSION_COUNT;
+  static bool sent_awake;
   static float next_try = 0;
 
   next_try -= ImGui::GetIO().DeltaTime;
@@ -117,9 +118,10 @@ void update_board(Expression expression) {
     sent = EXPRESSION_COUNT;
     next_try = 1;
   }
-  if (board >= 0 && expression != sent) {
-    sent = expression;
-    if (dprintf(board, "%s\n", EXPRESSIONS[expression].name) < 0) {  // unplugged
+  if (board >= 0 && (face.expression != sent || face.awake != sent_awake)) {
+    sent = face.expression;
+    sent_awake = face.awake;
+    if (dprintf(board, "%s\n%s\n", EXPRESSIONS[sent].name, sent_awake ? "wake" : "sleep") < 0) {  // unplugged
       close(board);
       board = -1;
     }
@@ -141,13 +143,14 @@ void expression_buttons(Face& face) {
     if (is_current) ImGui::PopStyleColor();
     if (index % 6 != 5) ImGui::SameLine();
   }
-  ImGui::NewLine();
+  if (ImGui::Button(face.awake ? "Fall asleep" : "Wake up", ImVec2(127, 40)))
+    face.awake ? fall_asleep(face) : wake_up(face);
 
   ImGui::Checkbox("Eyes follow the mouse", &follow_mouse);
   ImGui::SameLine();
   ImGui::Checkbox("Wander between expressions", &wander);
   ImGui::SameLine(530);
-  update_board(face.expression);
+  update_board(face);
 
   ImGui::SeparatorText("Screen");
   ImGui::PushItemWidth(150);

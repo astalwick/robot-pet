@@ -73,9 +73,18 @@ struct Face {
   float flicker_age;  // since the expression changed
   bool winking;       // this blink is one eye only
   bool mirrored;      // lopsided expressions swap sides with every gesture
+
+  bool awake;        // goes false as soon as it starts to fall asleep
+  float awake_age;   // since it began to wake up or fall asleep
+  float brightness;  // 0 is a dark screen
+  float beam;        // 0 is an eye, 1 is the line an old TV draws as it switches on and off
+  float beam_width;  // 0 is a dot, 1 is right across the screen
+  float heat;        // 0 is the usual colours, 1 is white
 };
 
-void start_face(Face& face);
+void start_face(Face& face);  // it starts by waking up
+void wake_up(Face& face);
+void fall_asleep(Face& face);  // it stays dark until wake_up, but still remembers its expression
 void set_expression(Face& face, Expression expression);
 void look(Face& face, float x, float y);
 void update_face(Face& face, float seconds);

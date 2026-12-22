@@ -16,6 +16,7 @@ const float GAZE_REACH = 45;                   // how far the disc travels
 const float CORNER_RADIUS = 15;                // where a lid cuts the disc
 const float CORE_DEPTH = 34;                   // how far in from the edge it is brightest
 const float GLOW_WIDTH = 38;
+const float BEAM_THICKNESS = 5;  // half of it
 const float ROLL_TAIL = 80;     // the band fades out above its front edge
 const float WOBBLE_WIDTH = 9;   // how far a flicker pushes the picture sideways
 
@@ -127,6 +128,7 @@ static float glint_at(float x, float y, float radius) {
 struct Shape {
   float side, width, height;
   float heart, arc, scrunch;
+  float beam, beam_reach;
 };
 
 // What stays the same all the way down one column.
@@ -167,6 +169,16 @@ static float outside_eye(const Shape& shape, const Column& column, float y) {
   return std::min(outside - column.corner, GLOW_WIDTH);
 }
 
+// The same, while the shut lids turn into the line that an old TV draws across its middle, or back.
+static float outside_light(const Shape& shape, const Column& column, float y) {
+  float outside = outside_eye(shape, column, y);
+  if (shape.beam == 0) return outside;
+  float across = fabsf(column.x * shape.width);
+  float down = (y - SHUT_LINE) * shape.height;
+  float outside_beam = hypotf(std::max(across - shape.beam_reach, 0.0f), down) - BEAM_THICKNESS;
+  return outside + (std::min(outside_beam, GLOW_WIDTH) - outside) * shape.beam;
+}
+
 void draw_eye(const Face& face, bool is_left, uint16_t* pixels, int first_row, int row_count) {
   const EyePose& eye = is_left ? face.now.left : face.now.right;
   float closed = is_left ? face.left_closed : face.right_closed;
@@ -183,6 +195,10 @@ void draw_eye(const Face& face, bool is_left, uint16_t* pixels, int first_row, i
   float center_x = EYE_SIZE / 2 + face.now.gaze_x * reach;
   float center_y = EYE_SIZE / 2 + face.now.gaze_y * reach;
 
+  // The shut lids move to the middle of the screen as they turn into the TV's line.
+  center_x += (EYE_SIZE / 2 - center_x) * face.beam;
+  center_y += (EYE_SIZE / 2 - SHUT_LINE * height - center_y) * face.beam;
+
   // The glint shrinks and moves to stay inside whatever the lids leave open, and is gone when they are nearly shut.
   Lids around_glint = lids_at(eye, closed, GLINT_X, side * GLINT_X);
   float glint_top = std::max(around_glint.upper, -0.93f);
@@ -192,7 +208,8 @@ void draw_eye(const Face& face, bool is_left, uint16_t* pixels, int first_row, i
   float glint_y = std::max(glint_top + 1.6f * glint_radius, std::min(GLINT_Y, glint_bottom - 1.6f * glint_radius));
 
   // A blink flattens these into the usual line.
-  Shape shape = {side, width, height, eye.heart, eye.arc * (1 - closed), eye.scrunch * (1 - closed)};
+  Shape shape = {side, width, height, eye.heart, eye.arc * (1 - closed), eye.scrunch * (1 - closed),
+                 face.beam, face.beam_width * SCREEN_RADIUS};
   float core_depth = CORE_DEPTH * (1 - 0.6f * std::max(shape.arc, shape.scrunch));  // so thin shapes shine as brightly
   float core_scale = 1 / core_depth;
 
@@ -203,34 +220,37 @@ void draw_eye(const Face& face, bool is_left, uint16_t* pixels, int first_row, i
   float sparkle_size = 0.14f * eye.sparkle * (1 - closed) * width;
 
   memset(pixels + first_row * EYE_SIZE, 0, row_count * EYE_SIZE * sizeof(uint16_t));
+  if (face.brightness == 0) return;
 
   Column columns[GRID_POINTS];
   float above[GRID_POINTS], below[GRID_POINTS];  // the grid rows on either side of the pixels being drawn
   for (int point = 0; point < GRID_POINTS; point++) {
     columns[point] = column_at(eye, shape, closed, (point * GRID + 0.5f - center_x) / width);
-    below[point] = outside_eye(shape, columns[point], (first_row + 0.5f - center_y) / height);
+    below[point] = outside_light(shape, columns[point], (first_row + 0.5f - center_y) / height);
   }
 
   float band_front = face.breath * (EYE_SIZE + ROLL_TAIL);
   float flicker = SCREEN_LOOK.flicker * clamp01(1 - face.flicker_age / FLICKER_SECONDS);
-  float power = 1 - flicker * (0.5f + 0.5f * sinf(45 * face.flicker_age));
+  float power = face.brightness * (1 - flicker * (0.5f + 0.5f * sinf(45 * face.flicker_age)));
 
   for (int row = first_row; row < first_row + row_count; row++) {
     if (row % GRID == 0) {
       for (int point = 0; point < GRID_POINTS; point++) {
         above[point] = below[point];
-        below[point] = outside_eye(shape, columns[point], (row + GRID + 0.5f - center_y) / height);
+        below[point] = outside_light(shape, columns[point], (row + GRID + 0.5f - center_y) / height);
       }
     }
     float down = (row % GRID) / (float)GRID;
 
     // The lines and the band belong to the screen, so they stay put while the eye moves behind them.
     float line = SCREEN_LOOK.scan_lines * (0.5f - 0.5f * cosf(2 * PI_F * row / SCREEN_LOOK.line_spacing));
+    line *= 1 - 0.7f * face.heat;
     float behind = band_front - row;
     float band = SCREEN_LOOK.roll * (behind < 0 ? clamp01(1 + behind / 10) : clamp01(1 - behind / ROLL_TAIL));
     int wobble = WOBBLE_WIDTH * flicker * sinf(row * 0.35f + 70 * face.flicker_age);
     float row_light = power * (1 + band);
-    Color edge = mix(EDGE, WHITE, 0.4f * band), core = mix(CORE, WHITE, 0.4f * band);
+    float whiteness = std::max(0.4f * band, face.heat);
+    Color edge = mix(EDGE, WHITE, whiteness), core = mix(CORE, WHITE, whiteness);
     bool has_glint = fabsf(row - glint_row) < glint_size || fabsf(row - sparkle_row) < sparkle_size;
 
     for (int point = 0; point < GRID_POINTS - 1; point++) {

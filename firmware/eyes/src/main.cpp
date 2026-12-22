@@ -1,5 +1,5 @@
 // Runs the face on an ESP32-S3 with two Waveshare 1.28" round screens. Wiring is in README.md.
-// Listens on USB serial, one command per line: an expression's name, or "look 0.5 -0.2".
+// Listens on USB serial, one command per line: an expression's name, "look 0.5 -0.2", "sleep" or "wake".
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
 #include "face.h"
@@ -73,11 +73,9 @@ void start_screen(Screen& screen) {
   screen.fillScreen(TFT_BLACK);
 }
 
-void light_screens() {
-  pinMode(LEFT_PINS.backlight, OUTPUT);
-  pinMode(RIGHT_PINS.backlight, OUTPUT);
-  digitalWrite(LEFT_PINS.backlight, HIGH);
-  digitalWrite(RIGHT_PINS.backlight, HIGH);
+void light_screens(bool on) {
+  digitalWrite(LEFT_PINS.backlight, on);
+  digitalWrite(RIGHT_PINS.backlight, on);
 }
 
 // Draws each strip while the one before it is being sent. The chip sends at most 32 KB by itself, or 68 rows.
@@ -107,6 +105,10 @@ void read_command() {
     set_expression(face, expression);
   } else if (sscanf(command.c_str(), "look %f %f", &x, &y) == 2) {
     look(face, x, y);
+  } else if (command == "sleep") {
+    fall_asleep(face);
+  } else if (command == "wake") {
+    wake_up(face);
   } else {
     Serial.println("Unknown command: " + command);
   }
@@ -115,10 +117,11 @@ void read_command() {
 void setup() {
   Serial.begin(115200);
   srand(esp_random());
+  pinMode(LEFT_PINS.backlight, OUTPUT);
+  pinMode(RIGHT_PINS.backlight, OUTPUT);
   reset_screens();
   start_screen(left_screen);
   start_screen(right_screen);
-  light_screens();
   start_face(face);
   last_frame = micros();
   main_task = xTaskGetCurrentTaskHandle();
@@ -131,6 +134,11 @@ void loop() {
   uint32_t now = micros();
   update_face(face, (now - last_frame) / 1e6f);
   last_frame = now;
+  light_screens(face.brightness > 0);  // black still glows a little with the light on
+  if (face.brightness == 0) {  // asleep, so save power
+    delay(50);
+    return;
+  }
 
   xTaskNotifyGive(right_eye_task);
   show_eye(left_screen, true, left_pixels);

@@ -52,10 +52,10 @@ class Voice2Test(unittest.IsolatedAsyncioTestCase):
             if some_words in model_input[-1]["content"]:
                 await act(request)
 
-    def hear(self, event, text):
+    def hear(self, event, text, loud=True):
         """The person says something. Each thing heard is one tick later than the last."""
         self.clock += 1
-        self.events.put_nowait((event, text, self.clock))
+        self.events.put_nowait((event, text, self.clock, loud))
 
     async def until(self, condition):
         async with asyncio.timeout(2):
@@ -328,15 +328,15 @@ class SpeakerTest(Voice2Test):
         await self.until(lambda: self.robot.goal["state"] == "navigating")
         self.assertIn("You: On my way. [cut off]", self.conversation.record)
 
-    async def test_two_words_cut_the_robot_off_and_the_model_hears_what_went_unsaid(self):
+    async def test_three_words_cut_the_robot_off_and_the_model_hears_what_went_unsaid(self):
         self.model = {"story": self.tell_story}
         self.audio.finish.clear()
         self.hear("commit", "Tell me a story.")
         await self.until(lambda: self.audio.in_air)
 
-        self.hear("partial", "Oh really")
+        self.hear("partial", "Oh really now")
         await self.until(lambda: self.audio.in_air is None)
-        self.hear("commit", "Oh really?")
+        self.hear("commit", "Oh really now?")
         await self.until(lambda: len(self.told) == 2)
 
         self.assertEqual(
@@ -344,17 +344,39 @@ class SpeakerTest(Voice2Test):
             ["You: Once upon a time there was a robot. [cut off]", "You (not said aloud): It lived in a kitchen."],
         )
 
-    async def test_one_little_word_changes_nothing_until_a_second_follows(self):
+    async def test_two_words_change_nothing_until_a_third_follows(self):
         self.model = {"story": self.tell_story}
         self.audio.finish.clear()
         self.hear("commit", "Tell me a story.")
         await self.until(lambda: self.audio.in_air)
 
-        self.hear("partial", "Actually")
+        self.hear("partial", "Actually, wait")
         await self.a_moment()
         self.assertTrue(self.audio.in_air)
         self.assertFalse(self.speaker.person_speaking)  # so the next line isn't held up either
-        self.hear("partial", "Actually, wait")
+        self.hear("partial", "Actually, wait a")
+        await self.until(lambda: self.audio.in_air is None)
+
+    async def test_quiet_words_change_nothing_and_are_not_answered(self):
+        """Most likely the robot's own voice coming back through the mic."""
+        self.model = {"story": self.tell_story}
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.audio.in_air)
+
+        self.hear("partial", "Once upon a time", loud=False)
+        self.hear("commit", "Once upon a time there was a robot.", loud=False)
+        await self.a_moment()
+        self.assertTrue(self.audio.in_air)
+        self.assertEqual(len(self.told), 1)
+
+    async def test_a_quiet_stop_still_cuts_the_robot_off(self):
+        self.model = {"story": self.tell_story}
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.audio.in_air)
+
+        self.hear("partial", "Stop", loud=False)
         await self.until(lambda: self.audio.in_air is None)
 
     async def test_wait_quiets_the_robot_and_leaves_the_wheels_alone(self):
@@ -383,10 +405,10 @@ class SpeakerTest(Voice2Test):
         self.hear("commit", "How far is the door?")
         await self.until(lambda: self.audio.in_air and self.speaker.lines)
 
-        self.hear("partial", "Hang on")
+        self.hear("partial", "Hang on a")
         await self.until(lambda: self.audio.in_air is None)
         self.audio.finish.set()
-        self.hear("commit", "Hang on.")
+        self.hear("commit", "Hang on a second.")
         await self.until(lambda: self.audio.heard)
 
         self.assertEqual(self.audio.heard, ["Three metres."])
@@ -425,11 +447,11 @@ class SpeakerTest(Voice2Test):
         self.hear("commit", "What time is it?")
         await self.until(lambda: self.audio.in_air and len(self.speaker.lines) == 2)
 
-        self.hear("partial", "Hang on")
+        self.hear("partial", "Hang on a")
         await self.a_moment()
         self.assertIsNone(self.speaker.playing)     # "Ten past four." waits for the person
         self.audio.finish.set()
-        self.hear("commit", "Hang on.")
+        self.hear("commit", "Hang on a second.")
         await self.until(lambda: self.audio.heard)
         self.assertEqual(self.audio.heard, ["Ten past four."])
 

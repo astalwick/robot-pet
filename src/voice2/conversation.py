@@ -77,11 +77,11 @@ class Conversation:
                 case "work_ended":
                     self.on_work_ended(*details)
 
-    def on_partial(self, text: str, heard_at: float) -> None:
+    def on_partial(self, text: str, heard_at: float, loud: bool) -> None:
         """The person is part-way through saying something. The robot stops talking for them."""
         sounding = self.speaker.playing and self.speaker.sounding
-        if sounding and not (words.talks_over(text) or words.is_stop(text) or words.is_quiet(text)):
-            return      # an "mm-hmm" changes nothing: the robot talks on
+        if sounding and not (loud and words.talks_over(text) or words.is_stop(text) or words.is_quiet(text)):
+            return      # an "mm-hmm" or a quiet sound changes nothing: the robot talks on
         self.speaker.person_started()
         if words.is_quiet(text):
             self.quiet()
@@ -90,8 +90,11 @@ class Conversation:
         elif self.speaker.playing:
             self.cut_off()
 
-    def on_commit(self, text: str, heard_at: float) -> None:
+    def on_commit(self, text: str, heard_at: float, loud: bool) -> None:
         """The words are final. Anything but a stop or a quiet begins a request on a chain of its own."""
+        sounding = self.speaker.playing and self.speaker.sounding
+        if sounding and not (loud or words.is_stop(text) or words.is_quiet(text)):
+            return      # most likely the robot's own voice
         self.speaker.person_started()   # words can arrive as a commit alone
         if words.is_stop(text):
             self.halt(heard_at)

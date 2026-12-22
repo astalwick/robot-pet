@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import math
 import time
 from contextlib import suppress
 from dataclasses import dataclass
@@ -39,6 +40,9 @@ UPLOAD_RMS_MIN = 100        # a frame louder than this opens the upload gate (Vo
 GATE_HOLD_SECS = 1.0        # the gate stays open this long after the last loud frame
 PREROLL_SECS = 0.5          # audio from just before the gate opened, so the first word is not clipped
 TAIL_SECS = 1.2             # silence sent after the gate closes, so Scribe's VAD hears the end and commits
+TALK_OVER_RMS_MIN = 150     # words count as loud, enough to talk over the robot, when the mic stayed above this
+TALK_OVER_SECS = 0.35       # for this long. Both are Voice1's barge-in settings.
+LOUD_FOR_SECS = 2.0         # Scribe's words trail the sound, so they count as loud for this long after it
 LOST_INPUT_SECS = 3.0       # a partial followed by nothing from Scribe for this long is lost
 BACKLOG_SECS = 10.0         # the most audio kept while a connection opens
 RECONNECT_BASE_SECS = 0.2
@@ -55,6 +59,7 @@ class Link:
     receiver: asyncio.Task | None = None
     waiting: bool = False       # a partial went out and its commit has not
     heard_at: float = 0.0       # when Scribe last said anything
+    spoke_up_at: float = -math.inf  # when the mic was last loud enough to talk over the robot
 
 
 async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_threshold_secs: float,
@@ -81,6 +86,8 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
     preroll_frames = None
     heard_secs = 0.0            # mic time: the gate and the tail count audio, not the clock
     loud_at = -GATE_HOLD_SECS
+    spoke_up_secs = 0.0         # how long the mic has stayed loud enough to talk over the robot
+    spoke_up_at = -math.inf
     speech_waiting = False      # someone spoke, and no connection has taken it yet
     uploading = False
     tail_secs = 0.0             # silence sent since the gate closed
@@ -91,8 +98,12 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
             if preroll_frames is None:
                 preroll_frames = round(PREROLL_SECS / frame_secs)
                 keep_frames = preroll_frames + len(unsent)  # the wake audio leads the pre-roll, as in Voice1
-            if numpy.sqrt(numpy.mean(numpy.frombuffer(frame, dtype=numpy.int16).astype(numpy.float64) ** 2)) > UPLOAD_RMS_MIN:
+            rms = numpy.sqrt(numpy.mean(numpy.frombuffer(frame, dtype=numpy.int16).astype(numpy.float64) ** 2))
+            if rms > UPLOAD_RMS_MIN:
                 loud_at = heard_secs
+            spoke_up_secs = spoke_up_secs + frame_secs if rms >= TALK_OVER_RMS_MIN else 0.0
+            if spoke_up_secs >= TALK_OVER_SECS:
+                spoke_up_at = time.monotonic()
             gate_open = heard_secs - loud_at < GATE_HOLD_SECS
 
             if opening and opening.done():
@@ -108,6 +119,8 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
             if not link and not opening and time.monotonic() >= retry_at:
                 opening = asyncio.create_task(connect(url, api_key, events))
 
+            if link:
+                link.spoke_up_at = spoke_up_at
             speech_waiting = speech_waiting or gate_open
             if speech_waiting:  # even if they have finished talking by the time a connection opens
                 unsent.append(frame)
@@ -159,12 +172,13 @@ async def receive(link: Link, events: asyncio.Queue) -> None:
         kind = data.get("message_type")
         text = (data.get("text") or "").strip()
         link.heard_at = time.monotonic()
+        loud = link.heard_at - link.spoke_up_at < LOUD_FOR_SECS
         if kind == "partial_transcript" and text:
             link.waiting = True
-            events.put_nowait(("partial", text, link.heard_at))
+            events.put_nowait(("partial", text, link.heard_at, loud))
         elif kind in COMMITS:
             if text:
-                events.put_nowait(("commit", text, link.heard_at))
+                events.put_nowait(("commit", text, link.heard_at, loud))
             elif link.waiting:
                 events.put_nowait(("lost_input",))
             link.waiting = False

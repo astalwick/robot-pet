@@ -102,12 +102,12 @@ Until milestone 5, the trip in this conversation runs on a stand-in tool and the
 
 Also check that an older request does not act on a later command it only learned of from its catch-up: the kitchen request, told about "go to the office instead" handled by a newer request, does not send its own `navigate_to`. Report each step as passed or failed with the transcript. This is about the model's judgment with the record it is given. A failure is a prompt or record problem to report, not a reason for a rule in the core.
 
-**Talking over the robot.** Three cases, with two words needed to cut the robot off. Splice the person's words into the rehearsal halfway through a long explanation:
+**Talking over the robot.** Three cases, with three loud words needed to cut the robot off. Splice the person's words into the rehearsal halfway through a long explanation:
 
 | Case | Required |
 | --- | --- |
 | "Mm-hmm." | The explanation survives: it is either not cut, or the next words pick it up again without starting over. |
-| "Actually, wait." | The robot stops promptly, and listens. |
+| "Actually, wait a second." | The robot stops promptly, and listens. |
 | A stray word that never commits (scenario 12) | The answer survives. |
 
 Report each with the transcript. If a case fails, report it and ask. The fix is a hearing setting or a change Arlen agrees to, not a dictionary of acknowledgments.

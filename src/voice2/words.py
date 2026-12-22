@@ -21,10 +21,10 @@ FILLER_WORDS = {
     "s'il", "te", "plaît", "plait", "maintenant",
 }
 
-# How many words cut the robot off. At one, any little sound did: an "mm-hmm"
-# ended the whole answer. Whether what the person said matters is the model's
-# call, once it has the words.
-TALK_OVER_WORDS = 2
+# How many words cut the robot off, as in Voice1. At one, any little sound did: an
+# "mm-hmm" ended the whole answer. Whether what the person said matters is the
+# model's call, once it has the words.
+TALK_OVER_WORDS = 3
 
 
 def normalize(text: str) -> list[str]:

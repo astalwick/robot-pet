@@ -64,7 +64,7 @@ Settled with Arlen. Do not reopen them while building.
 These are the author's, not Arlen's. Arlen can veto any of them.
 
 - **A lone "stop" halts at once.** Scribe often sends "stop" before "stop talking", so "stop talking" can also end a trip. Arlen accepted that on 2026-12-20. A 0.3 s wait was tried first: it was too short to tell the two apart, and it lost a real stop when the robot's own voice arrived during the wait.
-- **Two words cut the robot off** (`TALK_OVER_WORDS`). It was one until Arlen's first test in the room: any little sound ended the whole answer, and then it sat silent until it hung up. While the robot is talking, a single word now changes nothing, except the stop and quiet phrases, which act at once. "Wait" is one of the quiet phrases: it ends the talking and leaves the wheels alone. A list of acknowledgment words is not the fix.
+- **Three loud words cut the robot off** (`TALK_OVER_WORDS`, and `TALK_OVER_RMS_MIN` in `scribe.py`). At one word, any little sound ended the whole answer. At two, at any loudness, the robot cut itself off with its own voice. Arlen chose Voice1's rule on 2026-12-21: three words, and a mic level that stayed above 150 for about a third of a second. While the robot is talking, fewer words don't cut it off, and quiet words are dropped as its own voice. The stop and quiet phrases act at once, however quiet. "Wait" is one of the quiet phrases: it ends the talking and leaves the wheels alone. A list of acknowledgment words is not the fix.
 - **Usage is copied, not shared.** `voice.usage` imports `voice.elevenlabs_io`, which loads the whole Voice1 engine. Voice2 keeps its own copy of the cost code.
 - **The stop check is a timestamp, not a counter.** Voice2 remembers when it last heard a stop and refuses any wheel command from a request heard at or before it. The receivers apply the same rule, so there is one rule in three places.
 - **Nav gets a `nav_stop` command.** A stop records its time at the nav node even when no trip is running.
@@ -85,7 +85,7 @@ Each of these was a special case in an earlier plan. The idea does not have them
 - Lines play in the order they became ready, so an arrival can be announced after a forecast.
 - Each trip that ends by itself costs one small model call, even when the model then chooses silence.
 - "Stop" with nothing moving still sets the stop mark. A move asked for a moment earlier that had not started is refused.
-- Saying anything while the robot talks cuts it off, even "mm-hm". The model sees what was cut and what was left unsaid, and picks up again ("…anyway, it's five degrees") or answers, or stays quiet. That costs a model call, about a second, before it carries on.
+- Saying three words or more out loud while the robot talks cuts it off, whatever they are. The model sees what was cut and what was left unsaid, and picks up again ("…anyway, it's five degrees") or answers, or stays quiet. That costs a model call, about a second, before it carries on.
 - A line that is cut off is recorded whole with `[cut off]`. Voice2 does not know which words were heard.
 - A hosted search that is already running cannot take in a correction the person makes while it runs. The model sees the correction on its next call.
 - One spoken stop can send the stop pair two or three times: on each partial and on the commit. Stops are harmless to repeat.
@@ -111,6 +111,7 @@ mic ──► scribe ──► events ──► Conversation ──► chain (on
 | `src/voice2/chain.py` | written | `think(request, model_input)`: the model stream and the tool loop. |
 | `src/voice2/tools.py` | written | Tool schemas, snapshot readers and dispatch. Adapted from `voice/tools.py`. |
 | `src/voice2/usage.py` | written | Cost totals. Copied from `voice/usage.py`. |
+| `src/voice2/recording.py` | written | The last 10 minutes of conversation, in memory: mic audio, what was heard, what was said. For debugging. |
 | `src/robot_voice2.py` | written | The service: config polling, command socket, wake loop, session start and end, telemetry, LEDs. |
 | `src/robot_voice_start.py` | written | The launcher. Reads the selector and replaces itself with the chosen engine. |
 | `src/config/voice_engine.py` | written | Reading and writing the selector file. |
@@ -142,7 +143,7 @@ Three classes hold real concurrent state: `Conversation`, `Speaker` and `Wheels`
 | --- | --- |
 | Is it a stop? | With filler words removed ("Bloop", "please", "now", "s'il te plaît"), the whole utterance is a stop phrase, or stop words repeated. "Stop", "stop stop stop", "arrête-toi", "ne bouge plus". Not "can you stop by the kitchen". Not "don't stop". |
 | Is it a quiet? | The whole utterance is a quiet phrase. "Be quiet", "stop talking", "tais-toi", "chut". |
-| Is the person talking over the robot? | `TALK_OVER_WORDS` words or more while a line is playing. |
+| Is the person talking over the robot? | `TALK_OVER_WORDS` words or more, loud enough, while a line is playing. |
 
 A final with more words than the stop ("stop, go to the kitchen instead") is an ordinary request, and taking the wheels for the kitchen ends whatever they were doing.
 
@@ -331,6 +332,8 @@ Everything else under `src/voice`, and `robot_voice`, is off limits. A test read
 **Switching.** The dashboard writes the selector and restarts `robot-voice.service`. Voice2 halts on the way down. Voice1 leaves an open trip running when its service stops, as it does today.
 
 **Settings.** Voice2 has its own file, `/home/pi/.config/robot-pet/voice2.json`, seeded on first start from `voice.json`: devices, gains, capture channel, wake settings, chimes, personality, voice and model. Voice1's file is never written by Voice2. The dashboard shows and saves the settings of the engine that is running.
+
+**Recording.** With "Record conversations" on (it is off by default), the service keeps the last 10 minutes of conversation in memory: the mic audio as Voice2 heard it, Scribe's words, when the robot was talking and what was cut off. Waiting for the wake word is not recorded. Nothing is written on the robot, and a restart wipes it. `scripts/grab_voice_recording.py` copies it to `data/voice-recordings`, so bad behaviour can become a test. Clips are committed only with Arlen's yes.
 
 **Sessions.** A session does not go idle while any request is still under way.
 

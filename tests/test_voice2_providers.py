@@ -43,7 +43,9 @@ class SpeechInTest(unittest.IsolatedAsyncioTestCase):
         connect = mock.AsyncMock(side_effect=list(sockets))
         with mock.patch("websockets.connect", connect):
             await scribe.listen(mic(audio, pace), self.events, "key", 0.7, wake_audio=wake_audio)
-        return [event[:2] for event in drain(self.events)]
+        events = drain(self.events)
+        self.loud = [event[3] for event in events if event[0] in ("partial", "commit")]
+        return [event[:2] for event in events]
 
     async def test_the_first_words_arrive_with_the_pre_roll_and_a_silent_tail(self):
         audio = tone(0, 1.0) + tone(1000, 0.5) + tone(0, 3.0)
@@ -102,6 +104,14 @@ class SpeechInTest(unittest.IsolatedAsyncioTestCase):
         ])
         events = await self.listen(tone(0, 0.5) + tone(1000, 1.0) + tone(0, 3.0), socket)
         self.assertEqual(events, [("partial", "What's"), ("partial", "What's the time"), ("commit", "What's the time?")])
+
+    async def test_words_are_loud_only_when_the_sound_was(self):
+        """A quiet sound is transcribed all the same, and so is a loud one too short to be a person talking."""
+        for level, seconds, loud in ((1000, 0.5, True), (120, 0.5, False), (1000, 0.2, False)):
+            with self.subTest(level=level, seconds=seconds):
+                socket = FakeScribe([(1.0, "partial_transcript", "What"), (1.5, "committed_transcript", "What time?")])
+                await self.listen(tone(0, 0.5) + tone(level, seconds) + tone(0, 3.0), socket)
+                self.assertEqual(self.loud, [loud, loud])
 
     async def test_a_dropped_upload_never_hears_the_transcript(self):
         """The transcript is scripted, but only audio that was uploaded can be heard."""
@@ -320,12 +330,12 @@ class ChainTest(ChainCase):
         hold = asyncio.Event()
         self.audio.finish.clear()
         self.answer("weather", searched("Let me check.", "Five degrees and snowing.", hold))
-        self.answer("wait", said("Sure."))
+        self.answer("Oh wait", said("Sure."))
         self.hear("commit", "What's the weather?")
         await self.until(lambda: self.audio.in_air == "Let me check.")
-        self.hear("partial", "Oh wait")
+        self.hear("partial", "Oh wait a")
         self.audio.finish.set()
-        self.hear("commit", "Oh wait.")
+        self.hear("commit", "Oh wait a second.")
         await self.until(lambda: self.audio.heard == ["Sure."])
         hold.set()
         await self.until(lambda: self.audio.heard == ["Sure.", "Five degrees and snowing."])
@@ -546,9 +556,9 @@ class InterruptionTest(ChainCase):
         self.answer("Hurry", said("Okay."))
         self.hear("commit", "What's your battery at?")
         await self.until(lambda: self.audio.in_air == "Let me check." and len(self.model.calls) == 2)
-        self.hear("partial", "Hurry")
+        self.hear("partial", "Hurry up please")
         self.audio.finish.set()
-        self.hear("commit", "Hurry up.")
+        self.hear("commit", "Hurry up please.")
         await self.until(lambda: sorted(self.audio.heard) == ["Eighty percent.", "Okay."])
 
     async def test_an_answer_waits_until_the_person_is_done(self):
@@ -570,7 +580,7 @@ class InterruptionTest(ChainCase):
         self.answer("Thanks", said("You're welcome."))
         self.hear("commit", "Tell me a story.")
         await self.until(lambda: self.audio.in_air)
-        self.hear("commit", "Thanks, Bloop.")
+        self.hear("commit", "Thanks a lot, Bloop.")
         self.audio.finish.set()
         await self.until(lambda: self.audio.heard == ["You're welcome."])
         self.assertIn("You: Once upon a time there was a robot. [cut off]", self.conversation.record)
@@ -619,9 +629,9 @@ class StopAndQuietFixtureTest(ChainCase):
             await asyncio.sleep(max(0.0, start + message["at"] / 10 - asyncio.get_running_loop().time()))
             heard_at = asyncio.get_running_loop().time()
             if message["message_type"] == "partial_transcript":
-                self.events.put_nowait(("partial", message["text"], heard_at))
+                self.events.put_nowait(("partial", message["text"], heard_at, True))
             else:
-                self.events.put_nowait(("commit", message["text"], heard_at))
+                self.events.put_nowait(("commit", message["text"], heard_at, True))
         await self.a_moment()
 
     async def during_a_trip_and_a_story(self, name):
@@ -703,11 +713,11 @@ class JudgmentConversationTest(ChainCase):
         self.hear("commit", "What's the weather in Longueuil?")
         await self.until(lambda: self.audio.in_air == "Let me check the weather.")
         # 3: talked over. The new request is told the heads-up was cut off.
-        self.hear("partial", "Hang on")
+        self.hear("partial", "Hang on a")
         self.audio.finish.set()
-        self.hear("commit", "Hang on.")
+        self.hear("commit", "Hang on a second.")
         await self.until(lambda: "Sure, what is it?" in self.audio.heard)
-        self.assertIn("You: Let me check the weather. [cut off]", json.dumps(self.calls_with("Hang on.")[0]["input"]))
+        self.assertIn("You: Let me check the weather. [cut off]", json.dumps(self.calls_with("Hang on a second.")[0]["input"]))
         # 4 and 5.
         self.hear("commit", "How far is it?")
         await self.until(lambda: "About three metres." in self.audio.heard)
@@ -750,13 +760,13 @@ class TalkingOverTest(ChainCase):
         await self.until(lambda: self.calls_with("Mm-hmm.") and len(self.audio.heard) == 3)
         self.assertEqual(self.audio.heard, ["First, the wheels turn.", "Then, the robot moves.", "Finally, it stops."])
 
-    async def test_actually_wait_stops_the_robot_and_it_listens(self):
+    async def test_actually_wait_a_second_stops_the_robot_and_it_listens(self):
         await self.explaining()
         self.answer("Actually", said("Yes?"))
-        self.hear("partial", "Actually, wait")
+        self.hear("partial", "Actually, wait a")
         await self.until(lambda: self.audio.in_air is None)
         self.audio.finish.set()
-        self.hear("commit", "Actually, wait.")
+        self.hear("commit", "Actually, wait a second.")
         await self.until(lambda: self.audio.heard == ["Yes?"])
 
     async def test_the_answer_survives_a_stray_word_that_never_commits(self):

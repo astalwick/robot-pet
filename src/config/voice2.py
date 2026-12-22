@@ -53,6 +53,7 @@ class Voice2Config:
     wake_chime_path: str = DEFAULT_WAKE_CHIME_PATH
     session_end_chime_path: str = DEFAULT_SESSION_END_CHIME_PATH
     session_idle_secs: float = 30.0
+    record_conversations: bool = False
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "Voice2Config":
@@ -81,6 +82,7 @@ class Voice2Config:
             wake_chime_path=str(values.get("wake_chime_path", defaults.wake_chime_path)),
             session_end_chime_path=str(values.get("session_end_chime_path", defaults.session_end_chime_path)),
             session_idle_secs=float(values.get("session_idle_secs", defaults.session_idle_secs)),
+            record_conversations=bool(values.get("record_conversations", defaults.record_conversations)),
         )
         config.validate()
         return config
@@ -109,8 +111,16 @@ class Voice2Config:
         return asdict(self)
 
 
-# The dashboard's fields for Voice2: Voice1's list, without the settings Voice2 does not have.
-VOICE2_FIELDS = tuple(field for field in VOICE_FIELDS if field["key"] in {f.name for f in fields(Voice2Config)})
+# The dashboard's fields for Voice2: Voice1's list, without the settings Voice2 does not have, and its own.
+VOICE2_FIELDS = (
+    *(field for field in VOICE_FIELDS if field["key"] in {f.name for f in fields(Voice2Config)}),
+    {
+        "key": "record_conversations",
+        "label": "Record conversations",
+        "type": "boolean",
+        "help": "Keeps the last 10 minutes of conversation audio in memory, for debugging. A restart wipes it.",
+    },
+)
 
 
 def seed_voice2_config(path: str = DEFAULT_CONFIG_PATH, voice1_path: str = VOICE1_CONFIG_PATH) -> None:

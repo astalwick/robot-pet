@@ -214,7 +214,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
     def hear(self, event, text):
         self.clock += 1
-        self.scribes[-1][0].put_nowait((event, text, self.clock))
+        self.scribes[-1][0].put_nowait((event, text, self.clock, True))
 
     async def until(self, condition):
         async with asyncio.timeout(3):
@@ -449,6 +449,52 @@ class SettingsAndFaultsTest(ServiceTest):
         self.assertEqual((await self.command("{nope"))["reason"], "invalid_json")
         self.assertEqual((await self.command("[1]"))["reason"], "invalid_payload")
         self.assertEqual((await self.command({"cmd": "dance"}))["reason"], "unknown_cmd")
+
+
+class RecordingTest(ServiceTest):
+    async def grab(self):
+        reader, writer = await asyncio.open_unix_connection(self.command_socket)
+        writer.write(b'{"cmd": "grab_recording"}\n')
+        reply = await reader.read()
+        writer.close()
+        description, audio = reply.split(b"\n", 1)
+        return json.loads(description), audio
+
+    async def switch(self, on):
+        save_voice2_config(robot_voice2.replace(self.config, record_conversations=on), self.config_path)
+        await self.until(lambda: self.service.config.record_conversations == on)
+
+    async def test_nothing_is_recorded_unless_the_switch_is_on(self):
+        await self.awake()
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: self.audio.heard)
+        recording, audio = await self.grab()
+        self.assertEqual((recording["frames"], recording["notes"], audio), ([], [], b""))
+
+    async def test_the_switch_does_not_end_the_session_and_the_recording_outlives_it(self):
+        await self.awake()
+        await self.switch(True)
+        self.audio.finish.clear()
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: any(robot_talking for _time, robot_talking, _audio in self.service.recording.frames))
+        self.hear("partial", "Actually wait a second")
+        await self.until(lambda: self.audio.in_air is None)
+        self.assertEqual(len(self.scribes), 1)
+        await self.command({"cmd": "end_session"})
+        await self.armed()
+
+        recording, audio = await self.grab()
+        self.assertEqual(len(audio), len(recording["frames"]) * len(tone(100, 0.08)))
+        notes = [(kind, details[0]) for _time, kind, details in recording["notes"]]
+        self.assertIn(("commit", "Tell me a story."), notes)
+        self.assertIn(("partial", "Actually wait a second"), notes)
+        self.assertIn(("record", "You: Once upon a time there was a robot. [cut off]"), notes)
+
+    async def test_waiting_for_the_wake_word_is_not_recorded(self):
+        await self.switch(True)
+        await self.armed()
+        await asyncio.sleep(0.05)
+        self.assertEqual((await self.grab())[0]["frames"], [])
 
 
 class TelemetryTest(ServiceTest):

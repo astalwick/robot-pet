@@ -51,6 +51,7 @@ from voice.turn_policy import pcm16_rms
 from voice.wakeword import WakeWordDetector
 from voice2 import chain, flash, scribe, tools
 from voice2.conversation import Conversation
+from voice2.recording import Recording
 from voice2.speaker import Speaker
 from voice2.usage import UsageTotals, cost_snapshot
 from voice2.wheels import Wheels
@@ -163,6 +164,7 @@ class RobotVoice2Service:
         self.direction = DoATracker()                       # where the person's voice last came from
         self.direction_reader: ReSpeakerDoA | None = None
         self.timeline = Timeline()
+        self.recording = Recording()                        # stays empty unless the dashboard's switch is on
         self.error: str | None = None
         self.detector: WakeWordDetector | None = None       # loaded and usable while voice is on
         self.armed = False                                  # waiting for the wake word right now
@@ -187,7 +189,8 @@ class RobotVoice2Service:
                 except (VoiceConfigError, OSError) as exc:
                     config = Voice2Config()     # voice stays off until the file can be read
                     self.error = str(exc)
-                if voice and replace(config, personality="") != replace(self.config, personality=""):
+                live = {"personality": "", "record_conversations": False}   # these change without starting again
+                if voice and replace(config, **live) != replace(self.config, **live):
                     await end(voice)
                     voice = None
                 self.config = config
@@ -294,10 +297,12 @@ class RobotVoice2Service:
         run_tool = functools.partial(tools.run, conversation, session_over, self.direction)
         conversation.think = functools.partial(self.think, conversation, client, run_tool)
         self.conversation = conversation
+        if self.config.record_conversations:
+            self.recording.start(wake_audio)
         chime = asyncio.create_task(play_chime(audio, self.config.wake_chime_path if wake_audio else None))
         tasks = [
             asyncio.create_task(conversation.run()),
-            asyncio.create_task(scribe.listen(self.metered(audio.mic_frames()), heard, os.environ["ELEVENLABS_API_KEY"],
+            asyncio.create_task(scribe.listen(self.metered(audio.mic_frames(), conversation), heard, os.environ["ELEVENLABS_API_KEY"],
                                               self.config.vad_silence_threshold_secs, self.usage, wake_audio)),
             asyncio.create_task(self.pass_on(heard, events)),
             asyncio.create_task(self.wait_for_end(conversation, session_over)),
@@ -317,6 +322,8 @@ class RobotVoice2Service:
             for request in conversation.requests:
                 request.task.cancel()
             self.error = fault(conversation.record)
+            if self.config.record_conversations:
+                self.recording.note_record(conversation.record)
             self.conversation = None
             self.timeline.enter(hearing=False, thinking=False, speaking=False)
             await asyncio.wait([chime, *tasks, *wheels.stop_sends], timeout=ENDING_SECS)
@@ -330,10 +337,13 @@ class RobotVoice2Service:
         _name, voice_id, _prose = lookup_personality(self.config.personality, self.personalities)
         return flash.synthesize(text, os.environ["ELEVENLABS_API_KEY"], voice_id, self.usage)
 
-    async def metered(self, frames):
-        """The mic, with its level noted on the way past."""
+    async def metered(self, frames, conversation: Conversation):
+        """The mic, with its level noted on the way past, and recorded if the switch is on."""
         async for frame in frames:
             self.timeline.mic_peak = max(self.timeline.mic_peak, pcm16_rms(frame))
+            if self.config.record_conversations:
+                self.recording.add(frame, is_sounding(conversation.speaker))
+                self.recording.note_record(conversation.record)
             yield frame
 
     async def pass_on(self, heard: asyncio.Queue, events: asyncio.Queue) -> None:
@@ -341,6 +351,8 @@ class RobotVoice2Service:
         while True:
             event = await heard.get()
             self.timeline.hear(*event[:2])
+            if self.config.record_conversations:
+                self.recording.note(*event)
             events.put_nowait(event)
 
     async def wait_for_end(self, conversation: Conversation, session_over: asyncio.Event) -> str:
@@ -449,8 +461,12 @@ class RobotVoice2Service:
             message = json.loads(await reader.readline())
             reason = self.obey(message) if isinstance(message, dict) else "invalid_payload"
         except ValueError:
-            reason = "invalid_json"
-        writer.write(encode_json_line({"ok": True, "accepted": reason is None, "reason": reason}))
+            message, reason = None, "invalid_json"
+        reply = {"ok": True, "accepted": reason is None, "reason": reason}
+        if message == {"cmd": "grab_recording"}:    # the audio follows the reply
+            writer.write(encode_json_line(reply | self.recording.description()) + self.recording.audio())
+        else:
+            writer.write(encode_json_line(reply))
         with suppress(OSError):
             await writer.drain()
         writer.close()
@@ -477,6 +493,8 @@ class RobotVoice2Service:
                     save_voice2_config(self.config, self.config_path)
                 except OSError as exc:
                     log.warning("could not save the personality: %s", exc)
+            case "grab_recording":
+                pass    # answer_command sends it
             case _:
                 return "unknown_cmd"
         return None

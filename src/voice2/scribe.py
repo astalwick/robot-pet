@@ -71,6 +71,7 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
     """
     url = "wss://api.elevenlabs.io/v1/speech-to-text/realtime?" + urlencode({
         "model_id": SCRIBE_MODEL,
+        "language_code": "en",      # left to guess, it hears short or muffled words as other languages
         "audio_format": "pcm_16000",
         "commit_strategy": "vad",
         "vad_silence_threshold_secs": str(vad_silence_threshold_secs),

@@ -304,7 +304,7 @@ Both processes run on the same Pi and read the same monotonic clock, so no clock
 
 ## What stays the same
 
-**The pipeline.** ElevenLabs Scribe v2 realtime hears. The configured OpenAI text model thinks, through Responses streaming with tools. ElevenLabs Flash v2.5 speaks in the selected personality's voice. English and French both work. No OpenAI audio. No generic fallback voice.
+**The pipeline.** ElevenLabs Scribe v2 realtime hears. The configured OpenAI text model thinks, through Responses streaming with tools. ElevenLabs Flash v2.5 speaks in the selected personality's voice. Scribe is told to expect English: left to guess, it turned short phrases from across the room into other languages. French is an afterthought, and is not expected to be heard well. No OpenAI audio. No generic fallback voice.
 
 **Listening.** One mic path drains continuously during a session. Wake is detected locally. Pre-roll is kept through the chime and Scribe opens on wake. Uploads are gated locally and the connection stays warm between turns. Carry over Voice1's Scribe settings and constants unchanged as the starting point.
 

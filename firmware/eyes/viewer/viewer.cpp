@@ -139,11 +139,11 @@ void expression_buttons(Face& face) {
   for (int index = 0; index < EXPRESSION_COUNT; index++) {
     bool is_current = index == face.expression;
     if (is_current) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0x1b, 0x8f, 0x9c, 255));
-    if (ImGui::Button(EXPRESSIONS[index].name, ImVec2(127, 40))) set_expression(face, (Expression)index);
+    if (ImGui::Button(EXPRESSIONS[index].name, ImVec2(108, 40))) set_expression(face, (Expression)index);
     if (is_current) ImGui::PopStyleColor();
-    if (index % 6 != 5) ImGui::SameLine();
+    if (index % 7 != 6) ImGui::SameLine();
   }
-  if (ImGui::Button(face.awake ? "Fall asleep" : "Wake up", ImVec2(127, 40)))
+  if (ImGui::Button(face.awake ? "Fall asleep" : "Wake up", ImVec2(108, 40)))
     face.awake ? fall_asleep(face) : wake_up(face);
 
   ImGui::Checkbox("Eyes follow the mouse", &follow_mouse);

@@ -1,6 +1,6 @@
 # Bloop's eyes
 
-Two round screens, one ESP32-S3, seventeen expressions. Every expression has its own way of idling,
+Two round screens, one ESP32-S3, twenty expressions. Every expression has its own way of idling,
 and each one flows into the next.
 
 ## Try it on the Mac

@@ -133,6 +133,21 @@ static void gesture(const Face& face, FacePose& pose) {
         adjust_lids(pose, -0.35f, 0);
       }
       break;
+    case EMBARRASSED: {  // peeks up to see if anyone is still looking
+      float peek = swell(age - 1.0f, 0.9f);
+      pose.gaze_x *= 1 - peek;
+      pose.gaze_y -= 0.75f * peek;
+      adjust_lids(pose, -0.25f * peek, -0.20f * peek);
+      break;
+    }
+    case PLEADING:  // the eyes grow bigger and bigger, with a little quiver
+      adjust_size(pose, 0.12f * swell(age, 3.0f), 0);
+      pose.gaze_x += 0.12f * sinf(12 * PI_F * age) * swell(age - 0.8f, 1.4f);
+      break;
+    case PROUD:  // lifts its chin for a slow, satisfied blink
+      pose.gaze_y -= 0.35f * swell(age, 2.2f);
+      adjust_lids(pose, 0.42f * swell(age - 0.4f, 1.4f), 0.20f * swell(age - 0.4f, 1.4f));
+      break;
     default:  // neutral, curious and playful only need the blinks, glances and side swaps
       break;
   }

@@ -34,7 +34,7 @@ from config.voice2 import (
     save_voice2_config,
     seed_voice2_config,
 )
-from drivers.respeaker import MIC_BLOCKSIZE, WAKE_MIC_QUEUE_SIZE, ReSpeakerAudio, ReSpeakerDoA
+from drivers.respeaker import MIC_BLOCKSIZE, WAKE_MIC_QUEUE_SIZE, ReSpeakerAudio, ReSpeakerDoA, set_mic_board_gain
 from drivers.status_leds import StatusLeds
 from lib.log import setup_logging
 from telemetry.messages import encode_json_line, voice_update
@@ -240,6 +240,7 @@ class RobotVoice2Service:
             input_gain=config.input_gain,
             output_gain=config.output_gain,
         )
+        await asyncio.to_thread(set_mic_board_gain, config.mic_board_gain)
         await audio.start_io(asyncio.Event())
         try:
             self.detector = detector
@@ -305,7 +306,8 @@ class RobotVoice2Service:
         tasks = [
             asyncio.create_task(conversation.run()),
             asyncio.create_task(scribe.listen(self.metered(audio.mic_frames(), conversation), heard, os.environ["ELEVENLABS_API_KEY"],
-                                              self.config.vad_silence_threshold_secs, self.usage, wake_audio)),
+                                              self.config.vad_silence_threshold_secs, self.usage, wake_audio,
+                                              scribe.UPLOAD_RMS_MIN * self.config.mic_board_gain / 10)),
             asyncio.create_task(self.pass_on(heard, events)),
             asyncio.create_task(self.wait_for_end(conversation, session_over)),
         ]

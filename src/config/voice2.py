@@ -39,6 +39,7 @@ class Voice2Config:
     capture_channels: int = 6
     capture_channel_index: int = 0      # the mic board's most echo-cancelled channel
     output_channels: int = 1
+    mic_board_gain: float = 30.0        # on the mic board, before echo cancellation; input_gain comes after it
     input_gain: float = 1.0
     output_gain: float = 1.0
     voice_id: str | None = None
@@ -48,7 +49,7 @@ class Voice2Config:
     wake_word_enabled: bool = False
     wake_word_model_path: str = DEFAULT_WAKE_MODEL_PATH
     wake_threshold: float = 0.5
-    wake_rms_gate_min: int = 50
+    wake_rms_gate_min: int = 250        # just above a quiet room at mic_board_gain 30
     wake_debounce_secs: float = 2.0
     wake_chime_path: str = DEFAULT_WAKE_CHIME_PATH
     session_end_chime_path: str = DEFAULT_SESSION_END_CHIME_PATH
@@ -66,6 +67,7 @@ class Voice2Config:
             capture_channels=int(values.get("capture_channels", defaults.capture_channels)),
             capture_channel_index=int(values.get("capture_channel_index", defaults.capture_channel_index)),
             output_channels=int(values.get("output_channels", defaults.output_channels)),
+            mic_board_gain=float(values.get("mic_board_gain", defaults.mic_board_gain)),
             input_gain=clamp(float(values.get("input_gain", defaults.input_gain)), MIN_AUDIO_GAIN, MAX_AUDIO_GAIN),
             output_gain=clamp(float(values.get("output_gain", defaults.output_gain)), MIN_AUDIO_GAIN, MAX_AUDIO_GAIN),
             voice_id=optional_string(values.get("voice_id", defaults.voice_id)),
@@ -96,6 +98,8 @@ class Voice2Config:
             raise VoiceConfigError("capture_channel_index must be between 0 and 5")
         if self.output_channels != 1:
             raise VoiceConfigError("output_channels must be 1")
+        if not 1.0 <= self.mic_board_gain <= 50.0:
+            raise VoiceConfigError("mic_board_gain must be between 1 and 50")
         if self.openai_model not in OPENAI_MODEL_CHOICES:
             raise VoiceConfigError(f"openai_model must be one of: {', '.join(OPENAI_MODEL_CHOICES)}")
         if self.wake_threshold < 0.0 or self.wake_threshold > 1.0:
@@ -113,6 +117,15 @@ class Voice2Config:
 
 # The dashboard's fields for Voice2: Voice1's list, without the settings Voice2 does not have, and its own.
 VOICE2_FIELDS = (
+    {
+        "key": "mic_board_gain",
+        "label": "Mic board gain",
+        "type": "number",
+        "help": "1 .. 50, on the mic board itself, before echo cancellation. If you lower it, lower Wake RMS gate too.",
+        "min": 1,
+        "max": 50,
+        "step": 1,
+    },
     *(field for field in VOICE_FIELDS if field["key"] in {f.name for f in fields(Voice2Config)}),
     {
         "key": "record_conversations",
@@ -124,13 +137,14 @@ VOICE2_FIELDS = (
 
 
 def seed_voice2_config(path: str = DEFAULT_CONFIG_PATH, voice1_path: str = VOICE1_CONFIG_PATH) -> None:
-    """On Voice2's first start, take Voice1's settings, but not its mic channel. Voice1's file is only read."""
+    """On Voice2's first start, take Voice1's settings, but not its mic channel or wake gate. Voice1's file is only read."""
     if Path(path).exists():
         return
     voice1 = load_voice_config(voice1_path)
     values = voice1.to_dict() | {
         "wake_word_enabled": voice1.enabled and voice1.wake_word_enabled,
         "capture_channel_index": Voice2Config.capture_channel_index,
+        "wake_rms_gate_min": Voice2Config.wake_rms_gate_min,
     }
     save_voice2_config(Voice2Config.from_dict(values), path)
 

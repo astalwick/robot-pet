@@ -1,6 +1,7 @@
 import array
 import asyncio
 import os
+import struct
 import sys
 import types
 import unittest
@@ -21,6 +22,7 @@ from drivers.respeaker import (
     extract_mono_channel,
     format_sounddevice_devices,
     parse_doa_response,
+    set_mic_board_gain,
     sounddevice_selector,
 )
 
@@ -56,6 +58,17 @@ class ReSpeakerTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ReSpeakerError, "USB disconnected"):
             ReSpeakerDoA(device).read()
+
+    def test_sets_the_mic_board_gain(self):
+        device = mock.Mock()
+        with mock.patch.object(ReSpeakerDoA, "open", return_value=ReSpeakerDoA(device)), \
+                mock.patch.object(ReSpeakerDoA, "close") as close:
+            set_mic_board_gain(30.0)
+            device.ctrl_transfer.assert_called_once_with(0x40, 0, 0, 35, struct.pack("<f", 30.0), 1000)
+            device.ctrl_transfer.side_effect = OSError("USB disconnected")
+            with self.assertRaisesRegex(ReSpeakerError, "USB disconnected"):
+                set_mic_board_gain(30.0)
+        self.assertEqual(close.call_count, 2)
 
     def test_opens_respeaker_usb_control_device(self):
         device = object()

@@ -82,6 +82,7 @@ class SeedingTest(unittest.TestCase):
         save_voice_config(VoiceConfig(capture_channel_index=1), self.voice1)
         seed_voice2_config(self.voice2, self.voice1)
         self.assertEqual(load_voice2_config(self.voice2).capture_channel_index, 0)
+        self.assertEqual(load_voice2_config(self.voice2).wake_rms_gate_min, 250)
 
     def test_voice1_switched_off_seeds_voice2_off(self):
         save_voice_config(VoiceConfig(enabled=False, wake_word_enabled=True), self.voice1)
@@ -169,6 +170,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.published = []
         self.scribes = []       # (the queue it reports to, the wake audio it was given) for each session
         RoomAudio.opened = []
+        self.board_gains = []
         for name, value in {
             "robot_voice2.POLL_SECS": 0.02,
             "robot_voice2.RETRY_SECS": 0.05,
@@ -177,6 +179,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             "robot_voice2.SESSION_PUBLISH_SECS": 0.01,
             "robot_voice2.ReSpeakerAudio": RoomAudio,
             "robot_voice2.ReSpeakerDoA": FakeDirection,
+            "robot_voice2.set_mic_board_gain": self.board_gains.append,
             "robot_voice2.DIRECTION_POLL_SECS": 0.01,
             "voice.doa.STABILITY_DURATION_SECONDS": 0.02,
             "robot_voice2.WakeWordDetector": FakeDetector,
@@ -208,7 +211,8 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         await self.running
         self.robot.close()
 
-    async def listen(self, frames, events, api_key, vad_silence_threshold_secs, usage, wake_audio):
+    async def listen(self, frames, events, api_key, vad_silence_threshold_secs, usage, wake_audio, upload_rms_min):
+        self.upload_rms_min = upload_rms_min
         self.scribes.append((events, wake_audio))
         async for _frame in frames:
             pass
@@ -414,6 +418,14 @@ class SettingsAndFaultsTest(ServiceTest):
         save_voice2_config(self.config, self.config_path)
         await self.armed()
         self.assertIsNone(self.published[-1]["last_error"])
+
+    async def test_the_mic_board_gain_follows_the_config(self):
+        await self.armed()
+        save_voice2_config(robot_voice2.replace(self.config, mic_board_gain=20), self.config_path)
+        await self.until(lambda: len(RoomAudio.opened) == 2)
+        self.assertEqual(self.board_gains, [30, 20])
+        await self.awake()
+        self.assertEqual(self.upload_rms_min, 200)
 
     async def test_a_missing_mic_says_so_and_is_tried_again(self):
         await self.armed()

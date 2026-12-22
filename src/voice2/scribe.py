@@ -36,7 +36,7 @@ SCRIBE_MODEL = "scribe_v2_realtime"
 VAD_THRESHOLD = 0.6
 MIN_SPEECH_DURATION_MS = 200
 MIN_SILENCE_DURATION_MS = 300
-UPLOAD_RMS_MIN = 100        # a frame louder than this opens the upload gate (Voice1's USER_ACTIVE_RMS_THRESHOLD)
+UPLOAD_RMS_MIN = 100        # a frame louder than this opens the upload gate, at the mic board's own gain of 10
 GATE_HOLD_SECS = 1.0        # the gate stays open this long after the last loud frame
 PREROLL_SECS = 0.5          # audio from just before the gate opened, so the first word is not clipped
 TAIL_SECS = 1.2             # silence sent after the gate closes, so Scribe's VAD hears the end and commits
@@ -63,7 +63,7 @@ class Link:
 
 
 async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_threshold_secs: float,
-                 usage=None, wake_audio: list[bytes] = ()) -> None:
+                 usage=None, wake_audio: list[bytes] = (), upload_rms_min: float = UPLOAD_RMS_MIN) -> None:
     """Hear the person for one session, until the frames end or this is cancelled.
 
     `wake_audio` is what the mic heard around the wake word. It is sent ahead of
@@ -99,7 +99,7 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
                 preroll_frames = round(PREROLL_SECS / frame_secs)
                 keep_frames = preroll_frames + len(unsent)  # the wake audio leads the pre-roll, as in Voice1
             rms = numpy.sqrt(numpy.mean(numpy.frombuffer(frame, dtype=numpy.int16).astype(numpy.float64) ** 2))
-            if rms > UPLOAD_RMS_MIN:
+            if rms > upload_rms_min:
                 loud_at = heard_secs
             spoke_up_secs = spoke_up_secs + frame_secs if rms >= TALK_OVER_RMS_MIN else 0.0
             if spoke_up_secs >= TALK_OVER_SECS:

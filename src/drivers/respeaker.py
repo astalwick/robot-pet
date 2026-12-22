@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import struct
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -66,9 +67,12 @@ class ReSpeakerError(RuntimeError):
 RESPEAKER_USB_VID = 0x2886
 RESPEAKER_USB_PID = 0x001E
 USB_VENDOR_DEVICE_IN = 0xC0
+USB_VENDOR_DEVICE_OUT = 0x40
 DOA_CMD_ID = 18
 DOA_RESOURCE_ID = 20
 DOA_RESPONSE_LENGTH = 5
+MIC_BOARD_GAIN_CMD_ID = 0
+MIC_BOARD_GAIN_RESOURCE_ID = 35
 
 
 @dataclass(frozen=True)
@@ -127,6 +131,18 @@ class ReSpeakerDoA:
         import usb.util
 
         usb.util.dispose_resources(self.device)
+
+
+def set_mic_board_gain(gain: float) -> None:
+    """Amplify the mics on the board, before its echo cancellation. The board forgets it when it loses power."""
+    board = ReSpeakerDoA.open()
+    try:
+        board.device.ctrl_transfer(
+            USB_VENDOR_DEVICE_OUT, 0, MIC_BOARD_GAIN_CMD_ID, MIC_BOARD_GAIN_RESOURCE_ID, struct.pack("<f", gain), 1000)
+    except Exception as exc:
+        raise ReSpeakerError(f"Setting the mic board gain failed: {exc}") from exc
+    finally:
+        board.close()
 
 
 def format_sounddevice_devices(kind: str) -> str:

@@ -134,8 +134,9 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
                     tail_secs = 0.0
             else:
                 if uploading and link and tail_secs < TAIL_SECS:
-                    await send(link, [bytes(len(frame))], usage)
                     tail_secs += frame_secs
+                    # Scribe sometimes has the words and never commits them. The last of the silence asks it to.
+                    await send(link, [bytes(len(frame))], usage, commit=tail_secs >= TAIL_SECS)
                 else:
                     uploading = False
                 unsent.append(frame)
@@ -187,14 +188,14 @@ async def receive(link: Link, events: asyncio.Queue) -> None:
             log.warning("scribe: %s", data)
 
 
-async def send(link: Link, frames: list[bytes], usage) -> bool:
+async def send(link: Link, frames: list[bytes], usage, commit: bool = False) -> bool:
     """Upload frames in order. False if the connection failed: they stay unsent for the next one."""
     try:
         for frame in frames:
             await link.ws.send(json.dumps({
                 "message_type": "input_audio_chunk",
                 "audio_base_64": base64.b64encode(frame).decode("ascii"),
-                "commit": False,
+                "commit": commit,
                 "sample_rate": SAMPLE_RATE,
             }))
             if usage is not None:

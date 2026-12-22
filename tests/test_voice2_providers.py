@@ -141,6 +141,11 @@ class SpeechInTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bytes(working.uploaded[:len(speech_and_hold)]), speech_and_hold)
         self.assertEqual(events, [("commit", "Turn left.")])
 
+    async def test_words_scribe_does_not_commit_by_itself_are_asked_for_after_the_silence(self):
+        socket = FakeScribe([(0.5, "partial_transcript", "Turn around.")], commits_when_asked=True)
+        events = await self.listen(tone(1000, 1) + tone(0, 4), socket)
+        self.assertEqual([event[:2] for event in events], [("partial", "Turn around."), ("commit", "Turn around.")])
+
     async def test_words_scribe_never_commits_are_lost_input_and_a_new_connection_hears(self):
         socket = FakeScribe([(0.6, "partial_transcript", "What")])
         fresh = FakeScribe([(1.0, "committed_transcript", "Turn left.")])

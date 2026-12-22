@@ -133,7 +133,7 @@ Three classes hold real concurrent state: `Conversation`, `Speaker` and `Wheels`
 | `("lost_input",)` | Scribe | The person is done speaking. Nothing is replayed. |
 | `("work_ended", request, outcome, by_person)` | Wheels | Note the outcome in the record. Work that ended by itself goes back to its chain. Work the person ended is only recorded: its chain sees it when it next calls the model. |
 
-`scribe.py` has two duties to the loop. It never sends an empty partial or commit. Every run of partials ends in a `commit` or a `lost_input`, on a timeout of its own if Scribe goes silent, so the speaker cannot be held forever.
+`scribe.py` has two duties to the loop. It never sends an empty partial or commit. Every run of partials ends in a `commit` or a `lost_input`, on a timeout of its own if Scribe goes silent, so the speaker cannot be held forever. Scribe sometimes has the words and never commits them, so the last of the silence sent after speech asks it to.
 
 ### Judging words
 

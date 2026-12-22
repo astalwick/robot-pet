@@ -263,10 +263,13 @@ class FakeScribe:
     """Scribe's websocket. A scripted message is sent once enough audio has been uploaded to have heard it.
 
     `script` is a list of (seconds of audio uploaded, message_type, text).
+    With `commits_when_asked`, a request to commit gets the last partial back, as the real one does.
     """
 
-    def __init__(self, script=(), drop_at=None):
+    def __init__(self, script=(), drop_at=None, commits_when_asked=False):
         self.script = list(script)
+        self.commits_when_asked = commits_when_asked
+        self.last_text = ""
         self.drop_at = drop_at      # the connection drops after this much audio
         self.uploaded = bytearray()
         self.inbox = asyncio.Queue()
@@ -278,10 +281,14 @@ class FakeScribe:
     async def send(self, message):
         if self.closed:
             raise websockets.exceptions.ConnectionClosedError(None, None)
-        self.uploaded += base64.b64decode(json.loads(message)["audio_base_64"])
+        message = json.loads(message)
+        self.uploaded += base64.b64decode(message["audio_base_64"])
         while self.script and len(self.uploaded) / 32000 >= self.script[0][0]:
             _secs, kind, text = self.script.pop(0)
             self.inbox.put_nowait(json.dumps({"message_type": kind, "text": text}))
+            self.last_text = text
+        if message["commit"] and self.commits_when_asked:
+            self.inbox.put_nowait(json.dumps({"message_type": "committed_transcript", "text": self.last_text}))
         if self.drop_at is not None and len(self.uploaded) / 32000 >= self.drop_at:
             self.drop()
 

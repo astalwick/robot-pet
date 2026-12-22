@@ -100,6 +100,14 @@ async function openConfig() {
   renderConfigFields();
 }
 
+function changed(section, values) {
+  return Object.keys(values).some((key) => {
+    const saved = section.server[key];
+    // drive's numbers come out of the form as text
+    return typeof saved === 'number' ? Number(values[key]) !== saved : values[key] !== saved;
+  });
+}
+
 async function applyConfig(event) {
   event.preventDefault();
   const error = document.getElementById('config-error');
@@ -130,14 +138,17 @@ async function applyConfig(event) {
   if (!visionResult.ok) messages.push(`Vision: ${visionResult.error}`);
   const voiceResult = await configStore.voice.apply(voiceValues);
   if (!voiceResult.ok) messages.push(`Voice: ${voiceResult.error}`);
-  const driveResult = await configStore.drive.apply(driveValues);
-  if (!driveResult.ok) messages.push(`Drive: ${driveResult.error}`);
-  const sensorsResult = await configStore.sensors.apply(sensorsValues);
-  if (!sensorsResult.ok) messages.push(`Sensors: ${sensorsResult.error}`);
-  // saving restarts the nav bridge, which ends a trip, so only on a change
-  const localization = configStore.localization;
-  if (Object.keys(localizationValues).some((key) => localizationValues[key] !== localization.server[key])) {
-    const localizationResult = await localization.apply(localizationValues);
+  // saving any of these restarts services, which can end a move or a trip, so only on a change
+  if (changed(configStore.drive, driveValues)) {
+    const driveResult = await configStore.drive.apply(driveValues);
+    if (!driveResult.ok) messages.push(`Drive: ${driveResult.error}`);
+  }
+  if (changed(configStore.sensors, sensorsValues)) {
+    const sensorsResult = await configStore.sensors.apply(sensorsValues);
+    if (!sensorsResult.ok) messages.push(`Sensors: ${sensorsResult.error}`);
+  }
+  if (changed(configStore.localization, localizationValues)) {
+    const localizationResult = await configStore.localization.apply(localizationValues);
     if (!localizationResult.ok) messages.push(`Localization: ${localizationResult.error}`);
   }
 

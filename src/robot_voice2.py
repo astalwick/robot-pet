@@ -63,7 +63,9 @@ SESSION_PUBLISH_SECS = 0.2
 QUIET_PUBLISH_SECS = 1.0
 DIRECTION_POLL_SECS = 0.1   # how often the ReSpeaker is asked where the voice is coming from
 ENDING_SECS = 2.0           # the longest a session waits for its stops to be sent and Scribe to close
-WAKE_HANDOFF_FRAMES = round(0.3 * 16000 / MIC_BLOCKSIZE)   # what Scribe is given of the mic from before the wake
+# What Scribe is given of the mic from before the wake: 0.16 s, for a person who runs straight on.
+# The wake fires a little after "Hey Bloop" ends, and any more than this has the end of "Bloop" in it.
+WAKE_HANDOFF_FRAMES = 2
 TIMELINE_SECS = 30.0
 
 log = setup_logging("robot-voice2")

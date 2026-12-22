@@ -55,9 +55,9 @@ def tool(name: str, description: str, /, **parameters: dict) -> dict:
 TOOLS = [
     {"type": "web_search"},
     tool(
-        "stop",
-        "Immediately stop the robot's motion. Use this the moment the person says to stop "
-        "or halt. It cancels any move or trip in progress and ends what you are saying.",
+        "stop_moving",
+        "Stop the wheels at once. It ends any move or trip in progress. Use it when the person wants the robot "
+        "to stop moving. It has nothing to do with talking.",
     ),
     tool(
         "move",
@@ -147,8 +147,8 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
     wheels = conversation.wheels
     arguments = json.loads(arguments)
     match name:
-        case "stop":
-            conversation.halt(request.heard_at)
+        case "stop_moving":     # the wheels only: talking over the robot has already ended its speech
+            wheels.halt(request.heard_at)
             return {"ok": True, "stopped": True}
         case "move" | "turn":
             return await drive(wheels, request, name, **arguments)

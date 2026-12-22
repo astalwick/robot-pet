@@ -37,7 +37,7 @@ class Voice2Config:
     output_device: str = "XVF3800"
     sample_rate: int = 16000
     capture_channels: int = 6
-    capture_channel_index: int = 1
+    capture_channel_index: int = 0      # the mic board's most echo-cancelled channel
     output_channels: int = 1
     input_gain: float = 1.0
     output_gain: float = 1.0
@@ -124,11 +124,14 @@ VOICE2_FIELDS = (
 
 
 def seed_voice2_config(path: str = DEFAULT_CONFIG_PATH, voice1_path: str = VOICE1_CONFIG_PATH) -> None:
-    """On Voice2's first start, take Voice1's settings. Voice1's file is only read."""
+    """On Voice2's first start, take Voice1's settings, but not its mic channel. Voice1's file is only read."""
     if Path(path).exists():
         return
     voice1 = load_voice_config(voice1_path)
-    values = voice1.to_dict() | {"wake_word_enabled": voice1.enabled and voice1.wake_word_enabled}
+    values = voice1.to_dict() | {
+        "wake_word_enabled": voice1.enabled and voice1.wake_word_enabled,
+        "capture_channel_index": Voice2Config.capture_channel_index,
+    }
     save_voice2_config(Voice2Config.from_dict(values), path)
 
 

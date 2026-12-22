@@ -147,7 +147,7 @@ Three classes hold real concurrent state: `Conversation`, `Speaker` and `Wheels`
 
 A final with more words than the stop ("stop, go to the kitchen instead") is an ordinary request, and taking the wheels for the kitchen ends whatever they were doing.
 
-The model also has a `stop` tool for phrasing the table misses. It calls `conversation.halt(request.heard_at)`.
+The model also has a `stop_moving` tool for phrasing the table misses. It calls `wheels.halt(request.heard_at)`, so it stops the wheels and leaves speech alone: talking over the robot has already ended what it was saying. When this tool ended speech as well, the model used it after an interruption and silenced its own new answer (heard twice on 2026-12-21).
 
 There is no echo filter. The ReSpeaker cancels the robot's own voice in hardware, as it does for Voice1, where the software echo check has always been switched off. If the robot hears itself in the room, see the in-room echo cases in the verification plan.
 
@@ -331,7 +331,7 @@ Everything else under `src/voice`, and `robot_voice`, is off limits. A test read
 
 **Switching.** The dashboard writes the selector and restarts `robot-voice.service`. Voice2 halts on the way down. Voice1 leaves an open trip running when its service stops, as it does today.
 
-**Settings.** Voice2 has its own file, `/home/pi/.config/robot-pet/voice2.json`, seeded on first start from `voice.json`: devices, gains, capture channel, wake settings, chimes, personality, voice and model. Voice1's file is never written by Voice2. The dashboard shows and saves the settings of the engine that is running.
+**Settings.** Voice2 has its own file, `/home/pi/.config/robot-pet/voice2.json`, seeded on first start from `voice.json`: devices, gains, wake settings, chimes, personality, voice and model. Voice1's file is never written by Voice2. The capture channel is not taken from Voice1. Voice2 listens to channel 0, the mic board's most echo-cancelled one: on Bloop, channel 1 let enough of the robot's voice through for Scribe to make sentences of it, and channel 0 let through almost none. The dashboard shows and saves the settings of the engine that is running.
 
 **Recording.** With "Record conversations" on (it is off by default), the service keeps the last 10 minutes of conversation in memory: the mic audio as Voice2 heard it, Scribe's words, when the robot was talking and what was cut off. Waiting for the wake word is not recorded. Nothing is written on the robot, and a restart wipes it. `scripts/grab_voice_recording.py` copies it to `data/voice-recordings`, so bad behaviour can become a test. Clips are committed only with Arlen's yes.
 

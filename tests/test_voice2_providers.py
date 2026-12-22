@@ -463,12 +463,19 @@ class ChainTest(ChainCase):
         self.assertEqual(self.audio.heard, ["Bye for now."])
         self.assertEqual(len(self.model.calls), 1)      # not asked what comes next
 
-    async def test_the_stop_tool_halts_both_receivers(self):
-        self.answer("Hold on", called("stop"), [])
+    async def test_the_stop_moving_tool_halts_both_receivers(self):
+        self.answer("Hold on", called("stop_moving"), [])
         self.hear("commit", "Hold on a second.")
         await self.until(lambda: len(self.robot.sent) == 2)
         self.assertEqual(sorted(self.robot.names()), ["nav_stop", "stop"])
         self.assertTrue(all(message["heard_at"] == 1 for message in self.robot.sent))
+
+    async def test_stop_moving_silences_nothing(self):
+        """From Bloop's recording of 2026-12-21: asked for a new story after a stop, the model stopped again and lost it."""
+        self.answer("different story", said("A fox found a key.") + called("stop_moving"), said("It fit a door."))
+        self.hear("commit", "Okay, stop.")
+        self.hear("commit", "Tell me a different story, please.")
+        await self.until(lambda: self.audio.heard == ["A fox found a key.", "It fit a door."])
 
     async def test_two_questions_close_together_are_both_answered(self):
         self.answer("battery", said("Eighty percent."))

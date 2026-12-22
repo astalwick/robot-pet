@@ -78,6 +78,11 @@ class SeedingTest(unittest.TestCase):
         self.assertEqual((config.wake_word_enabled, config.output_gain, config.personality), (True, 1.7, "pirate"))
         self.assertEqual(Path(self.voice1).read_bytes(), before)
 
+    def test_voice1s_mic_channel_is_not_taken(self):
+        save_voice_config(VoiceConfig(capture_channel_index=1), self.voice1)
+        seed_voice2_config(self.voice2, self.voice1)
+        self.assertEqual(load_voice2_config(self.voice2).capture_channel_index, 0)
+
     def test_voice1_switched_off_seeds_voice2_off(self):
         save_voice_config(VoiceConfig(enabled=False, wake_word_enabled=True), self.voice1)
         seed_voice2_config(self.voice2, self.voice1)

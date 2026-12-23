@@ -1,7 +1,7 @@
 """The recording: the last few minutes of conversation, kept in memory so bad behaviour can become a test.
 
-It holds what Voice2 heard and what it made of it. Nothing is written to disk
-on the robot, so a restart wipes it. `scripts/grab_voice_recording.py` fetches it.
+It holds what Voice2 heard and what it made of it. The recording is never written
+to disk on the robot, so a restart wipes it. `scripts/grab_voice_recording.py` fetches it.
 """
 
 from __future__ import annotations

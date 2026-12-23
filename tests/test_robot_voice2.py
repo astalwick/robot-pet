@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -130,12 +131,14 @@ class FakeDetector:
         self.fire_count = 0
         self.last_fire_at = 0.0
         self.resets = 0
+        self.frames_checked = 0
         self.wake = False
 
     def load(self):
         return "hey_bloop"
 
     def check(self, frame):
+        self.frames_checked += 1
         fired, self.wake = self.wake, False
         self.fire_count += fired
         return fired
@@ -173,6 +176,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.board_gains = []
         for name, value in {
             "robot_voice2.POLL_SECS": 0.02,
+            "robot_voice2.WAKE_CLIPS_DIR": os.path.join(folder, "wake-clips"),
             "robot_voice2.RETRY_SECS": 0.05,
             "robot_voice2.LOOK_SECS": 0.004,
             "robot_voice2.QUIET_PUBLISH_SECS": 0.02,
@@ -273,6 +277,18 @@ class WakeAndSessionTest(ServiceTest):
         await self.awake()
         self.assertEqual(self.service.conversation.record, [])
         self.assertEqual(len(RoomAudio.opened), 1)
+
+    async def test_every_wake_is_saved_with_the_two_seconds_before_it(self):
+        await self.armed()
+        await self.until(lambda: self.service.detector.frames_checked >= robot_voice2.WAKE_CLIP_FRAMES)
+        await self.awake()
+        clip, = Path(robot_voice2.WAKE_CLIPS_DIR).iterdir()
+        with wave.open(str(clip)) as wav:
+            self.assertEqual((wav.getframerate(), wav.getnframes()), (16000, 32000))
+
+    async def test_a_wake_clip_that_cannot_be_saved_does_not_stop_the_wake(self):
+        Path(robot_voice2.WAKE_CLIPS_DIR).touch()     # a file where the folder should be
+        await self.awake()
 
     async def test_talk_now_starts_without_a_chime_and_end_session_ends_it(self):
         await self.armed()

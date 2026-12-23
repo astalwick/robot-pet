@@ -18,6 +18,7 @@ import os
 import signal
 import statistics
 import time
+import wave
 from collections import deque
 from contextlib import aclosing, suppress
 from dataclasses import replace
@@ -51,7 +52,7 @@ from voice.turn_policy import pcm16_rms
 from voice.wakeword import WakeWordDetector
 from voice2 import chain, flash, scribe, tools
 from voice2.conversation import Conversation
-from voice2.recording import Recording
+from voice2.recording import SAMPLE_RATE, Recording
 from voice2.speaker import Speaker
 from voice2.usage import UsageTotals, cost_snapshot
 from voice2.wheels import Wheels
@@ -66,6 +67,9 @@ ENDING_SECS = 2.0           # the longest a session waits for its stops to be se
 # What Scribe is given of the mic from before the wake: 0.16 s, for a person who runs straight on.
 # The wake fires a little after "Hey Bloop" ends, and any more than this has the end of "Bloop" in it.
 WAKE_HANDOFF_FRAMES = 2
+# Every wake is written to disk with the 2 s of mic before it, to learn what wakes the robot by mistake.
+WAKE_CLIP_FRAMES = 25
+WAKE_CLIPS_DIR = "/home/pi/.config/robot-pet/wake-clips"
 TIMELINE_SECS = 30.0
 
 log = setup_logging("robot-voice2")
@@ -265,7 +269,7 @@ class RobotVoice2Service:
 
     async def wait_for_wake(self, audio) -> list[bytes]:
         """Wait for the wake word or the dashboard's talk now. Returns the mic audio around the wake word, if that was it."""
-        recent: deque[bytes] = deque(maxlen=WAKE_HANDOFF_FRAMES)
+        recent: deque[bytes] = deque(maxlen=WAKE_CLIP_FRAMES)
         self.talk_now.clear()
         self.armed = True
         try:
@@ -276,7 +280,8 @@ class RobotVoice2Service:
                         return []
                     if self.detector.check(frame):
                         log.info("wake detected score=%.4f", self.detector.last_score)
-                        return list(recent)
+                        save_wake_clip(b"".join(recent), self.detector.last_score)
+                        return list(recent)[-WAKE_HANDOFF_FRAMES:]
         finally:
             self.armed = False
         raise RuntimeError("the mic stopped")
@@ -530,6 +535,20 @@ async def play_chime(audio, path: str | None) -> None:
         await audio.play_wav(path)
     except Exception as exc:
         log.warning("chime failed: %s", exc)
+
+
+def save_wake_clip(audio: bytes, score: float) -> None:
+    """Named by when it was heard and its score, such as 2026-12-22-073610-0.52.wav."""
+    path = Path(WAKE_CLIPS_DIR) / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{score:.2f}.wav"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(path), "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(SAMPLE_RATE)
+            wav.writeframes(audio)
+    except OSError:
+        log.exception("the wake clip was not saved")    # a full disk must not stop the robot waking
 
 
 async def end(task: asyncio.Task) -> None:

@@ -95,9 +95,24 @@ Drive tuning defaults are loaded from `/home/pi/.config/robot-pet/drive_tuning.j
 ## Controls
 
 - Left stick Y: forward/back. Forward is `-ABS_Y`.
-- Left stick X: turn. Right turn is `ABS_X`. Steering builds gently from the deadzone, so a slightly crooked push still drives straight.
-- RB (R1): deadman. Motion is zero unless RB is held.
+- RB (R1): deadman. The wheels stay still unless RB is held. The head moves without it.
 - LB (L1): turbo mode while held.
+- Left and right trigger (L2, R2): roll the head to its left and right.
+
+"Two-stick driving" in the web dashboard's drive config picks what the rest does:
+
+| | Off (the default) | On |
+|---|---|---|
+| Turn | left stick X | right stick X |
+| Pan and tilt the head | right stick | D-pad |
+
+With one stick, steering builds gently from the deadzone, so a slightly crooked push still drives straight.
+
+## Head
+
+`src/drivers/head.py` moves the head's three SC09 servos. A joint starts moving when its stick or trigger passes halfway, at 60 degrees a second, and stays where it is when you let go. It stops by itself at pan 120 degrees each way, roll 25 degrees each way, and tilt 65 up or 40 down. A joint is limp after power-on until it is first moved.
+
+The servos only have power while the controller is connected. Turning the controller off cuts it within about a second.
 
 The mixer matches the working speed diagnostic:
 

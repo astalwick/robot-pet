@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gamepad teleop: reads controller input and publishes body twists for robot-motion.
+"""Gamepad teleop: reads controller input, publishes body twists for robot-motion and moves the head.
 
 The runner computes wheel QPPS targets exactly as before (deadzone, turn scale,
 turbo) and hands the equivalent body twist to an injected publisher. The ROS
@@ -20,6 +20,7 @@ from control.commands import MotionCommand
 from control.differential_drive import DifferentialDriveMixer, wheel_qpps_to_body_twist
 from control.teleop import GamepadTeleopPolicy
 from drivers.controller import ControllerDriver
+from drivers.head import HeadDriver
 from lib.log import setup_logging
 from telemetry.messages import (
     controller_message,
@@ -55,6 +56,7 @@ class GamepadTeleopRunner:
         config: TeleopConfig,
         twist_publisher: Callable[[MotionCommand], None],
         controller_factory: Callable[[], Any] | None = None,
+        head: HeadDriver | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         telemetry_publisher: Callable[[str, dict[str, Any]], bool] = publish_message,
@@ -62,12 +64,15 @@ class GamepadTeleopRunner:
         self.config = config
         self.twist_publisher = twist_publisher
         self.controller_factory = controller_factory or self._controller_factory
+        self.head = head or HeadDriver()
         self.sleep = sleep
         self.clock = clock
         self.telemetry_publisher = telemetry_publisher
         self.policy = GamepadTeleopPolicy(
             left_stick_deadzone=config.drive_tuning.left_stick_deadzone,
+            right_stick_deadzone=config.drive_tuning.right_stick_deadzone,
             turn_scale=config.drive_tuning.turn_scale,
+            two_sticks=config.drive_tuning.two_sticks,
         )
         self.mixer = DifferentialDriveMixer(
             qpps=config.qpps,
@@ -155,6 +160,8 @@ class GamepadTeleopRunner:
                 self.twist_publisher(wheel_qpps_to_body_twist(target.left_qpps, target.right_qpps))
             last_target_was_zero = target_is_zero
 
+            self.head.steer(self.policy.head_from_state(controller.state))
+
             cycle_elapsed = self.clock() - cycle_started
             if (
                 cycle_elapsed > COMMAND_LOOP_STALL_SECONDS
@@ -168,6 +175,7 @@ class GamepadTeleopRunner:
 
         # One zero twist, then silence: robot-motion's deadman is the backstop.
         self.twist_publisher(MotionCommand(linear_x=0.0, angular_z=0.0))
+        self.head.steer((0, 0, 0))
         if disconnected.is_set():
             reason = controller.disconnect_reason or "controller disconnected"
             self._set_drive_state("controller_lost", reason)

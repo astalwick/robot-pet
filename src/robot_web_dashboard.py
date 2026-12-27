@@ -673,7 +673,12 @@ def drive_tuning_payload(tuning: DriveTuning) -> dict[str, Any]:
     return {
         "values": tuning.to_dict(),
         "fields": [
-            {"key": key, "label": label, "help": help_text}
+            {
+                "key": key,
+                "label": label,
+                "help": help_text,
+                "type": "boolean" if key == "two_sticks" else "number",
+            }
             for key, label, help_text in TUNING_FIELDS
         ],
     }

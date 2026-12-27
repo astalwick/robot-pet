@@ -163,6 +163,9 @@ plan_service_restarts() {
       src/drivers/range.py)
         want_restart robot-sensors.service
         ;;
+      src/drivers/head.py)
+        want_restart gamepad-teleop.service
+        ;;
       src/drivers/ups_hat_e.py)
         want_restart robot-pi-battery.service
         ;;

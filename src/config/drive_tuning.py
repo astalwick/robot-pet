@@ -30,6 +30,7 @@ class DriveTuning:
     left_stick_deadzone: float = 0.15
     right_stick_deadzone: float = 0.15
     qpps_slew_limit: float = 5000.0
+    two_sticks: bool = False
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "DriveTuning":
@@ -49,9 +50,10 @@ class DriveTuning:
                 1.0,
             ),
             qpps_slew_limit=clamp(float(values.get("qpps_slew_limit", defaults.qpps_slew_limit)), 100.0, 50000.0),
+            two_sticks=bool(values.get("two_sticks", defaults.two_sticks)),
         )
 
-    def to_dict(self) -> dict[str, float]:
+    def to_dict(self) -> dict[str, float | bool]:
         return asdict(self)
 
 
@@ -62,6 +64,7 @@ TUNING_FIELDS = (
     ("left_stick_deadzone", "Left stick deadzone", "0.15"),
     ("right_stick_deadzone", "Right stick deadzone", "0.15"),
     ("qpps_slew_limit", "QPPS slew", "encoder counts/sec/sec"),
+    ("two_sticks", "Two-stick driving", "on: right stick steers, D-pad moves the head. off: left stick drives, right stick moves the head"),
 )
 
 

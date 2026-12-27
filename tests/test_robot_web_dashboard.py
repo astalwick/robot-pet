@@ -314,6 +314,24 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.status, 200)
         restart.assert_not_called()
 
+    async def test_two_stick_driving_is_a_checkbox_that_saves(self):
+        async with self.client.get("/config/drive") as resp:
+            payload = await resp.json()
+        types = {field["key"]: field["type"] for field in payload["fields"]}
+        self.assertEqual(types["two_sticks"], "boolean")
+        self.assertEqual(types["speed_scale"], "number")
+
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with (
+            mock.patch("robot_web_dashboard.restart_gamepad_teleop", return_value=done) as restart,
+            mock.patch("robot_web_dashboard.restart_robot_motion", return_value=done),
+        ):
+            async with self.client.post("/config/drive", json={"two_sticks": True}) as resp:
+                self.assertEqual(resp.status, 200)
+        restart.assert_called_once()
+        with open(self.drive_tuning_config_path) as file_obj:
+            self.assertIs(json.load(file_obj)["two_sticks"], True)
+
     async def test_post_config_localization_saves_and_restarts_the_nav_bridge(self):
         self.state.localization_config_path = os.path.join(self.tmpdir.name, "localization.json")
         done = subprocess.CompletedProcess([], 0, "", "")

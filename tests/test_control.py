@@ -35,6 +35,23 @@ class GamepadTeleopPolicyTest(unittest.TestCase):
             state = SimpleNamespace(left_stick_y=-1.0, left_stick_x=stick, rb=True)
             self.assertAlmostEqual(policy.motion_from_state(state).angular_z, turn)
 
+    def test_two_sticks_turn_with_the_right_stick_only(self):
+        policy = GamepadTeleopPolicy(right_stick_deadzone=0.15, two_sticks=True)
+        for stick, turn in ((0.1, 0.0), (0.5, 0.5), (-1.0, -1.0)):
+            state = SimpleNamespace(left_stick_y=-1.0, left_stick_x=0.8, right_stick_x=stick, rb=True)
+            self.assertEqual(policy.motion_from_state(state), MotionCommand(1.0, turn))
+
+    def test_head_uses_the_right_stick_or_the_dpad_and_never_needs_rb(self):
+        state = SimpleNamespace(
+            right_stick_x=0.9, right_stick_y=-0.9, dpad_x=-1, dpad_y=1, left_trigger=0.0, right_trigger=1.0, rb=False
+        )
+        self.assertEqual(GamepadTeleopPolicy().head_from_state(state), (1, -1, 1))
+        self.assertEqual(GamepadTeleopPolicy(two_sticks=True).head_from_state(state), (-1, -1, -1))
+
+    def test_head_ignores_a_stick_that_is_barely_pushed(self):
+        state = SimpleNamespace(right_stick_x=0.4, right_stick_y=-0.4, left_trigger=0.4, right_trigger=0.0)
+        self.assertEqual(GamepadTeleopPolicy().head_from_state(state), (0, 0, 0))
+
     def test_deadzone_zeroes_small_stick_noise(self):
         policy = GamepadTeleopPolicy(left_stick_deadzone=0.20)
         state = SimpleNamespace(left_stick_y=-0.15, left_stick_x=0.09, rb=True)

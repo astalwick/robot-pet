@@ -133,6 +133,34 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertIn((250, 250), motion.commands)
         self.assertIn((0, 0), motion.commands)
 
+    def test_two_stick_setting_steers_with_the_right_stick(self):
+        state = controller_state(left_stick_x=1.0, right_stick_x=-1.0, rb=True)
+        motion = FakeMotion()
+        runner = GamepadTeleopRunner(
+            TeleopConfig(qpps=1000, drive_tuning=DriveTuning(two_sticks=True)),
+            twist_publisher=motion.publish,
+            sleep=lambda _seconds: runner.request_stop(),
+        )
+
+        runner._run_connected(FakeController(state))
+
+        self.assertEqual(motion.commands[0], (-250, 250))
+
+    def test_head_stops_when_the_controller_is_lost(self):
+        controller = FakeController(controller_state(right_stick_x=1.0))
+        head = SimpleNamespace(steered=[])
+        head.steer = head.steered.append
+        runner = GamepadTeleopRunner(
+            fast_config(),
+            twist_publisher=FakeMotion().publish,
+            head=head,
+            sleep=lambda _seconds: controller.on_disconnect(),
+        )
+
+        runner._run_connected(controller)
+
+        self.assertEqual(head.steered, [(1, 0, 0), (0, 0, 0)])
+
     def test_idle_controller_goes_quiet_after_one_zero(self):
         # twist_mux hands /cmd_vel to whoever spoke last, so a paired but idle
         # controller must not keep publishing zeros over Nav2.

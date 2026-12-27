@@ -1,0 +1,96 @@
+"""
+Head driver: three Waveshare SC09 servos through the Bus Servo Adapter (A), over USB.
+
+The servos stick and hop when they are fed slow or tiny moves. So a joint gets one
+command to glide all the way to its limit, and another to hold where it is.
+"""
+
+from lib.log import setup_logging
+
+
+log = setup_logging("head")
+
+PORT = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14113391-if00"
+REPLY_TIMEOUT_SECONDS = 0.01  # short, because the gamepad loop waits for it
+
+# Servo ID, lowest and highest angle. Every limit was reached on the real head.
+JOINTS = (
+    (1, -120, 120),  # pan: plus is the head's right
+    (2, -25, 25),  # roll: plus is the head's left
+    (3, -40, 65),  # tilt: plus is up
+)
+
+READ, WRITE = 2, 3
+
+# Addresses from https://docs.waveshare.com/Memory_Map_Explanation/SC_Servo_Memory_Map_Explanation
+TORQUE = 40
+TARGET = 42  # position, time and speed, two bytes each, high byte first
+POSITION = 56
+
+MIDDLE = 511
+STEPS_PER_DEGREE = 1024 / 300
+SPEED = round(60 * STEPS_PER_DEGREE)  # 60 degrees a second. Below 45 the servos start to stick.
+
+
+class HeadDriver:
+    def __init__(self):
+        self.port = None
+        self.directions = [0, 0, 0]
+        self.answering = True
+
+    def steer(self, directions):
+        """Move pan, roll and tilt: 1 toward the highest angle, -1 toward the lowest, 0 to stay put.
+
+        Call it over and over: only changes are sent, and a change that fails is sent again next time.
+        """
+        for joint, direction in enumerate(directions):
+            if direction == self.directions[joint]:
+                continue
+            try:
+                self._steer_joint(joint, direction)
+            except OSError as exc:  # pyserial's errors are OSErrors too
+                if self.answering:
+                    log.warning("head isn't answering: %s", exc)
+                self.answering = False
+                continue
+            self.directions[joint] = direction
+            if not self.answering:
+                log.info("head is answering again")
+            self.answering = True
+
+    def _steer_joint(self, joint, direction):
+        servo_id, lowest, highest = JOINTS[joint]
+        if direction == 0:
+            position = self._send(servo_id, READ, POSITION, 2)
+        else:
+            limit = highest if direction > 0 else lowest
+            position = round(MIDDLE + limit * STEPS_PER_DEGREE).to_bytes(2, "big")
+        self._send(servo_id, WRITE, TARGET, *position, 0, 0, *SPEED.to_bytes(2, "big"))
+        self._send(servo_id, WRITE, TORQUE, 1)
+
+    def _send(self, servo_id, instruction, *values):
+        """Send one command and return the data in the servo's reply."""
+        body = bytes([servo_id, len(values) + 2, instruction, *values])
+        try:
+            if self.port is None:
+                import serial
+
+                self.port = serial.Serial(PORT, 1_000_000, timeout=REPLY_TIMEOUT_SECONDS, write_timeout=REPLY_TIMEOUT_SECONDS)
+            self.port.reset_input_buffer()
+            self.port.write(b"\xff\xff" + body + bytes([~sum(body) & 0xFF]))
+            header = self.port.read(4)
+            rest = self.port.read(header[3]) if len(header) == 4 else b""
+        except OSError:
+            self.cleanup()  # unplugged: open it afresh next time
+            raise
+
+        if not rest or header[:3] != bytes([0xFF, 0xFF, servo_id]) or len(rest) != header[3]:
+            raise OSError(f"no answer from servo {servo_id}")
+        if ~sum(header[2:] + rest[:-1]) & 0xFF != rest[-1]:
+            raise OSError(f"garbled answer from servo {servo_id}")
+        return rest[1:-1]
+
+    def cleanup(self):
+        if self.port is not None:
+            self.port.close()
+            self.port = None

@@ -19,12 +19,13 @@ class DriveTuningConfigTest(unittest.TestCase):
     def test_save_and_load_round_trip(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             path = os.path.join(tmpdir, "drive_tuning.json")
-            save_drive_tuning(DriveTuning(speed_scale=0.3, left_stick_deadzone=0.2), path)
+            save_drive_tuning(DriveTuning(speed_scale=0.3, left_stick_deadzone=0.2, two_sticks=True), path)
 
             tuning = load_drive_tuning(path)
 
         self.assertEqual(tuning.speed_scale, 0.3)
         self.assertEqual(tuning.left_stick_deadzone, 0.2)
+        self.assertTrue(tuning.two_sticks)
 
     def test_malformed_file_raises_clear_config_error(self):
         with tempfile.TemporaryDirectory() as tmpdir:

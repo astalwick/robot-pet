@@ -348,7 +348,8 @@ class DriveTuningModal(ModalScreen[DriveTuning | None]):
         except ValueError:
             self.query_one("#config-error", Static).update("Enter numeric values before pressing OK.")
             return
-        self.dismiss(DriveTuning.from_dict(values))
+        # Keep the settings this form doesn't show, like two-stick driving.
+        self.dismiss(DriveTuning.from_dict(self.tuning.to_dict() | values))
 
 
 class RobotDashboard(App):

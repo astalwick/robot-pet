@@ -98,6 +98,7 @@ Drive tuning defaults are loaded from `/home/pi/.config/robot-pet/drive_tuning.j
 - RB (R1): deadman. The wheels stay still unless RB is held. The head moves without it.
 - LB (L1): turbo mode while held.
 - Left and right trigger (L2, R2): roll the head to its left and right.
+- Create (Back): bring the head back to center. A tap is enough, and moving the head takes over.
 
 "Two-stick driving" in the web dashboard's drive config picks what the rest does:
 
@@ -107,6 +108,19 @@ Drive tuning defaults are loaded from `/home/pi/.config/robot-pet/drive_tuning.j
 | Pan and tilt the head | right stick | D-pad |
 
 With one stick, steering builds gently from the deadzone, so a slightly crooked push still drives straight.
+
+The face buttons change Bloop's eyes. A tap shows a random expression from the button's group, never the same one twice in a row, and it stays until the next. Holding the button for a quarter of a second plays a reaction instead.
+
+| Button | Tap | Hold |
+|---|---|---|
+| Cross (A) | happy, excited, laughing, loving, playful or proud | yes |
+| Circle (B) | angry, annoyed, suspicious or bored | no |
+| Triangle (Y) | curious, listening, thinking, confused or surprised | celebrate |
+| Square (X) | sad, scared, embarrassed, pleading or sleepy | dizzy |
+
+Options (Start) goes back to neutral.
+
+The groups are in `src/control/expression_buttons.py`.
 
 ## Head
 

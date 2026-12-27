@@ -41,6 +41,7 @@ class HeadDriver:
 
     def steer(self, directions):
         """Move pan, roll and tilt: 1 toward the highest angle, -1 toward the lowest, 0 to stay put.
+        "center" moves a joint to its middle. It carries on there by itself if 0 comes next.
 
         Call it over and over: only changes are sent, and a change that fails is sent again next time.
         """
@@ -60,10 +61,15 @@ class HeadDriver:
             self.answering = True
 
     def _steer_joint(self, joint, direction):
+        if direction == 0 and self.directions[joint] == "center":
+            return
+
         servo_id, lowest, highest = JOINTS[joint]
         lowest = round(MIDDLE + lowest * STEPS_PER_DEGREE)
         highest = round(MIDDLE + highest * STEPS_PER_DEGREE)
-        if direction == 0:
+        if direction == "center":
+            target = MIDDLE
+        elif direction == 0:
             position = int.from_bytes(self._send(servo_id, READ, POSITION, 2), "big")
             target = max(lowest, min(highest, position + self.directions[joint] * COAST))
         else:

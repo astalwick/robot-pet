@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from config.drive_tuning import DriveTuning
 from control.differential_drive import body_twist_to_wheel_qpps
 from gamepad_teleop import GamepadTeleopRunner, TeleopConfig
+from telemetry.paths import DEFAULT_EYES_SOCKET
 
 logging.getLogger("gamepad-teleop").disabled = True
 
@@ -208,6 +209,31 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
 
         # one zero from the loop, one from the stop on the way out
         self.assertEqual(motion.commands, [(0, 0), (0, 0)])
+
+    def test_holding_a_face_button_sends_a_reaction_to_the_eyes(self):
+        sent = []
+        now = 0.0
+
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+            if now > 1:
+                runner.request_stop()
+
+        def publish(socket_path, message):
+            if socket_path == DEFAULT_EYES_SOCKET:
+                sent.append(message)
+            return True
+
+        runner = GamepadTeleopRunner(
+            fast_config(),
+            twist_publisher=FakeMotion().publish,
+            sleep=sleep,
+            clock=lambda: now,
+            telemetry_publisher=publish,
+        )
+        runner._run_connected(FakeController(controller_state(x=True)))
+        self.assertEqual(sent, [{"cmd": "dizzy"}])
 
     def test_disconnect_sends_zero_speed(self):
         state = controller_state(left_stick_y=-1.0, left_stick_x=0.0, rb=True, lb=False)

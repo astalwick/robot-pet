@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from robot_eyes import Eyes, answer, serve
-from telemetry.socket_client import send_voice_command
+from telemetry.socket_client import publish_message, send_voice_command
 
 
 class FakePort:
@@ -105,6 +105,8 @@ class RobotEyesTest(unittest.TestCase):
             threading.Thread(target=serve, args=(self.eyes, server), daemon=True).start()
             self.assertEqual(send_voice_command(path, {"cmd": "happy"})["expression"], "happy")
             self.assertFalse(send_voice_command(path, {"cmd": "nope"})["ok"])
+            self.assertTrue(publish_message(path, {"cmd": "sad"}))  # hangs up without waiting
+            self.assertEqual(send_voice_command(path, {"cmd": "status"})["expression"], "sad")
 
 
 if __name__ == "__main__":

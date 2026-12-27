@@ -94,4 +94,5 @@ If something is wrong, `ok` is false and `error` says why:
 - The last command wins. The service has no priorities and never picks an expression itself.
 - If the eyes are unplugged and come back, they get their last expression, talking and sleep back.
 - Nothing sets `talking` yet. The voice should turn it on when it starts to speak and off when it stops.
-- A new expression goes in `firmware/eyes/src/expressions.cpp` and in the table above. The service needs no change.
+- A new expression goes in `firmware/eyes/src/expressions.cpp` and in the table above, and on a
+  controller button in `src/control/expression_buttons.py`. The service needs no change.

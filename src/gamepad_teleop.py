@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gamepad teleop: reads controller input, publishes body twists for robot-motion and moves the head.
+"""Gamepad teleop: reads controller input, publishes body twists for robot-motion, moves the head and changes the eyes.
 
 The runner computes wheel QPPS targets exactly as before (deadzone, turn scale,
 turbo) and hands the equivalent body twist to an injected publisher. The ROS
@@ -18,6 +18,7 @@ from typing import Any
 from config.drive_tuning import DEFAULT_CONFIG_PATH, DEFAULT_QPPS, DriveTuning, DriveTuningConfigError, load_drive_tuning
 from control.commands import MotionCommand
 from control.differential_drive import DifferentialDriveMixer, wheel_qpps_to_body_twist
+from control.expression_buttons import ExpressionButtons
 from control.teleop import GamepadTeleopPolicy
 from drivers.controller import ControllerDriver
 from drivers.head import HeadDriver
@@ -30,7 +31,7 @@ from telemetry.messages import (
     link_loop_message,
     motor_battery_message,
 )
-from telemetry.paths import DEFAULT_PUBLISH_SOCKET
+from telemetry.paths import DEFAULT_EYES_SOCKET, DEFAULT_PUBLISH_SOCKET
 from telemetry.socket_client import publish_message
 
 
@@ -134,6 +135,7 @@ class GamepadTeleopRunner:
         next_status_at = 0.0
         stop_reason = None
         last_target_was_zero = False
+        expression_buttons = ExpressionButtons()
         self._set_drive_state("driving")
 
         while not self.stop_requested and not disconnected.is_set():
@@ -165,6 +167,10 @@ class GamepadTeleopRunner:
             last_target_was_zero = target_is_zero
 
             self.head.steer(self.policy.head_from_state(controller.state))
+
+            eyes_command = expression_buttons.update(controller.state, now)
+            if eyes_command and not self.telemetry_publisher(DEFAULT_EYES_SOCKET, {"cmd": eyes_command}):
+                log.warning("robot-eyes didn't take %s", eyes_command)
 
             cycle_elapsed = self.clock() - cycle_started
             if (

@@ -77,6 +77,21 @@ class HeadDriverTest(unittest.TestCase):
         self.head.steer((0, 0, 0))
         self.assertEqual(self.port.targets, {1: 600 + COAST, 3: 500 - COAST})
 
+    def test_centering_carries_on_after_the_button_is_released(self):
+        self.port.positions = {1: steps(90), 2: steps(-20), 3: steps(50)}
+        self.head.steer(("center", "center", "center"))
+        self.head.steer((0, 0, 0))
+        self.assertEqual(self.port.targets, {1: MIDDLE, 2: MIDDLE, 3: MIDDLE})
+        self.assertEqual(self.port.torque_on, {1, 2, 3})
+
+    def test_steering_takes_over_from_centering(self):
+        self.head.steer(("center", "center", "center"))
+        self.head.steer((1, 0, 0))
+        self.assertEqual(self.port.targets, {1: steps(120), 2: MIDDLE, 3: MIDDLE})
+        self.port.positions[1] = 600
+        self.head.steer((0, 0, 0))
+        self.assertEqual(self.port.targets, {1: 600 + COAST, 2: MIDDLE, 3: MIDDLE})
+
     def test_letting_go_near_a_limit_never_goes_past_it(self):
         self.head.steer((1, 0, 0))
         self.port.positions[1] = steps(119)

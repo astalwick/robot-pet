@@ -131,8 +131,8 @@ def serve(eyes: Eyes, server: socket.socket) -> None:
             try:
                 line = client.makefile("rb").readline()
                 client.sendall(encode_json_line(answer(eyes, line)))
-            except OSError as error:
-                log.warning("a program hung up early: %s", error)
+            except OSError:
+                pass  # it hung up without waiting for the reply, which is fine
 
 
 def main() -> None:

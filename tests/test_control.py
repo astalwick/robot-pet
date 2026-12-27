@@ -13,6 +13,7 @@ from control.differential_drive import (
     wheel_qpps_to_body_twist,
 )
 from control.teleop import GamepadTeleopPolicy
+from drivers.controller import ControllerState
 from robot_model import ENCODER_COUNTS_PER_METER, TRACK_WIDTH_METERS
 
 
@@ -42,15 +43,17 @@ class GamepadTeleopPolicyTest(unittest.TestCase):
             self.assertEqual(policy.motion_from_state(state), MotionCommand(1.0, turn))
 
     def test_head_uses_the_right_stick_or_the_dpad_and_never_needs_rb(self):
-        state = SimpleNamespace(
-            right_stick_x=0.9, right_stick_y=-0.9, dpad_x=-1, dpad_y=1, left_trigger=0.0, right_trigger=1.0, rb=False
-        )
+        state = ControllerState(right_stick_x=0.9, right_stick_y=-0.9, dpad_x=-1, dpad_y=1, right_trigger=1.0)
         self.assertEqual(GamepadTeleopPolicy().head_from_state(state), (1, -1, 1))
         self.assertEqual(GamepadTeleopPolicy(two_sticks=True).head_from_state(state), (-1, -1, -1))
 
     def test_head_ignores_a_stick_that_is_barely_pushed(self):
-        state = SimpleNamespace(right_stick_x=0.4, right_stick_y=-0.4, left_trigger=0.4, right_trigger=0.0)
+        state = ControllerState(right_stick_x=0.4, right_stick_y=-0.4, left_trigger=0.4)
         self.assertEqual(GamepadTeleopPolicy().head_from_state(state), (0, 0, 0))
+
+    def test_create_centers_the_head(self):
+        state = ControllerState(back=True)
+        self.assertEqual(GamepadTeleopPolicy().head_from_state(state), ("center", "center", "center"))
 
     def test_deadzone_zeroes_small_stick_noise(self):
         policy = GamepadTeleopPolicy(left_stick_deadzone=0.20)

@@ -17,6 +17,7 @@ class ControllerStateLike(Protocol):
     dpad_x: int
     dpad_y: int
     rb: bool
+    back: bool
 
 
 @dataclass(frozen=True)
@@ -39,8 +40,10 @@ class GamepadTeleopPolicy:
             turn = self._soften_turn(state.left_stick_x)
         return MotionCommand(linear_x=forward, angular_z=turn * self.turn_scale)
 
-    def head_from_state(self, state: ControllerStateLike) -> tuple[int, int, int]:
+    def head_from_state(self, state: ControllerStateLike) -> tuple[int | str, int | str, int | str]:
         """Which way to move the head's pan, roll and tilt: 1 is right, left and up, 0 is stay put."""
+        if state.back:  # Create on the PS5 controller
+            return "center", "center", "center"
         # Rounding means a stick or trigger counts once it is past halfway.
         roll = round(state.left_trigger) - round(state.right_trigger)
         if self.two_sticks:

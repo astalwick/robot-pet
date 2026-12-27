@@ -2,6 +2,7 @@
 // Listens on USB serial, one command per line: an expression's name, "look 0.5 -0.2", "sleep" or "wake".
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
+#include <hal/usb_serial_jtag_ll.h>
 #include "face.h"
 
 struct ScreenPins {
@@ -116,6 +117,11 @@ void read_command() {
 
 void setup() {
   Serial.begin(115200);
+#ifdef ARDUINO_XIAO_ESP32S3
+  // This board reads USB itself. A command sent while it was starting up is still waiting, and blocks all later ones.
+  uint8_t unread[64];
+  usb_serial_jtag_ll_read_rxfifo(unread, sizeof(unread));
+#endif
   srand(esp_random());
   pinMode(LEFT_PINS.backlight, OUTPUT);
   pinMode(RIGHT_PINS.backlight, OUTPUT);

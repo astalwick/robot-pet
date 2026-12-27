@@ -38,7 +38,13 @@ Plug the board in with a USB cable that carries data (on the DevKitC, use the po
     make flash                  # XIAO
     make flash BOARD=devkitc
 
-This needs [uv](https://docs.astral.sh/uv/). Once it's running, type an expression's name to change to it,
+Once the XIAO is in Bloop's head, plugged into the Pi, update it from the Mac over the network:
+
+    make flash-robot
+
+This builds the firmware here, copies it to the Pi and flashes it from there. The eyes restart with the new version.
+
+Building needs [uv](https://docs.astral.sh/uv/). Once it's running, type an expression's name to change to it,
 or `look 0.5 -0.2` to look somewhere: x goes from -1 to 1 (right on the screen), y from -1 to 1 (down).
 
 The eyes wake up when they get power. `sleep` makes them doze off and switches the screens off, and `wake` wakes

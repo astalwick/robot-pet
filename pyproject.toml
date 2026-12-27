@@ -34,6 +34,8 @@ dependencies = [
     "adafruit-circuitpython-vl53l1x; sys_platform == 'linux'",
     "adafruit-circuitpython-bno08x; sys_platform == 'linux'",
     "certifi",
+    # flashes the eyes' ESP32, see firmware/eyes
+    "esptool; sys_platform == 'linux'",
     "sounddevice",
     "textual",
     "websockets",

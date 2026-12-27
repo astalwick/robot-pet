@@ -1,7 +1,9 @@
 # make         builds and opens the Mac viewer (needs `brew install sdl2`)
 # make flash   puts the face on the small board (XIAO) and opens its serial console
 # make flash BOARD=devkitc   does the same for the big one
+# make flash-robot   builds the face here, then puts it on the XIAO in Bloop's head through the Pi
 BOARD = xiao
+ROBOT = pi@robot-pi.local
 IMGUI = build/imgui
 FACE = src/face.cpp src/expressions.cpp src/draw_eye.cpp
 IMGUI_SOURCES = $(addprefix $(IMGUI)/, imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp \
@@ -20,4 +22,9 @@ $(IMGUI):
 flash:
 	uvx platformio run --environment $(BOARD) --target upload --target monitor
 
-.PHONY: view flash
+flash-robot:
+	uvx platformio run --environment xiao
+	scp .pio/build/xiao/firmware.bin $(ROBOT):/tmp/eyes.bin
+	ssh $(ROBOT) 'robot-pet/.venv/bin/esptool --chip esp32s3 --port /dev/serial/by-id/usb-Espressif* write-flash 0x10000 /tmp/eyes.bin'
+
+.PHONY: view flash flash-robot

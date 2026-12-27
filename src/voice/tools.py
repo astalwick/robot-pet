@@ -288,9 +288,9 @@ START_GOAL_TOOL = {
 
 WEB_SEARCH_TOOL = {"type": "web_search"}
 
-# The camera is a wide-angle Pi Camera 3, so a coarse step still overlaps coverage
-# between snapshots. A full 360 scan is four snapshots, not a fine sweep.
-SCAN_STEP_DEGREES = 90.0
+# The camera sees about 86 degrees across, so a coarse step still overlaps coverage
+# between snapshots. A full 360 scan is five snapshots, not a fine sweep.
+SCAN_STEP_DEGREES = 72.0
 
 # A scan can never need to sweep more than one full turn: past 360 degrees you are
 # just re-photographing what you already saw. Capping here also bounds how many

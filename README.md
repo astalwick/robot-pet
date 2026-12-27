@@ -63,14 +63,14 @@ See `docs/tui-dashboard.md` and `docs/gamepad-teleop.md` for details.
 │   ├── drivers/           # Hardware drivers (pure Python, ROS2-ready)
 │   │   ├── motor.py       # RoboClaw 2x7A motor controller
 │   │   ├── controller.py  # PS5 or Xbox 360 gamepad
-│   │   └── camera.py      # Pi camera (picamera2)
+│   │   └── camera.py      # Waveshare USB camera
 │   ├── telemetry/         # Local JSON/socket telemetry helpers
 │   ├── ros_nodes/         # ROS nodes: motion, sensors, pi battery, gamepad teleop
 │   ├── lib/log.py         # Logging setup (journald-friendly)
 │   ├── robot_model.py         # Physical geometry (feeds urdf/robot.urdf)
 │   ├── robot_brain.py         # Orchestrator service (stub)
 │   ├── robot_telemetry.py     # Local telemetry hub
-│   ├── robot_camera.py        # Pi camera owner; serves MJPEG/snapshot on :8081
+│   ├── robot_camera.py        # USB camera owner; serves MJPEG/snapshot on :8081
 │   ├── robot_vision.py        # Polls camera snapshots, runs face detection
 │   ├── robot_eyes.py          # Passes commands to the eyes, see docs/eyes.md
 │   ├── robot_web_dashboard.py # Browser dashboard on :8080
@@ -94,7 +94,7 @@ See `docs/tui-dashboard.md` and `docs/gamepad-teleop.md` for details.
 
 - **Brain:** Raspberry Pi 5 (4GB)
 - **Motion:** RoboClaw 2x7A + goBILDA 5203 motors + 96mm wheels
-- **Vision:** Raspberry Pi Camera (picamera2)
+- **Vision:** Waveshare OV4689 4MP USB camera
 - **Input:** PS5 controller over Bluetooth (or Xbox 360 wireless)
 - **Power:** 3S LiPo (motors) + USB-C power bank (Pi)
 

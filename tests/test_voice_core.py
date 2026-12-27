@@ -5207,9 +5207,9 @@ class RobotToolDispatchTest(unittest.TestCase):
             result = await dispatch_tool(self._call("scan", arguments={"degrees": 10000}), context)
 
             self.assertTrue(result.ok)
-            self.assertEqual(result.output["snapshots"], 4)
+            self.assertEqual(result.output["snapshots"], 5)
             self.assertEqual(result.output["degrees_covered"], 360)
-            self.assertEqual(len(turns), 4)
+            self.assertEqual(len(turns), 5)
 
         asyncio.run(run())
 

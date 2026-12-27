@@ -13,7 +13,7 @@ This phase is about installing and proving the microphone, speaker, and camera a
 ## What Exists
 
 - Seeed ReSpeaker Flex XVF3800 for 6-channel capture and playback through the same USB path.
-- Pi Camera Module 3 Wide via `robot-camera.service`.
+- Waveshare OV4689 4MP USB camera via `robot-camera.service`.
 - Gamepad teleop and RoboClaw motion unchanged alongside audio/video services.
 
 ## Entry Criteria
@@ -36,7 +36,7 @@ This phase is done when:
 
 - Use the ReSpeaker Flex for mic and speaker; route assistant playback through the ReSpeaker output path for echo cancellation.
 - Use openWakeWord on the Pi for wake word in Personality Phase 1. Do not adopt a smart-home stack or ReSpeaker firmware wake features for v1.
-- Use the Pi Camera Module 3 Wide as the onboard camera.
+- Use the Waveshare OV4689 4MP USB camera as the onboard camera.
 
 ## Default Direction
 

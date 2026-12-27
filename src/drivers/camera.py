@@ -1,138 +1,114 @@
 """
-Pi camera driver.
+USB camera driver, for the Waveshare OV4689 4MP USB Camera (A).
 
-Pure-Python wrapper around picamera2. Single consumer: holds an exclusive lock
-on the camera device while started. JPEG encoding happens inside picamera2's
-encoder thread (turbojpeg), so the caller pays no per-frame Python cost.
-
-picamera2 is installed on Raspberry Pi OS via apt:
-
-    sudo apt install -y python3-picamera2
-
-For the venv to see it, recreate the venv with --system-site-packages, or
-pip install picamera2 directly into the venv.
+The camera compresses its own JPEGs, so we pass them straight through instead
+of encoding on the Pi. OpenCV comes from apt (python3-opencv), so the venv
+needs --system-site-packages to see it.
 """
 
 from __future__ import annotations
 
-import gc
 import logging
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
+
+
+# The /dev/videoN number can change between boots; this name does not.
+CAMERA_DEVICE = "/dev/v4l/by-id/usb-SunplusIT_Inc_AK-Camera_JV-video-index0"
+
+# The camera opens with its last exposure. If the view has changed since, the
+# first second or so comes out far too bright or dark, so we throw it away.
+WARMUP_SECONDS = 1.5
 
 
 log = logging.getLogger(__name__)
 
 
 class CameraUnavailable(RuntimeError):
-    """Raised when picamera2/libcamera is missing or no camera is detected."""
-
-
-def _make_sink_output(sink: Callable[[bytes], None]):
-    """Build a picamera2 Output that forwards each encoded JPEG to `sink`."""
-    from picamera2.outputs import Output
-
-    class SinkOutput(Output):
-        def outputframe(self, frame, *args, **kwargs):
-            if self.recording:
-                sink(bytes(frame))
-
-    return SinkOutput()
-
-
-def _gray8_from_lores(frame: Any, size: tuple[int, int]) -> bytes:
-    width, height = size
-    return frame[:height, :width].tobytes()
-
-
-def _make_lores_callback(size: tuple[int, int], sink: Callable[[bytes, int, int], None]):
-    def publish_lores(request: Any) -> None:
-        try:
-            sink(_gray8_from_lores(request.make_array("lores"), size), size[0], size[1])
-        except Exception:  # noqa: BLE001 -- keep camera streaming if a debug frame fails
-            log.exception("vision frame publish failed")
-
-    return publish_lores
+    """Raised when OpenCV is missing or the camera will not open."""
 
 
 class CameraDriver:
-    """Streams JPEG frames from a Pi camera via picamera2's encoder pipeline."""
+    """Streams JPEG frames from the USB camera on a background thread."""
 
-    def __init__(
-        self,
-        size: tuple[int, int] = (1280, 720),
-        jpeg_quality: int = 75,
-        sensor_size: tuple[int, int] | None = (2304, 1296),
-        vision_size: tuple[int, int] | None = (320, 180),
-        fps: float = 10.0,
-    ):
+    def __init__(self, size: tuple[int, int] = (1280, 720), fps: float = 10.0):
         self.size = size
-        self.jpeg_quality = jpeg_quality
-        self.sensor_size = sensor_size
-        self.vision_size = vision_size
         self.fps = fps
-        self._picam: Any | None = None
+        self._thread: threading.Thread | None = None
+        self._stopping = threading.Event()
 
     def start(
         self,
         sink: Callable[[bytes], None],
         vision_sink: Callable[[bytes, int, int], None] | None = None,
     ) -> None:
-        """Open the camera and stream encoded JPEGs to `sink`.
+        """Open the camera and stream JPEGs to `sink` and grayscale pixels to `vision_sink`.
 
-        `sink` is invoked from picamera2's encoder thread; it must be thread-safe.
+        Both are called from the capture thread, so they must be thread-safe.
         """
         try:
-            from picamera2 import Picamera2
-            from picamera2.encoders import JpegEncoder
+            import cv2
         except ImportError as exc:
-            raise CameraUnavailable(
-                "picamera2 not installed (sudo apt install python3-picamera2)"
-            ) from exc
+            raise CameraUnavailable("OpenCV not installed (sudo apt install python3-opencv)") from exc
 
-        frame_us = int(round(1_000_000 / self.fps)) if self.fps > 0 else 0
-        controls = {"FrameDurationLimits": (frame_us, frame_us)} if frame_us > 0 else {}
+        capture = cv2.VideoCapture(CAMERA_DEVICE, cv2.CAP_V4L2)
+        if not capture.isOpened():
+            capture.release()
+            raise CameraUnavailable(f"could not open {CAMERA_DEVICE}")
+        capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        capture.set(cv2.CAP_PROP_FRAME_WIDTH, self.size[0])
+        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.size[1])
+        # Hand us the camera's own JPEG bytes instead of decoded pixels.
+        capture.set(cv2.CAP_PROP_CONVERT_RGB, 0)
 
-        # Picamera2 leaks a pipe if it is opened with no camera there.
-        if not Picamera2.global_camera_info():
-            raise CameraUnavailable("no camera found")
-        # A closed Picamera2 holds a file open until a collection, so collect the last one first.
-        gc.collect()
+        self._stopping.clear()
+        self._thread = threading.Thread(
+            target=self._stream, args=(capture, sink, vision_sink), name="camera-capture", daemon=True
+        )
+        self._thread.start()
 
-        picam: Any | None = None
-        try:
-            picam = Picamera2()
-            kwargs: dict[str, Any] = {
-                "main": {"size": self.size, "format": "RGB888"},
-                "controls": controls,
-            }
-            if self.sensor_size is not None:
-                kwargs["raw"] = {"size": self.sensor_size}
-            if self.vision_size is not None and vision_sink is not None:
-                kwargs["lores"] = {"size": self.vision_size, "format": "YUV420"}
-            config = picam.create_video_configuration(**kwargs)
-            picam.configure(config)
-            if self.vision_size is not None and vision_sink is not None:
-                picam.post_callback = _make_lores_callback(self.vision_size, vision_sink)
-            log.info("camera configured: %s", picam.camera_configuration())
-            picam.start_recording(JpegEncoder(q=self.jpeg_quality), _make_sink_output(sink))
-        except Exception as exc:  # noqa: BLE001 -- libcamera throws varied types
-            if picam is not None:
-                try:
-                    picam.close()
-                except Exception:  # noqa: BLE001
-                    log.exception("camera cleanup after failed start failed")
-            raise CameraUnavailable(f"failed to open camera: {exc}") from exc
-
-        self._picam = picam
+    def is_running(self) -> bool:
+        """False once the camera stops sending frames, such as when it is unplugged."""
+        return self._thread is not None and self._thread.is_alive()
 
     def stop(self) -> None:
         """Release the camera."""
-        if self._picam is None:
+        if self._thread is None:
             return
+        self._stopping.set()
+        self._thread.join()
+        self._thread = None
+
+    def _stream(
+        self,
+        capture: Any,
+        sink: Callable[[bytes], None],
+        vision_sink: Callable[[bytes, int, int], None] | None,
+    ) -> None:
+        import cv2
+
+        next_frame_time = time.monotonic() + WARMUP_SECONDS
         try:
-            self._picam.stop_recording()
-            self._picam.close()
-        except Exception:  # noqa: BLE001
-            log.exception("camera stop failed")
-        self._picam = None
+            while not self._stopping.is_set():
+                ok, jpeg = capture.read()
+                if not ok:
+                    log.error("camera stopped sending frames")
+                    return
+
+                # The camera ignores requests as slow as ours and runs at up to 30 fps, so skip the extra frames.
+                now = time.monotonic()
+                if now < next_frame_time:
+                    continue
+                next_frame_time = max(next_frame_time + 1 / self.fps, now)
+
+                if vision_sink is not None:
+                    gray = cv2.imdecode(jpeg, cv2.IMREAD_GRAYSCALE)
+                    if gray is None:
+                        log.warning("skipping a damaged camera frame")
+                        continue
+                    vision_sink(gray.tobytes(), gray.shape[1], gray.shape[0])
+                sink(jpeg.tobytes())
+        finally:
+            capture.release()

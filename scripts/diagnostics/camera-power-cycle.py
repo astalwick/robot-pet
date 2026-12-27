@@ -5,12 +5,12 @@ snapshot to fully released.
 
 This drives the real CameraDriver with the same defaults robot-camera uses, so
 the numbers reflect the path we'd actually ship for an idle "wake, snap, sleep"
-mode. Stop robot-camera first so nothing else owns the sensor.
+mode. Stop robot-camera first so nothing else owns the camera.
 
 Per cycle it reports three times:
   - first_frame_ms: driver.start() until the first JPEG is delivered (pipeline
     bring-up).
-  - settled_ms:     until lores-frame brightness stops changing (a proxy for
+  - settled_ms:     until frame brightness stops changing (a proxy for
     auto-exposure converging — i.e. the first frame that's actually usable, not
     just the first frame out). DARK ROOMS fool this: a flat-black frame looks
     "settled" instantly, so always eyeball the saved JPEGs too.
@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 
 if not sys.platform.startswith("linux"):
-    print("This script must run on the Pi (Linux + libcamera).")
+    print("This script must run on the Pi (Linux + the USB camera).")
     sys.exit(1)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -74,14 +74,14 @@ def run_cycle(fps: float, settle_window: int, settle_threshold: float,
                 result.first_frame_ms = now
             state["latest_jpeg"] = frame
 
-    def on_lores(gray: bytes, width: int, height: int) -> None:
+    def on_gray(gray: bytes, width: int, height: int) -> None:
         now = (time.perf_counter() - t0) * 1000.0
         mean_luma = sum(gray) / len(gray) if gray else 0.0
         with lock:
             brightness.append((now, mean_luma))
 
     t0 = time.perf_counter()
-    driver.start(on_jpeg, on_lores)
+    driver.start(on_jpeg, on_gray)
 
     # Watch the brightness curve until it flattens (AE converged) or we time out.
     deadline = t0 + max_settle
@@ -135,7 +135,7 @@ def main() -> None:
                         help="Seconds the camera stays off between cycles (let it cool to a true cold start).")
     parser.add_argument("--fps", type=float, default=10.0, help="Capture FPS (matches robot-camera default).")
     parser.add_argument("--settle-window", type=int, default=5,
-                        help="Consecutive lores frames that must be stable to call exposure 'settled'.")
+                        help="Consecutive frames that must be stable to call exposure 'settled'.")
     parser.add_argument("--settle-threshold", type=float, default=0.02,
                         help="Max (max-min)/mean brightness spread across the window to count as stable.")
     parser.add_argument("--max-settle", type=float, default=4.0,
@@ -159,7 +159,7 @@ def main() -> None:
                                args.max_settle, out_dir, index, args.verbose)
         except CameraUnavailable as exc:
             print(f"camera unavailable: {exc}")
-            print("Is robot-camera still running and holding the sensor? Stop it and retry.")
+            print("Is robot-camera still running and holding the camera? Stop it and retry.")
             sys.exit(1)
 
         settle_note = f"{result.settled_ms:7.1f} ms" if result.settled else "  NOT SETTLED"

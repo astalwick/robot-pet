@@ -5,12 +5,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-HALF_FOV_H_DEGREES = 51.0
+# From the lens: 2.88 mm focal length over a 5.38 mm wide sensor. The 92 degrees
+# on the box is the diagonal. Not yet checked against a real turn.
+HALF_FOV_H_DEGREES = 43.0
 ROBOT_HALF_WIDTH_M = 0.166
 CORRIDOR_DISTANCES_M = (0.5, 1.0)
 SENSED_CORRIDOR_MIN_M = 0.15
 
-RULER_TICK_DEGREES = range(-50, 51, 10)
+RULER_TICK_DEGREES = range(-40, 41, 10)
 RULER_LABELS = {20: "L20", 40: "L40", -20: "R20", -40: "R40"}
 
 CROSSHAIR_COLOR = (255, 255, 255)
@@ -27,8 +29,7 @@ def angle_to_x(theta_degrees: float, image_width: int) -> int:
     """Map an angle left (+) or right (-) of center to a pixel column.
 
     The lens is rectilinear, so pixel offset grows with tan(angle), not the
-    angle itself. Measured against real 40-degree turns: a linear ruler here
-    reads them as only about 32 degrees.
+    angle itself.
     """
     center = image_width / 2
     half_span = image_width / 2

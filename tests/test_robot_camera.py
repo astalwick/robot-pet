@@ -12,6 +12,7 @@ ROBOT_CAMERA_IMPORT_ERROR = None
 try:
     from aiohttp.test_utils import TestClient, TestServer
 
+    from drivers.camera import CameraUnavailable
     from robot_camera import (
         CameraServiceState,
         FrameStore,
@@ -199,6 +200,28 @@ class CameraServiceHandlersTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn(target, buffer)
 
+    async def test_stream_reopens_the_camera_when_frames_stop(self):
+        drivers = []
+
+        def open_camera():
+            drivers.append(FakeCameraDriver())
+            return drivers[-1]
+
+        self.state._driver_factory = open_camera
+        self.state.first_frame_timeout = 0.1
+
+        async with self.client.get("/stream.mjpg") as resp:
+            await asyncio.wait_for(self._read_until(resp.content, b"fake-frame"), timeout=2.0)
+            drivers[0].started = False
+            async with asyncio.timeout(2.0):
+                while len(drivers) < 2:
+                    await asyncio.sleep(0.01)
+            publisher = asyncio.create_task(self._publish_repeatedly(b"back-again"))
+            try:
+                await asyncio.wait_for(self._read_until(resp.content, b"back-again"), timeout=2.0)
+            finally:
+                publisher.cancel()
+
     async def _publish_repeatedly(self, jpeg: bytes) -> None:
         while True:
             self.store.publish(jpeg)
@@ -282,6 +305,24 @@ class CameraServiceLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(driver.starts, 1)
         state.stop_camera(force=True)
 
+    async def test_unplugged_camera_is_reopened_and_its_last_frame_dropped(self):
+        store = FrameStore(asyncio.get_running_loop())
+        first_driver = FakeCameraDriver()
+        second_driver = FakeCameraDriver()
+        drivers = iter((first_driver, UnpluggedCameraDriver(), second_driver))
+        state = CameraServiceState(store, driver_factory=lambda: next(drivers))
+
+        self.assertTrue(await state.ensure_started())
+        first_driver.started = False
+
+        self.assertFalse(await state.ensure_started())
+        self.assertFalse(state.camera_ok)
+        self.assertIsNone(store.latest())
+
+        self.assertTrue(await state.ensure_started())
+        self.assertEqual(second_driver.starts, 1)
+        self.assertEqual(store.latest(), b"fake-frame")
+
     async def test_camera_waits_for_idle_stop_before_restarting(self):
         store = FrameStore(asyncio.get_running_loop())
         first_driver = BlockingStopCameraDriver()
@@ -321,8 +362,16 @@ class FakeCameraDriver:
         if vision_sink is not None:
             vision_sink(b"\x00", 1, 1)
 
+    def is_running(self):
+        return self.started
+
     def stop(self):
         self.started = False
+
+
+class UnpluggedCameraDriver(FakeCameraDriver):
+    def start(self, sink, vision_sink=None):
+        raise CameraUnavailable("unplugged")
 
 
 class BlockingStopCameraDriver(FakeCameraDriver):

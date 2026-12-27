@@ -27,7 +27,7 @@ from telemetry.socket_client import publish_message
 
 
 DEFAULT_CAMERA_URL = "http://127.0.0.1:8081/vision.gray"
-DEFAULT_SNAPSHOT_TIMEOUT = 1.0
+DEFAULT_SNAPSHOT_TIMEOUT = 3.0
 CONFIG_POLL_INTERVAL = 1.0
 DISABLED_PUBLISH_INTERVAL = 1.0
 log = setup_logging("robot-vision")

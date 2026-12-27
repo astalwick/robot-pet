@@ -74,7 +74,7 @@ sudo systemctl restart zramswap.service
 
 # Install base packages (idempotent - apt handles already-installed)
 echo "[2/17] Installing base packages..."
-sudo apt install -y git curl vim htop tmux python3-pip python3-venv python3-picamera2 python3-opencv opencv-data alsa-utils sox portaudio19-dev i2c-tools avahi-daemon python3-lgpio bluez
+sudo apt install -y git curl vim htop tmux python3-pip python3-venv python3-opencv opencv-data alsa-utils sox portaudio19-dev i2c-tools avahi-daemon python3-lgpio bluez
 
 
 # Add user to dialout group for serial port access (idempotent)
@@ -111,10 +111,9 @@ UDEV
 echo "[5/17] Adding $USER to input and audio groups and configuring ReSpeaker USB access..."
 sudo usermod -a -G input "$USER"
 sudo usermod -a -G audio "$USER"
-# Camera: Pi OS puts the default user in video/render; Ubuntu doesn't, and
-# libcamera needs /dev/media*, /dev/video* (video) and dma-buf heaps.
+# Camera: Pi OS puts the default user in video; Ubuntu doesn't, and the USB
+# camera needs /dev/video*.
 sudo usermod -a -G video "$USER"
-sudo usermod -a -G render "$USER"
 sudo tee /etc/udev/rules.d/99-robot-pet-respeaker.rules >/dev/null <<'UDEV'
 SUBSYSTEM=="usb", ATTR{idVendor}=="2886", ATTR{idProduct}=="001e", GROUP="audio", MODE="0660"
 UDEV
@@ -359,8 +358,8 @@ ENV
 chmod +x "$REPO_DIR/scripts/ros-node.sh"
 
 # Set up Python venv (idempotent - only creates if missing or misconfigured).
-# --system-site-packages lets the venv import apt-installed Pi libraries
-# (picamera2, libcamera) that aren't reliably pip-installable.
+# --system-site-packages lets the venv import apt-installed libraries
+# (OpenCV, lgpio) that aren't reliably pip-installable.
 echo "[13/17] Setting up Python venv at $VENV_PATH..."
 NEEDS_VENV_RECREATE=0
 if [[ -d "$VENV_PATH" ]]; then

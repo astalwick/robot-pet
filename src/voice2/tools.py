@@ -29,7 +29,7 @@ log = setup_logging("robot-voice2")
 
 CAMERA_URL = f"http://127.0.0.1:{DEFAULT_CAMERA_PORT}/snapshot.jpg"
 CAMERA_SECS = 5.0
-SCAN_STEP_DEGREES = 90.0    # the camera is wide, so four views cover a full turn
+SCAN_STEP_DEGREES = 72.0    # the camera sees about 86 degrees across, so five views cover a full turn
 AT_PLACE_METERS = 2.0       # closer than this to a saved place is being there
 
 PICTURE_MARKS = (

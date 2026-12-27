@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Camera service: owns the Pi camera and serves snapshots/MJPEG over HTTP.
+"""Camera service: owns the USB camera and serves snapshots/MJPEG over HTTP.
 
 Single owner of `drivers.camera.CameraDriver`. Other processes (web dashboard,
 future perception) consume frames over HTTP rather than opening the camera.
@@ -24,12 +24,7 @@ from telemetry.paths import DEFAULT_CAMERA_BIND_HOST, DEFAULT_CAMERA_PORT
 
 DEFAULT_CAMERA_WIDTH = 1280
 DEFAULT_CAMERA_HEIGHT = 720
-DEFAULT_SENSOR_WIDTH = 2304
-DEFAULT_SENSOR_HEIGHT = 1296
-DEFAULT_VISION_WIDTH = DEFAULT_CAMERA_WIDTH
-DEFAULT_VISION_HEIGHT = DEFAULT_CAMERA_HEIGHT
 DEFAULT_CAPTURE_FPS = 10.0
-DEFAULT_JPEG_QUALITY = 75
 DEFAULT_IDLE_TIMEOUT_SECONDS = 30.0
 FIRST_FRAME_TIMEOUT_SECONDS = 3.0
 SHUTDOWN_TIMEOUT_SECONDS = 2.0
@@ -183,7 +178,7 @@ class CameraServiceState:
         async with self._start_lock:
             self._cancel_idle_stop()
             with self._lock:
-                if self._driver is not None:
+                if self._driver is not None and self._driver.is_running():
                     return True
                 if self._driver_factory is None:
                     return self.camera_ok or self.store.latest() is not None
@@ -192,8 +187,8 @@ class CameraServiceState:
             if self.vision_store is not None:
                 self.vision_store.clear()
             try:
-                # picamera2 configure/start can take the better part of a second;
-                # keep it off the event loop so /health and other handlers stay live.
+                # Opening the camera blocks; keep it off the event loop so
+                # /health and other handlers stay live.
                 await asyncio.to_thread(self._start_camera)
             except CameraUnavailable as exc:
                 log.error("camera unavailable: %s", exc)
@@ -206,6 +201,8 @@ class CameraServiceState:
 
     def _start_camera(self) -> None:
         with self._driver_lifecycle_lock:
+            if self._driver is not None:
+                self._driver.stop()
             driver = self._driver_factory()
             driver.start(
                 self.store.publish,
@@ -371,7 +368,12 @@ async def stream_handler(request: web.Request) -> web.StreamResponse:
         try:
             await response.write(mjpeg_part(first_frame))
             while True:
-                jpeg = await state.store.wait_for_next()
+                try:
+                    jpeg = await asyncio.wait_for(state.store.wait_for_next(), state.first_frame_timeout)
+                except TimeoutError:
+                    # Probably unplugged. Reopen it so this stream picks up again once it is back.
+                    await state.ensure_started()
+                    continue
                 await response.write(mjpeg_part(jpeg))
         except (ConnectionResetError, ConnectionError):
             pass
@@ -399,9 +401,6 @@ async def run_service(args: argparse.Namespace) -> None:
         vision_store=vision_store,
         driver_factory=lambda: CameraDriver(
             size=(args.width, args.height),
-            jpeg_quality=args.quality,
-            sensor_size=(args.sensor_width, args.sensor_height),
-            vision_size=(args.vision_width, args.vision_height),
             fps=args.fps,
         ),
         idle_timeout=args.idle_timeout,
@@ -415,13 +414,10 @@ async def run_service(args: argparse.Namespace) -> None:
     await site.start()
     log.info("camera service listening on %s:%d", args.host, args.port)
     log.info(
-        "camera idle start enabled size=%dx%d sensor=%dx%d fps=%.1f quality=%d idle_timeout=%.1fs",
+        "camera idle start enabled size=%dx%d fps=%.1f idle_timeout=%.1fs",
         args.width,
         args.height,
-        args.sensor_width,
-        args.sensor_height,
         args.fps,
-        args.quality,
         args.idle_timeout,
     )
 
@@ -441,12 +437,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=DEFAULT_CAMERA_PORT)
     parser.add_argument("--width", type=int, default=DEFAULT_CAMERA_WIDTH)
     parser.add_argument("--height", type=int, default=DEFAULT_CAMERA_HEIGHT)
-    parser.add_argument("--sensor-width", type=int, default=DEFAULT_SENSOR_WIDTH)
-    parser.add_argument("--sensor-height", type=int, default=DEFAULT_SENSOR_HEIGHT)
-    parser.add_argument("--vision-width", type=int, default=DEFAULT_VISION_WIDTH)
-    parser.add_argument("--vision-height", type=int, default=DEFAULT_VISION_HEIGHT)
     parser.add_argument("--fps", type=float, default=DEFAULT_CAPTURE_FPS)
-    parser.add_argument("--quality", type=int, default=DEFAULT_JPEG_QUALITY)
     parser.add_argument("--idle-timeout", type=float, default=DEFAULT_IDLE_TIMEOUT_SECONDS)
     return parser
 

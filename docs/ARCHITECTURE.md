@@ -42,7 +42,7 @@ src/
 ├── gamepad_teleop.py     # Teleop loop: gamepad -> twist
 ├── robot_battery.py      # Motor-rail MOSFET and LiPo protection
 ├── robot_telemetry.py    # Local telemetry hub
-├── robot_camera.py       # Pi camera owner; serves MJPEG/snapshot
+├── robot_camera.py       # USB camera owner; serves MJPEG/snapshot
 ├── robot_vision.py       # Face detection on camera snapshots
 ├── robot_eyes.py         # Passes commands to the ESP32 that draws the eyes
 ├── robot_voice.py        # Voice assistant
@@ -73,7 +73,7 @@ scripts/ros-node.sh       # ROS env + venv python wrapper used by every node uni
 | `robot-lidar-status` | ROS node | `lidar_status_node.py`: watches `/scan`, `/diagnostics` and the lidar/nav units; publishes lidar health to the hub for the dashboard; activates the lidar when the hub's `motor_rail` comes on and deactivates it 3 s after it drops; a driver that starts with the board off is activated and deactivated once, as the A1's motor spins from the moment its port opens |
 | `robot-nav-bridge` | ROS node | `nav_node.py` + `robot_nav.py`: owns `nav.json`, `places.json`, `barriers.json`, `maps/` and `keepout/`; serves `/run/robot-pet/nav.sock` (save map, switch mode, localize, create or delete a place, draw or delete a barrier, navigate, cancel) for the dashboard and voice; judges each lidar scan against the map and drops a pose the scans contradict, unless the scan matches the last good one carried by the wheels (the self-check); notices the robot picked up or pushed (cliff sensors, IMU) and checks the pose afresh once it is put down; searches every saved map for the robot's place (on a background thread) when lost, and every few seconds while held to catch a slip; publishes the `nav` hub message and `/run/robot-pet/map.png` |
 | `gamepad-teleop` | ROS node | `gamepad_teleop_node.py`: PS5 or Xbox controller -> `/cmd_vel_teleop` |
-| `robot-camera` | service | Owns the Pi camera; serves MJPEG stream and JPEG snapshots over HTTP |
+| `robot-camera` | service | Owns the Waveshare OV4689 USB camera; serves MJPEG stream and JPEG snapshots over HTTP |
 | `robot-vision` | service | Polls camera snapshots, publishes face-detection telemetry |
 | `robot-eyes` | service | Owns the USB port of the eyes' ESP32; serves `/run/robot-pet/eyes.sock`, see [eyes.md](eyes.md) |
 | `robot-voice` | service | Voice assistant (ReSpeaker, LLM tools incl. motion intents) |
@@ -135,7 +135,7 @@ and [forward tof sensor geometry.md](forward%20tof%20sensor%20geometry.md).
 
 ### Camera, vision, dashboards
 
-`robot-camera` is the only owner of the Pi camera. It captures JPEG frames
+`robot-camera` is the only owner of the USB camera. It captures JPEG frames
 continuously and serves them over HTTP (`GET /snapshot.jpg`,
 `GET /stream.mjpg`); the dashboard and `robot-vision` subscribe over HTTP
 rather than opening the camera. Video never goes through the telemetry hub.

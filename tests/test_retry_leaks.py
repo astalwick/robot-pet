@@ -12,7 +12,6 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from drivers.camera import CameraDriver, CameraUnavailable
 from drivers.respeaker import MIC_BLOCKSIZE
 from voice.elevenlabs_io import stream_audio_to_scribe
 from voice.usage import UsageTotals
@@ -21,15 +20,12 @@ from voice2 import scribe
 
 
 class SelfReferring:
-    """Like the real wake model and Picamera2: only a garbage collection frees it."""
+    """Like the real wake model: only a garbage collection frees it."""
 
     def __init__(self, *args, **kwargs):
         self.me = self
         self.models = {"hey_bloop": None}
         opened.append(weakref.ref(self))
-
-    def close(self):
-        pass
 
 
 opened = []
@@ -39,7 +35,7 @@ def still_alive():
     return sum(1 for ref in opened if ref() is not None)
 
 
-class CameraAndWakeModelTest(unittest.TestCase):
+class WakeModelTest(unittest.TestCase):
     def setUp(self):
         opened.clear()
 
@@ -56,29 +52,6 @@ class CameraAndWakeModelTest(unittest.TestCase):
 
         self.assertEqual(len(opened), 5)
         self.assertLessEqual(still_alive(), 1)
-
-    def start_camera(self, picamera2):
-        modules = {"picamera2": mock.Mock(Picamera2=picamera2), "picamera2.encoders": mock.Mock()}
-        with mock.patch.dict(sys.modules, modules), self.assertRaises(CameraUnavailable):
-            CameraDriver().start(mock.Mock())
-
-    def test_a_camera_that_will_not_start_frees_the_last_try(self):
-        class BrokenCamera(SelfReferring):
-            global_camera_info = staticmethod(lambda: [{"Model": "usb"}])
-
-        for _ in range(5):
-            self.start_camera(BrokenCamera)
-
-        self.assertEqual(len(opened), 5)
-        self.assertLessEqual(still_alive(), 1)
-
-    def test_no_camera_is_never_opened(self):
-        picamera2 = mock.Mock()
-        picamera2.global_camera_info.return_value = []
-
-        self.start_camera(picamera2)
-
-        picamera2.assert_not_called()
 
 
 class FakeSocket:

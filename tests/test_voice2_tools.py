@@ -215,13 +215,13 @@ class ScanTest(ToolCase):
         await self.until(lambda: self.audio.heard)
         return [move["degrees"] for move in self.robot.moves], self.pictures(self.model.calls[1])
 
-    async def test_a_full_turn_sees_four_views_and_ends_where_it_began(self):
-        turned, pictures = await self.scan(360, turns=4)
-        self.assertEqual(turned, [90, 90, 90, 90])
-        self.assertIn("1 of 4: the view straight ahead", pictures[0][0])
-        self.assertIn("270 degrees to your left of start", pictures[3][0])
-        self.assertIn("degrees=-90 ", pictures[3][0])
-        self.assertEqual(len({image for _caption, image in pictures}), 4)   # each taken after its own turn
+    async def test_a_full_turn_sees_five_views_and_ends_where_it_began(self):
+        turned, pictures = await self.scan(360, turns=5)
+        self.assertEqual(turned, [72, 72, 72, 72, 72])
+        self.assertIn("1 of 5: the view straight ahead", pictures[0][0])
+        self.assertIn("288 degrees to your left of start", pictures[4][0])
+        self.assertIn("degrees=-72 ", pictures[4][0])
+        self.assertEqual(len({image for _caption, image in pictures}), 5)   # each taken after its own turn
 
     async def test_part_of_a_turn_comes_back_the_way_it_went(self):
         turned, pictures = await self.scan(180, turns=3)
@@ -236,7 +236,7 @@ class ScanTest(ToolCase):
         self.robot.move_end.set_result({"ok": False, "error": "turn_stalled", "measured_degrees": 30})
         await self.until(lambda: self.audio.heard)
         result = self.result(self.model.calls[1])
-        self.assertEqual((result["error"], result["now_facing_degrees_left_of_start"]), ("turn_stalled", 120))
+        self.assertEqual((result["error"], result["now_facing_degrees_left_of_start"]), ("turn_stalled", 102))
         self.assertEqual(len(self.pictures(self.model.calls[1])), 2)
         self.assertEqual(len(self.robot.moves), 2)
 

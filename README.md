@@ -61,7 +61,7 @@ See `docs/tui-dashboard.md` and `docs/gamepad-teleop.md` for details.
 │   ├── control/           # Teleop policy and differential drive mixing
 │   ├── drivers/           # Hardware drivers (pure Python, ROS2-ready)
 │   │   ├── motor.py       # RoboClaw 2x7A motor controller
-│   │   ├── controller.py  # Xbox 360 gamepad
+│   │   ├── controller.py  # PS5 or Xbox 360 gamepad
 │   │   └── camera.py      # Pi camera (picamera2)
 │   ├── telemetry/         # Local JSON/socket telemetry helpers
 │   ├── ros_nodes/         # ROS nodes: motion, sensors, pi battery, gamepad teleop
@@ -93,7 +93,7 @@ See `docs/tui-dashboard.md` and `docs/gamepad-teleop.md` for details.
 - **Brain:** Raspberry Pi 5 (4GB)
 - **Motion:** RoboClaw 2x7A + goBILDA 5203 motors + 96mm wheels
 - **Vision:** Raspberry Pi Camera (picamera2)
-- **Input:** Xbox 360 wireless controller
+- **Input:** PS5 controller over Bluetooth (or Xbox 360 wireless)
 - **Power:** 3S LiPo (motors) + USB-C power bank (Pi)
 
 See `docs/phases/index.md` for the roadmap and `docs/phases/bom-by-phase.md` for the full BOM.

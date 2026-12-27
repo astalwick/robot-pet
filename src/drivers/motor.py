@@ -5,7 +5,7 @@ Uses GPIO UART serial connection for differential drive control.
 
 Hardware setup:
 - RoboClaw connected via Pi GPIO UART (GPIO 14 TX, GPIO 15 RX)
-- Requires dtoverlay=disable-bt in /boot/firmware/config.txt
+- Requires enable_uart=1 in /boot/firmware/config.txt
 - M1 = left motor, M2 = right motor (adjust if wired differently)
 - User must be in 'dialout' group: sudo usermod -a -G dialout $USER
 """

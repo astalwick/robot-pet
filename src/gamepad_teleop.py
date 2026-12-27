@@ -67,7 +67,6 @@ class GamepadTeleopRunner:
         self.telemetry_publisher = telemetry_publisher
         self.policy = GamepadTeleopPolicy(
             left_stick_deadzone=config.drive_tuning.left_stick_deadzone,
-            right_stick_deadzone=config.drive_tuning.right_stick_deadzone,
             turn_scale=config.drive_tuning.turn_scale,
         )
         self.mixer = DifferentialDriveMixer(

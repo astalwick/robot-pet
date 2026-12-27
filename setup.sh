@@ -72,7 +72,7 @@ sudo systemctl restart zramswap.service
 
 # Install base packages (idempotent - apt handles already-installed)
 echo "[2/17] Installing base packages..."
-sudo apt install -y git curl vim htop tmux python3-pip python3-venv python3-picamera2 python3-opencv opencv-data alsa-utils sox portaudio19-dev i2c-tools avahi-daemon python3-lgpio
+sudo apt install -y git curl vim htop tmux python3-pip python3-venv python3-picamera2 python3-opencv opencv-data alsa-utils sox portaudio19-dev i2c-tools avahi-daemon python3-lgpio bluez
 
 
 # Add user to dialout group for serial port access (idempotent)
@@ -145,7 +145,8 @@ sudo systemctl --global enable pipewire.socket pipewire-pulse.socket
 systemctl --user start pipewire.socket pipewire-pulse.socket 2>/dev/null || \
     echo "    WARNING: could not start PipeWire user sockets until next login/reboot"
 
-# Free UART from Bluetooth for RoboClaw serial (idempotent)
+# RoboClaw serial on GPIO 14/15. The Pi 5's Bluetooth has its own UART, so the
+# PS5 controller and the RoboClaw work side by side (idempotent)
 echo "[6/17] Configuring UART for RoboClaw..."
 if ! grep -q "^enable_uart=1" "$BOOT_CONFIG" 2>/dev/null; then
     echo "enable_uart=1" | sudo tee -a "$BOOT_CONFIG" >/dev/null
@@ -153,12 +154,8 @@ if ! grep -q "^enable_uart=1" "$BOOT_CONFIG" 2>/dev/null; then
 else
     echo "    UART already enabled"
 fi
-if ! grep -q "^dtoverlay=disable-bt" "$BOOT_CONFIG" 2>/dev/null; then
-    echo "dtoverlay=disable-bt" | sudo tee -a "$BOOT_CONFIG" >/dev/null
-    echo "    Added dtoverlay=disable-bt to $BOOT_CONFIG"
-else
-    echo "    Bluetooth already disabled on UART"
-fi
+# Keep Bluetooth on, and make the USB-C port a fifth USB port (Ubuntu's config already has the dwc2 line)
+sudo sed -i -e '/^dtoverlay=disable-bt$/d' -e 's/^dtoverlay=dwc2$/dtoverlay=dwc2,dr_mode=host/' "$BOOT_CONFIG"
 # The UPS HAT can't tell the Pi 5 it supplies 5 A, so USB would stay capped at 600 mA
 if ! grep -q "^usb_max_current_enable=1" "$BOOT_CONFIG" 2>/dev/null; then
     echo "usb_max_current_enable=1" | sudo tee -a "$BOOT_CONFIG" >/dev/null

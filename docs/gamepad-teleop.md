@@ -1,6 +1,6 @@
 # Gamepad Teleop
 
-Boot-ready gamepad teleop runs as `gamepad-teleop.service` (`src/ros_nodes/gamepad_teleop_node.py`). It waits for the Xbox 360 controller, then publishes `geometry_msgs/Twist` on `/cmd_vel_teleop` while RB is held. `robot-twist-mux.service` forwards that to `/cmd_vel`; `robot-motion.service` owns the RoboClaw and applies safety gating from range sensors.
+Boot-ready gamepad teleop runs as `gamepad-teleop.service` (`src/ros_nodes/gamepad_teleop_node.py`). It waits for a PS5 or Xbox 360 controller, then publishes `geometry_msgs/Twist` on `/cmd_vel_teleop` while RB (R1 on the PS5 controller) is held. `robot-twist-mux.service` forwards that to `/cmd_vel`; `robot-motion.service` owns the RoboClaw and applies safety gating from range sensors.
 
 ## Safety Checklist
 
@@ -8,7 +8,23 @@ Boot-ready gamepad teleop runs as `gamepad-teleop.service` (`src/ros_nodes/gamep
 - Start with the default `--speed-scale 0.25`.
 - Keep RB released until you are ready for motion.
 - Confirm the RoboClaw is powered and `ReadVersion` works.
-- Release RB, unplug the controller, or stop the service to command zero speed.
+- Release RB, turn off the controller, or stop the service to command zero speed.
+
+## Pairing a PS5 controller
+
+Hold PS and a face button (triangle, circle, X or square) for over 5 seconds until the lights flash twice. Each face button remembers one device. Then on the Pi:
+
+```bash
+bluetoothctl
+scan on                # wait for "DualSense Wireless Controller"
+pair AA:BB:CC:DD:EE:FF
+trust AA:BB:CC:DD:EE:FF
+connect AA:BB:CC:DD:EE:FF
+```
+
+After that, pressing PS reconnects it. If it last used another device, hold PS and the robot's face button for about 3 seconds.
+
+Linux can take many seconds to notice a lost Bluetooth link, so the driver watches the controller's motion sensors, which report constantly. Half a second of silence stops the robot. To drive again, release RB and press it again once the controller reconnects.
 
 ## Diagnostics
 
@@ -79,9 +95,9 @@ Drive tuning defaults are loaded from `/home/pi/.config/robot-pet/drive_tuning.j
 ## Controls
 
 - Left stick Y: forward/back. Forward is `-ABS_Y`.
-- Right stick X: turn. Right turn is `ABS_RX`.
-- RB: deadman. Motion is zero unless RB is held.
-- LB: turbo mode while held.
+- Left stick X: turn. Right turn is `ABS_X`.
+- RB (R1): deadman. Motion is zero unless RB is held.
+- LB (L1): turbo mode while held.
 
 The mixer matches the working speed diagnostic:
 

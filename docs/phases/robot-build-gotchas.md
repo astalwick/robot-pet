@@ -34,13 +34,9 @@ The RoboClaw does not work out of the box with your motors. Before you send your
 
 ---
 
-### Pi 5 UART is claimed by Bluetooth
+### Bluetooth and the RoboClaw UART
 
-When you try to talk to the RoboClaw over serial (GPIO 14/15, UART0), it won't work. Pi 5 assigns UART0 to Bluetooth by default.
-
-**Fix:** Add `dtoverlay=disable-bt` to `/boot/firmware/config.txt` and reboot. This frees UART0 for the RoboClaw. Alternatively, use one of the Pi 5's other UART peripherals (it has several, unlike Pi 4) — but disabling Bluetooth is simpler since you probably don't need BT on the robot.
-
-This is a 30-second fix once you know. It's a 3-hour debug session if you don't.
+Older advice says to add `dtoverlay=disable-bt` to free UART0 (GPIO 14/15) for the RoboClaw. That was for earlier Pis. The Pi 5's Bluetooth has its own UART, so leave Bluetooth on: the PS5 controller needs it, and the RoboClaw works alongside it with `enable_uart=1`.
 
 ---
 

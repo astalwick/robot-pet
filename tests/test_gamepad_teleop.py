@@ -88,7 +88,7 @@ class FakeMotion:
 class GamepadTeleopRunnerTest(unittest.TestCase):
     def test_raw_target_sent_without_slew(self):
         # Slew now lives in robot-motion; the gamepad sends the raw mixer target.
-        state = controller_state(left_stick_y=-1.0, right_stick_x=0.0, rb=True, lb=False)
+        state = controller_state(left_stick_y=-1.0, left_stick_x=0.0, rb=True, lb=False)
         controller = FakeController(state)
         motion = FakeMotion()
         sleeps = 0
@@ -113,7 +113,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertEqual(motion.commands[:3], [(250, 250), (750, 750), (750, 750)])
 
     def test_deadman_release_sends_zero_speed(self):
-        state = controller_state(left_stick_y=-1.0, right_stick_x=0.0, rb=True, lb=False)
+        state = controller_state(left_stick_y=-1.0, left_stick_x=0.0, rb=True, lb=False)
         controller = FakeController(state)
         motion = FakeMotion()
         sleeps = 0
@@ -136,7 +136,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
     def test_idle_controller_goes_quiet_after_one_zero(self):
         # twist_mux hands /cmd_vel to whoever spoke last, so a paired but idle
         # controller must not keep publishing zeros over Nav2.
-        state = controller_state(left_stick_y=0.0, right_stick_x=0.0, rb=False, lb=False)
+        state = controller_state(left_stick_y=0.0, left_stick_x=0.0, rb=False, lb=False)
         controller = FakeController(state)
         motion = FakeMotion()
         sleeps = 0
@@ -155,7 +155,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertEqual(motion.commands, [(0, 0), (0, 0)])
 
     def test_disconnect_sends_zero_speed(self):
-        state = controller_state(left_stick_y=-1.0, right_stick_x=0.0, rb=True, lb=False)
+        state = controller_state(left_stick_y=-1.0, left_stick_x=0.0, rb=True, lb=False)
         controller = FakeController(state)
         motion = FakeMotion()
 
@@ -169,7 +169,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertEqual(motion.commands[-1], (0, 0))
 
     def test_dead_controller_reader_sends_zero_speed(self):
-        state = controller_state(left_stick_y=0.0, right_stick_x=1.0, rb=True, lb=False)
+        state = controller_state(left_stick_y=0.0, left_stick_x=1.0, rb=True, lb=False)
         controller = FakeController(state)
         motion = FakeMotion()
         sleeps = 0
@@ -193,7 +193,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertEqual(runner.drive_state, "controller_lost")
 
     def test_steady_motion_heartbeats_drive_commands(self):
-        state = controller_state(left_stick_y=-1.0, right_stick_x=0.0, rb=True, lb=False)
+        state = controller_state(left_stick_y=-1.0, left_stick_x=0.0, rb=True, lb=False)
         controller = FakeController(state)
         motion = FakeMotion()
         sleeps = 0
@@ -212,7 +212,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertEqual(motion.commands[-1], (0, 0))
 
     def test_run_forever_waits_for_controller(self):
-        state = controller_state(left_stick_y=0.0, right_stick_x=0.0, rb=False, lb=False)
+        state = controller_state(left_stick_y=0.0, left_stick_x=0.0, rb=False, lb=False)
         missing_controller = FakeController(state, connects=False)
         controller = FakeController(state)
         motion = FakeMotion()
@@ -235,9 +235,9 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertIn((0, 0), motion.commands)
 
     def test_turn_publishes_positive_angular_z_for_left_turn(self):
-        # Right stick left spins left wheel back / right wheel forward: a left
+        # Left stick left spins left wheel back / right wheel forward: a left
         # (counterclockwise) turn, which REP-103 reports as positive angular_z.
-        state = controller_state(left_stick_y=0.0, right_stick_x=-1.0, rb=True, lb=False)
+        state = controller_state(left_stick_y=0.0, left_stick_x=-1.0, rb=True, lb=False)
         motion = FakeMotion()
         runner = GamepadTeleopRunner(
             fast_config(), twist_publisher=motion.publish, sleep=lambda _seconds: runner.request_stop()

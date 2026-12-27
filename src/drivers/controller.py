@@ -1,14 +1,18 @@
 """
-Xbox 360 controller driver using evdev.
+PS5 (DualSense) and Xbox 360 controller driver using evdev.
 
 Reads joystick/button inputs and provides a clean interface.
-Works with wired controllers or wireless via the USB receiver.
+The PS5 controller connects over Bluetooth, the Xbox 360 one through its USB receiver.
 
 The controller shows up as /dev/input/eventX - this driver finds it automatically.
+Buttons use their Xbox names: on the PS5 controller lb is L1 and rb is R1.
 """
 
+import os
 import threading
+import time
 from dataclasses import dataclass
+from select import select
 from typing import Callable
 
 try:
@@ -39,6 +43,10 @@ except ModuleNotFoundError:
         BTN_MODE = 316
         BTN_THUMBL = 317
         BTN_THUMBR = 318
+
+# Linux can take many seconds to report a lost Bluetooth link. The DualSense's
+# motion sensors report constantly, so this much silence means the link is gone.
+LINK_TIMEOUT_SECONDS = 0.5
 
 
 @dataclass
@@ -75,7 +83,7 @@ class ControllerState:
 
 class ControllerDriver:
     """
-    Xbox 360 controller input handler.
+    PS5 and Xbox 360 controller input handler.
     
     Runs a background thread that reads events and updates state.
     """
@@ -83,7 +91,10 @@ class ControllerDriver:
     # Xbox 360 controller identifiers
     XBOX_NAMES = ["xbox", "x-box", "microsoft"]
     
-    # Axis codes and ranges (Xbox 360)
+    # The DualSense's motion sensors and touchpad are separate devices with longer names
+    DUALSENSE_NAME = "dualsense wireless controller"
+    
+    # Axis codes (the same on both controllers)
     AXIS_LEFT_X = ecodes.ABS_X
     AXIS_LEFT_Y = ecodes.ABS_Y
     AXIS_RIGHT_X = ecodes.ABS_RX
@@ -92,10 +103,6 @@ class ControllerDriver:
     AXIS_RIGHT_TRIGGER = ecodes.ABS_RZ
     AXIS_DPAD_X = ecodes.ABS_HAT0X
     AXIS_DPAD_Y = ecodes.ABS_HAT0Y
-    
-    # Stick range
-    STICK_MIN = -32768
-    STICK_MAX = 32767
     
     # Trigger range
     TRIGGER_MAX = 255
@@ -124,13 +131,16 @@ class ControllerDriver:
         self.device_path = device_path
         self.state = ControllerState()
         self.device: InputDevice | None = None
+        self.motion_sensors: InputDevice | None = None  # DualSense only
+        self.stick_min = -32768
+        self.stick_max = 32767
         self._running = False
         self._thread: threading.Thread | None = None
         self._on_disconnect: Callable[[], None] | None = None
         self.disconnect_reason: str | None = None
     
     def find_controller(self) -> str | None:
-        """Find an Xbox 360 controller device path."""
+        """Find a PS5 or Xbox 360 controller device path."""
         if self.device_path:
             return self.device_path
 
@@ -142,7 +152,7 @@ class ControllerDriver:
             try:
                 device = InputDevice(path)
                 name = device.name.lower()
-                if any(xbox in name for xbox in self.XBOX_NAMES):
+                if name.endswith(self.DUALSENSE_NAME) or any(xbox in name for xbox in self.XBOX_NAMES):
                     return path
             except PermissionError as exc:
                 raise RuntimeError(f"Permission denied reading {path}; run setup.sh and log back in.") from exc
@@ -155,7 +165,7 @@ class ControllerDriver:
     
     def connect(self) -> bool:
         """
-        Find and connect to an Xbox 360 controller.
+        Find and connect to a PS5 or Xbox 360 controller.
         
         Returns:
             True if connected, False if no controller found.
@@ -169,13 +179,30 @@ class ControllerDriver:
 
         try:
             self.device = InputDevice(path)
+            stick = self.device.absinfo(self.AXIS_LEFT_X)
+            if self.device.name.lower().endswith(self.DUALSENSE_NAME):
+                self.motion_sensors = self._open_motion_sensors()
         except PermissionError as exc:
             raise RuntimeError(f"Permission denied reading {path}; run setup.sh and log back in.") from exc
         except OSError:
+            self.stop()
             return False
 
+        self.stick_min = stick.min
+        self.stick_max = stick.max
         self.state = ControllerState()
         return True
+
+    def _open_motion_sensors(self) -> InputDevice:
+        """Open the DualSense's motion sensors, or raise OSError if they aren't there or aren't reporting."""
+        for path in list_devices():
+            device = InputDevice(path)
+            if device.name == f"{self.device.name} Motion Sensors" and device.uniq == self.device.uniq:
+                # After a lost link the devices linger, silent, until Linux gives up on them.
+                if select([device], [], [], LINK_TIMEOUT_SECONDS)[0]:
+                    return device
+            device.close()
+        raise OSError("DualSense motion sensors are not reporting")
     
     def start(self, on_disconnect: Callable[[], None] | None = None):
         """
@@ -204,6 +231,9 @@ class ControllerDriver:
         if self.device is not None:
             self.device.close()
             self.device = None
+        if self.motion_sensors is not None:
+            self.motion_sensors.close()
+            self.motion_sensors = None
         if self._thread:
             self._thread.join(timeout=1.0)
             self._thread = None
@@ -216,7 +246,7 @@ class ControllerDriver:
     
     def _normalize_stick(self, value: int) -> float:
         """Convert raw stick value to -1.0..1.0 range."""
-        normalized = (value - self.STICK_MIN) / (self.STICK_MAX - self.STICK_MIN)
+        normalized = (value - self.stick_min) / (self.stick_max - self.stick_min)
         normalized = (normalized * 2) - 1  # Convert 0..1 to -1..1
         return self._apply_deadzone(normalized)
     
@@ -224,10 +254,22 @@ class ControllerDriver:
         """Convert raw trigger value to 0.0..1.0 range."""
         return value / self.TRIGGER_MAX
     
+    def _dualsense_events(self):
+        """Yield controller events, raising OSError once the whole controller goes quiet."""
+        while self._running:
+            time.sleep(0.01)  # the motion sensors report about 750 times a second; batch them
+            ready = select([self.device, self.motion_sensors], [], [], LINK_TIMEOUT_SECONDS)[0]
+            if not ready:
+                raise OSError(f"nothing from the controller for {LINK_TIMEOUT_SECONDS} s")
+            if self.motion_sensors in ready:
+                os.read(self.motion_sensors.fileno(), 65536)  # only their arrival matters
+            if self.device in ready:
+                yield from self.device.read()
+
     def _read_loop(self):
         """Background thread that reads controller events."""
         try:
-            for event in self.device.read_loop():
+            for event in self._dualsense_events() if self.motion_sensors else self.device.read_loop():
                 if not self._running:
                     break
                 

@@ -47,15 +47,15 @@ Worth getting this right now rather than later: every sensor you add in Phase 2 
 
 ---
 
-## Step 2: Free Up UART for the RoboClaw
+## Step 2: Enable the UART for the RoboClaw
 
 ### Why this matters
 
-The Pi 5 assigns its primary UART (the one on GPIO pins 14/15) to Bluetooth by default. You need that UART for serial communication with the RoboClaw. If you skip this step, serial commands to the RoboClaw will go nowhere and you'll spend hours thinking something is wired wrong.
+The RoboClaw talks to the Pi over the UART on GPIO pins 14/15. If it isn't enabled, serial commands to the RoboClaw will go nowhere and you'll spend hours thinking something is wired wrong.
 
 ### What you're doing
 
-Edit `/boot/firmware/config.txt`, add `dtoverlay=disable-bt`, and reboot. This frees UART0 for general use and disables Bluetooth (which you don't need on this robot).
+Edit `/boot/firmware/config.txt`, add `enable_uart=1`, and reboot. Leave Bluetooth on: on the Pi 5 it has its own UART, and the PS5 controller needs it. `setup.sh` does this for you.
 
 ### What success looks like
 

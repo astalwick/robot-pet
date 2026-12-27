@@ -154,7 +154,11 @@ async def connect(url: str, api_key: str, events: asyncio.Queue) -> Link | None:
     """Open a connection and start hearing from it. None if it will not open right now."""
     try:
         ws = await websockets.connect(url, additional_headers={"xi-api-key": api_key}, ssl=ssl_context())
-        session = json.loads(await ws.recv())
+        try:
+            session = json.loads(await ws.recv())
+        except BaseException:   # cancelled too: the session can end while this is opening
+            await ws.close()
+            raise
     except Exception as error:
         log.warning("scribe would not open: %r", error)
         return None

@@ -1,7 +1,7 @@
 import os
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -80,6 +80,17 @@ class FakeL1XSensor:
 
 
 class RangeDriverTest(unittest.TestCase):
+    def test_failed_init_closes_the_i2c_bus(self):
+        i2c = Mock()
+        with self.assertRaises(ValueError):
+            RangeDriver(
+                [RangeSensorConfig("cliff_left", "vl53l0x", 0)],
+                i2c_factory=lambda: i2c,
+                mux_factory=lambda i2c, address: FakeMux({0: FakeChannelBus()}),
+                vl53l0x_factory=Mock(side_effect=ValueError("No I2C device at address: 0x29")),
+            )
+        i2c.deinit.assert_called_once()
+
     def _make_driver(self, configs, channel_distances, fail_channels=None):
         fail_channels = fail_channels or set()
         channels = {
@@ -336,7 +347,7 @@ class RangeDriverTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             RangeDriver(
                 configs,
-                i2c_factory=lambda: object(),
+                i2c_factory=lambda: Mock(),
                 mux_factory=lambda i2c, address: mux,
                 vl53l0x_factory=lambda bus, address: FakeRangeSensor(1),
             )

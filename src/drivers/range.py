@@ -107,29 +107,35 @@ class RangeDriver:
             vl53l1x_factory = _default_vl53l1x_factory
 
         i2c = i2c_factory()
-        mux = mux_factory(i2c, mux_address)
+        try:
+            mux = mux_factory(i2c, mux_address)
 
-        for config in sensors:
-            channel_bus = mux[config.channel]
-            if config.kind == "vl53l0x":
-                sensor = vl53l0x_factory(channel_bus, range_address)
-                # Continuous mode: the sensor keeps measuring on its own clock,
-                # so every sensor integrates in parallel and read() just grabs
-                # the latest result instead of blocking for a fresh measurement.
-                sensor.start_continuous()
-            elif config.kind == "vl53l1x":
-                sensor = vl53l1x_factory(channel_bus, range_address)
-                # Narrow vertical FOV: full width, thin horizontal strip,
-                # nudged one SPAD upward from center.
-                sensor.stop_ranging()
-                sensor.distance_mode = 1
-                sensor.timing_budget = 50
-                sensor.roi_xy = (16, 2)
-                sensor.roi_center = 198
-                sensor.start_ranging()
-            else:
-                raise ValueError(f"unknown range sensor kind: {config.kind!r}")
-            self._entries.append((config, sensor))
+            for config in sensors:
+                channel_bus = mux[config.channel]
+                if config.kind == "vl53l0x":
+                    sensor = vl53l0x_factory(channel_bus, range_address)
+                    # Continuous mode: the sensor keeps measuring on its own clock,
+                    # so every sensor integrates in parallel and read() just grabs
+                    # the latest result instead of blocking for a fresh measurement.
+                    sensor.start_continuous()
+                elif config.kind == "vl53l1x":
+                    sensor = vl53l1x_factory(channel_bus, range_address)
+                    # Narrow vertical FOV: full width, thin horizontal strip,
+                    # nudged one SPAD upward from center.
+                    sensor.stop_ranging()
+                    sensor.distance_mode = 1
+                    sensor.timing_budget = 50
+                    sensor.roi_xy = (16, 2)
+                    sensor.roi_center = 198
+                    sensor.start_ranging()
+                else:
+                    raise ValueError(f"unknown range sensor kind: {config.kind!r}")
+                self._entries.append((config, sensor))
+        except Exception:
+            # The sensors service retries every second, so a bus left open here
+            # runs it out of file descriptors.
+            i2c.deinit()
+            raise
 
     def read_all(self) -> list[RangeReading]:
         readings = []

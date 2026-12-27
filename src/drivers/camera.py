@@ -15,6 +15,7 @@ pip install picamera2 directly into the venv.
 
 from __future__ import annotations
 
+import gc
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -91,6 +92,12 @@ class CameraDriver:
 
         frame_us = int(round(1_000_000 / self.fps)) if self.fps > 0 else 0
         controls = {"FrameDurationLimits": (frame_us, frame_us)} if frame_us > 0 else {}
+
+        # Picamera2 leaks a pipe if it is opened with no camera there.
+        if not Picamera2.global_camera_info():
+            raise CameraUnavailable("no camera found")
+        # A closed Picamera2 holds a file open until a collection, so collect the last one first.
+        gc.collect()
 
         picam: Any | None = None
         try:

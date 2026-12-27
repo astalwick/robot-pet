@@ -192,7 +192,11 @@ async def stream_audio_to_scribe(
                 additional_headers={"xi-api-key": elevenlabs_api_key},
                 ssl=ssl_context(),
             )
-            session_message = json.loads(await ws.recv())
+            try:
+                session_message = json.loads(await ws.recv())
+            except BaseException:   # cancelled too: the session can end while this is opening
+                await ws.close()
+                raise
             log_elevenlabs_payload(session_message, "scribe session")
         except asyncio.CancelledError:
             raise

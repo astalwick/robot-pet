@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import time
 from collections import deque
 from pathlib import Path
@@ -55,6 +56,9 @@ class WakeWordDetector:
         if not model_path.is_file():
             raise FileNotFoundError(f"Wake model not found: {model_path}")
         ensure_feature_models()
+        # A dropped model refers to itself, so Python keeps its 32 MB until a collection.
+        # Voice reloads it on every retry, so collect the last one first.
+        gc.collect()
         self._model = Model(wakeword_models=[str(model_path)], inference_framework="onnx")
         names = list(self._model.models.keys())
         if len(names) != 1:

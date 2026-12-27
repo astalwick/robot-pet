@@ -89,7 +89,7 @@ Without common ground, serial communication between the Pi and RoboClaw will be 
 **Signal: Pi UART → RoboClaw serial**
 ```
 Pi GPIO 14 (TX) → RoboClaw S1 (RX)
-Pi GPIO 15 (RX) → RoboClaw S1 (TX)
+Pi GPIO 15 (RX) → RoboClaw S2 (TX)
 Pi GND → RoboClaw GND (this is the same common ground wire)
 ```
 
@@ -230,5 +230,5 @@ You SSH into the Pi, run your teleop script, and drive the robot around the room
 | Low-voltage cutoff | 10.5V cutoff, 10.8V warning |
 | Motor current limit | 5A per motor |
 | Pi UART | GPIO 14 (TX), GPIO 15 (RX) |
-| RoboClaw serial | S1 header |
+| RoboClaw serial | S1 (RX), S2 (TX) |
 | Baud rate (RoboClaw default) | 38400 |

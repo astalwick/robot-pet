@@ -110,7 +110,7 @@ With one stick, steering builds gently from the deadzone, so a slightly crooked 
 
 ## Head
 
-`src/drivers/head.py` moves the head's three SC09 servos. A joint starts moving when its stick or trigger passes halfway, at 60 degrees a second, and stays where it is when you let go. It stops by itself at pan 120 degrees each way, roll 25 degrees each way, and tilt 65 up or 40 down. A joint is limp after power-on until it is first moved.
+`src/drivers/head.py` moves the head's three SC09 servos. A joint starts moving when its stick or trigger passes halfway, at 60 degrees a second, and when you let go it stops about 3 degrees further on and stays there. It stops by itself at pan 120 degrees each way, roll 25 degrees each way, and tilt 65 up or 40 down. A joint is limp after power-on until it is first moved.
 
 The servos only have power while the controller is connected. Turning the controller off cuts it within about a second.
 

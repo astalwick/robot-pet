@@ -2,7 +2,7 @@
 Head driver: three Waveshare SC09 servos through the Bus Servo Adapter (A), over USB.
 
 The servos stick and hop when they are fed slow or tiny moves. So a joint gets one
-command to glide all the way to its limit, and another to hold where it is.
+command to glide all the way to its limit, and another to stop just ahead of where it is.
 """
 
 from lib.log import setup_logging
@@ -30,6 +30,7 @@ POSITION = 56
 MIDDLE = 511
 STEPS_PER_DEGREE = 1024 / 300
 SPEED = round(60 * STEPS_PER_DEGREE)  # 60 degrees a second. Below 45 the servos start to stick.
+COAST = round(3 * STEPS_PER_DEGREE)  # stop this far ahead: a moving joint told to stop right here jerks back
 
 
 class HeadDriver:
@@ -60,12 +61,14 @@ class HeadDriver:
 
     def _steer_joint(self, joint, direction):
         servo_id, lowest, highest = JOINTS[joint]
+        lowest = round(MIDDLE + lowest * STEPS_PER_DEGREE)
+        highest = round(MIDDLE + highest * STEPS_PER_DEGREE)
         if direction == 0:
-            position = self._send(servo_id, READ, POSITION, 2)
+            position = int.from_bytes(self._send(servo_id, READ, POSITION, 2), "big")
+            target = max(lowest, min(highest, position + self.directions[joint] * COAST))
         else:
-            limit = highest if direction > 0 else lowest
-            position = round(MIDDLE + limit * STEPS_PER_DEGREE).to_bytes(2, "big")
-        self._send(servo_id, WRITE, TARGET, *position, 0, 0, *SPEED.to_bytes(2, "big"))
+            target = highest if direction > 0 else lowest
+        self._send(servo_id, WRITE, TARGET, *target.to_bytes(2, "big"), 0, 0, *SPEED.to_bytes(2, "big"))
         self._send(servo_id, WRITE, TORQUE, 1)
 
     def _send(self, servo_id, instruction, *values):

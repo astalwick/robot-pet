@@ -8,7 +8,7 @@ from unittest.mock import patch
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from drivers.head import MIDDLE, POSITION, READ, STEPS_PER_DEGREE, TARGET, TORQUE, HeadDriver
+from drivers.head import COAST, MIDDLE, POSITION, READ, STEPS_PER_DEGREE, TARGET, TORQUE, HeadDriver
 
 logging.getLogger("head").disabled = True
 
@@ -71,11 +71,17 @@ class HeadDriverTest(unittest.TestCase):
         self.assertEqual(self.port.targets, {1: steps(-120), 2: steps(-25), 3: steps(-40)})
         self.assertEqual(self.port.torque_on, {1, 2, 3})
 
-    def test_letting_go_holds_the_joint_where_it_is(self):
-        self.head.steer((1, 0, 0))
-        self.port.positions[1] = 600
+    def test_letting_go_stops_the_joint_just_ahead_of_where_it_is(self):
+        self.head.steer((1, 0, -1))
+        self.port.positions.update({1: 600, 3: 500})
         self.head.steer((0, 0, 0))
-        self.assertEqual(self.port.targets, {1: 600})
+        self.assertEqual(self.port.targets, {1: 600 + COAST, 3: 500 - COAST})
+
+    def test_letting_go_near_a_limit_never_goes_past_it(self):
+        self.head.steer((1, 0, 0))
+        self.port.positions[1] = steps(119)
+        self.head.steer((0, 0, 0))
+        self.assertEqual(self.port.targets, {1: steps(120)})
 
     def test_nothing_is_sent_until_something_changes(self):
         self.head.steer((0, 0, 0))
@@ -89,10 +95,10 @@ class HeadDriverTest(unittest.TestCase):
         self.head.steer((1, 0, 1))
         self.port.silent = {1}
         self.head.steer((0, 0, 0))
-        self.assertEqual(self.port.targets, {1: steps(120), 3: MIDDLE})
+        self.assertEqual(self.port.targets, {1: steps(120), 3: MIDDLE + COAST})
         self.port.silent = set()
         self.head.steer((0, 0, 0))
-        self.assertEqual(self.port.targets, {1: MIDDLE, 3: MIDDLE})
+        self.assertEqual(self.port.targets, {1: MIDDLE + COAST, 3: MIDDLE + COAST})
 
     def test_an_unplugged_adapter_is_closed_and_opened_again(self):
         self.port.unplugged = True

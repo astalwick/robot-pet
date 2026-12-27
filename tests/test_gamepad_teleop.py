@@ -150,14 +150,41 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         controller = FakeController(controller_state(right_stick_x=1.0))
         head = SimpleNamespace(steered=[])
         head.steer = head.steered.append
+
+        def sleep(_seconds):
+            controller.on_disconnect()
+            runner.request_stop()
+
         runner = GamepadTeleopRunner(
             fast_config(),
             twist_publisher=FakeMotion().publish,
+            controller_factory=lambda: controller,
             head=head,
-            sleep=lambda _seconds: controller.on_disconnect(),
+            sleep=sleep,
         )
 
-        runner._run_connected(controller)
+        runner.run_forever()
+
+        self.assertEqual(head.steered, [(1, 0, 0), (0, 0, 0)])
+
+    def test_head_stops_even_when_ros_has_already_shut_down(self):
+        head = SimpleNamespace(steered=[])
+        head.steer = head.steered.append
+
+        def publish(_twist):
+            if runner.stop_requested:
+                raise RuntimeError("publisher's context is invalid")
+
+        runner = GamepadTeleopRunner(
+            fast_config(),
+            twist_publisher=publish,
+            controller_factory=lambda: FakeController(controller_state(right_stick_x=1.0)),
+            head=head,
+            sleep=lambda _seconds: runner.request_stop(),
+        )
+
+        with self.assertRaises(RuntimeError):
+            runner.run_forever()
 
         self.assertEqual(head.steered, [(1, 0, 0), (0, 0, 0)])
 

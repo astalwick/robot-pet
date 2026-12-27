@@ -96,7 +96,11 @@ class GamepadTeleopRunner:
                 break
 
             self._publish_gamepad_update(True)
-            self._run_connected(controller)
+            try:
+                self._run_connected(controller)
+            finally:
+                # Publishing raises once ROS shuts down, and a joint left moving runs on to its limit.
+                self.head.steer((0, 0, 0))
             controller.cleanup()
 
     def _wait_for_controller(self):
@@ -175,7 +179,6 @@ class GamepadTeleopRunner:
 
         # One zero twist, then silence: robot-motion's deadman is the backstop.
         self.twist_publisher(MotionCommand(linear_x=0.0, angular_z=0.0))
-        self.head.steer((0, 0, 0))
         if disconnected.is_set():
             reason = controller.disconnect_reason or "controller disconnected"
             self._set_drive_state("controller_lost", reason)

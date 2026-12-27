@@ -25,9 +25,15 @@ class GamepadTeleopPolicyTest(unittest.TestCase):
 
     def test_deadman_held_uses_speed_test_sign_conventions(self):
         policy = GamepadTeleopPolicy(left_stick_deadzone=0.15)
-        state = SimpleNamespace(left_stick_y=-0.75, left_stick_x=0.25, rb=True)
+        state = SimpleNamespace(left_stick_y=-0.75, left_stick_x=1.0, rb=True)
 
-        self.assertEqual(policy.motion_from_state(state), MotionCommand(0.75, 0.25))
+        self.assertEqual(policy.motion_from_state(state), MotionCommand(0.75, 1.0))
+
+    def test_steering_builds_gently_from_the_deadzone(self):
+        policy = GamepadTeleopPolicy(left_stick_deadzone=0.2)
+        for stick, turn in ((0.2, 0.0), (0.6, 0.25), (-0.6, -0.25), (-1.0, -1.0)):
+            state = SimpleNamespace(left_stick_y=-1.0, left_stick_x=stick, rb=True)
+            self.assertAlmostEqual(policy.motion_from_state(state).angular_z, turn)
 
     def test_deadzone_zeroes_small_stick_noise(self):
         policy = GamepadTeleopPolicy(left_stick_deadzone=0.20)
@@ -40,9 +46,9 @@ class GamepadTeleopPolicyTest(unittest.TestCase):
             left_stick_deadzone=0.15,
             turn_scale=0.5,
         )
-        state = SimpleNamespace(left_stick_y=0.0, left_stick_x=0.8, rb=True)
+        state = SimpleNamespace(left_stick_y=0.0, left_stick_x=1.0, rb=True)
 
-        self.assertEqual(policy.motion_from_state(state), MotionCommand(0.0, 0.4))
+        self.assertEqual(policy.motion_from_state(state), MotionCommand(0.0, 0.5))
 
 
 class DifferentialDriveMixerTest(unittest.TestCase):

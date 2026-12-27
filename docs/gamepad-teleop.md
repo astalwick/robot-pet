@@ -95,7 +95,7 @@ Drive tuning defaults are loaded from `/home/pi/.config/robot-pet/drive_tuning.j
 ## Controls
 
 - Left stick Y: forward/back. Forward is `-ABS_Y`.
-- Left stick X: turn. Right turn is `ABS_X`.
+- Left stick X: turn. Right turn is `ABS_X`. Steering builds gently from the deadzone, so a slightly crooked push still drives straight.
 - RB (R1): deadman. Motion is zero unless RB is held.
 - LB (L1): turbo mode while held.
 

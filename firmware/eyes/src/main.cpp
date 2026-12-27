@@ -1,5 +1,5 @@
 // Runs the face on an ESP32-S3 with two Waveshare 1.28" round screens. Wiring is in README.md.
-// Listens on USB serial, one command per line: an expression's name, "look 0.5 -0.2", "sleep" or "wake".
+// Listens on USB serial, one command per line, and answers each with a line of JSON. They are listed in docs/eyes.md.
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
 #include <hal/usb_serial_jtag_ll.h>
@@ -101,18 +101,28 @@ void read_command() {
   String command = Serial.readStringUntil('\n');
   command.trim();
   float x, y;
+  Reaction reaction = find_reaction(command.c_str());
   Expression expression = find_expression(command.c_str());
   if (expression != EXPRESSION_COUNT) {
     set_expression(face, expression);
+  } else if (reaction != REACTION_COUNT) {
+    react(face, reaction);
+  } else if (command == "talking on") {
+    set_talking(face, true);
+  } else if (command == "talking off") {
+    set_talking(face, false);
   } else if (sscanf(command.c_str(), "look %f %f", &x, &y) == 2) {
     look(face, x, y);
   } else if (command == "sleep") {
     fall_asleep(face);
   } else if (command == "wake") {
     wake_up(face);
-  } else {
-    Serial.println("Unknown command: " + command);
+  } else if (command != "status") {
+    Serial.println("{\"ok\": false, \"error\": \"unknown command\"}");
+    return;
   }
+  Serial.printf("{\"ok\": true, \"expression\": \"%s\", \"talking\": %s, \"awake\": %s}\n",
+                EXPRESSIONS[face.expression].name, face.talking ? "true" : "false", face.awake ? "true" : "false");
 }
 
 void setup() {

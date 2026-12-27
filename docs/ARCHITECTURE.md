@@ -44,6 +44,7 @@ src/
 ├── robot_telemetry.py    # Local telemetry hub
 ├── robot_camera.py       # Pi camera owner; serves MJPEG/snapshot
 ├── robot_vision.py       # Face detection on camera snapshots
+├── robot_eyes.py         # Passes commands to the ESP32 that draws the eyes
 ├── robot_voice.py        # Voice assistant
 ├── robot_web_dashboard.py # Browser dashboard
 ├── robot_dashboard.py    # SSH Textual dashboard
@@ -74,6 +75,7 @@ scripts/ros-node.sh       # ROS env + venv python wrapper used by every node uni
 | `gamepad-teleop` | ROS node | `gamepad_teleop_node.py`: PS5 or Xbox controller -> `/cmd_vel_teleop` |
 | `robot-camera` | service | Owns the Pi camera; serves MJPEG stream and JPEG snapshots over HTTP |
 | `robot-vision` | service | Polls camera snapshots, publishes face-detection telemetry |
+| `robot-eyes` | service | Owns the USB port of the eyes' ESP32; serves `/run/robot-pet/eyes.sock`, see [eyes.md](eyes.md) |
 | `robot-voice` | service | Voice assistant (ReSpeaker, LLM tools incl. motion intents) |
 | `robot-web-dashboard` | service | Browser dashboard: camera, telemetry, logs, redeploy, drive tuning |
 | `robot-foxglove` | ROS (apt) | `foxglove_bridge` on ws://robot:8765 |

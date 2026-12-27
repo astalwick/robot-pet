@@ -148,7 +148,64 @@ static void gesture(const Face& face, FacePose& pose) {
       pose.gaze_y -= 0.35f * swell(age, 2.2f);
       adjust_lids(pose, 0.42f * swell(age - 0.4f, 1.4f), 0.20f * swell(age - 0.4f, 1.4f));
       break;
+    case BORED:  // stares at the ceiling, then sighs
+      if (age < 2.4f) {
+        pose.gaze_y -= 1.1f;
+        adjust_lids(pose, -0.15f, 0);
+      }
+      adjust_size(pose, 0.05f * swell(age - 2.4f, 0.9f) - 0.10f * swell(age - 3.2f, 1.8f), 0);
+      adjust_lids(pose, 0.25f * swell(age - 3.2f, 1.8f), 0);
+      break;
     default:  // neutral, curious and playful only need the blinks, glances and side swaps
+      break;
+  }
+}
+
+// A reaction takes over from the expression's gestures until it's done.
+static void play_reaction(const Face& face, FacePose& pose) {
+  float age = face.reaction_age;
+  float remaining = 1 - age / REACTIONS[face.reaction].seconds;
+  switch (face.reaction) {
+    case YES:  // nods, less each time
+      pose.gaze_x *= 0.3f;
+      pose.gaze_y = 1.1f * sinf(4 * PI_F * age / 1.1f) * remaining;
+      break;
+    case NO:  // shakes its head, less each time
+      pose.gaze_x = 1.2f * sinf(5 * PI_F * age / 1.2f) * remaining;
+      pose.gaze_y *= 0.3f;
+      adjust_lids(pose, 0.12f, 0.12f);
+      break;
+    case CELEBRATE:  // crouches, loops the loop, hops for joy, and ta-da!
+      pose.left = pose.right = EXPRESSIONS[HAPPY].pose.left;
+      pose.gaze_x = pose.gaze_y = 0;
+      if (age < 0.25f) {
+        pose.gaze_y = 0.8f;
+        adjust_size(pose, 0, -0.2f);
+      } else if (age < 1.05f) {
+        float turn = 2 * PI_F * (age - 0.25f) / 0.8f;
+        pose.gaze_x = -sinf(turn);
+        pose.gaze_y = cosf(turn);
+      } else if (age < 2.4f) {
+        float hop = bounce(age - 1.05f, 1.35f, 3);
+        pose.gaze_x = 0.5f * sinf(2 * PI_F * (age - 1.05f));
+        pose.gaze_y = 0.4f - 1.4f * hop;
+        adjust_size(pose, 0, 0.2f * hop);
+      } else {
+        pose.left = pose.right = EXPRESSIONS[EXCITED].pose.left;
+      }
+      break;
+    case DIZZY: {  // the eyes spin and roll around, then it blinks it off
+      if (age > 2.9f) break;
+      pose.left = pose.right = EXPRESSIONS[NEUTRAL].pose.left;
+      float roll = 2 * PI_F * age / 1.3f;
+      pose.left.spiral = pose.right.spiral = 1;
+      pose.left.size = 1.25f + 0.12f * sinf(roll);
+      pose.right.size = 1.25f - 0.12f * sinf(roll);
+      pose.gaze_x = 0.8f * cosf(roll);
+      pose.gaze_y = 0.5f * sinf(roll);
+      break;
+    }
+    default:
       break;
   }
 }
@@ -162,7 +219,11 @@ static FacePose target_pose(const Face& face) {
   adjust_size(pose, 0.02f * sinf(2 * PI_F * face.breath), 0);
   pose.gaze_x += face.look_x + face.glance_x;
   pose.gaze_y += face.look_y + face.glance_y;
-  gesture(face, pose);
+  if (face.reaction) {
+    play_reaction(face, pose);
+  } else {
+    gesture(face, pose);
+  }
 
   // draw_eye() keeps the disc on the screen for any gaze up to 1.
   float distance = hypotf(pose.gaze_x, pose.gaze_y);
@@ -250,6 +311,13 @@ static void step_screens(Face& face) {
   }
 }
 
+// A made-up speech rhythm: about four syllables a second, some stronger than others, with pauses.
+static float speech(float age) {
+  float syllable = 0.5f - 0.5f * cosf(2 * PI_F * 4.2f * age);
+  float stress = 0.55f + 0.5f * sinf(2 * PI_F * 0.37f * age) + 0.35f * sinf(2 * PI_F * 0.93f * age);
+  return syllable * fmaxf(0, fminf(stress, 1));
+}
+
 static void step_face(Face& face, float seconds) {
   const Idle& idle = EXPRESSIONS[face.expression].idle;
 
@@ -257,12 +325,23 @@ static void step_face(Face& face, float seconds) {
   face.gesture_age += seconds;
   face.flicker_age += seconds;
   face.breath = fmodf(face.breath + seconds / 4, 1);
-  if ((face.next_blink -= seconds) < 0) start_blink(face, false);
+  if (!face.reaction && (face.next_blink -= seconds) < 0) start_blink(face, false);
   if ((face.next_glance -= seconds) < 0) {
     glance(face);
-    if (fabsf(face.glance_x) > 0.4f && face.blink_age > 1) start_blink(face, false);  // as eyes do on a big move
+    if (!face.reaction && fabsf(face.glance_x) > 0.4f && face.blink_age > 1) start_blink(face, false);  // as eyes do on a big move
   }
   if ((face.next_gesture -= seconds) < 0) start_gesture(face);
+
+  face.reaction_age += seconds;
+  if (face.reaction && face.reaction_age > REACTIONS[face.reaction].seconds) {
+    face.reaction = NO_REACTION;
+    start_gesture(face);
+  }
+  // Two quick blinks to clear its head.
+  if (face.reaction == DIZZY && face.reaction_age > 2.9f && face.blink_age > 0.35f) start_blink(face, false);
+
+  face.talking_age += seconds;
+  face.voice += ((face.talking ? speech(face.talking_age) : 0) - face.voice) * 30 * seconds;
 
   // Being drowsy decides where it looks, and keeps the lids at least this far shut.
   face.awake_age += seconds;
@@ -279,13 +358,14 @@ static void step_face(Face& face, float seconds) {
   }
 
   FacePose target = target_pose(face);
+  float gaze_quickness = face.reaction ? 35 : idle.gaze_quickness;  // even a sleepy robot can nod
   spring_eye(face.now.left, face.speed.left, target.left, seconds);
   spring_eye(face.now.right, face.speed.right, target.right, seconds);
-  spring(face.now.gaze_x, face.speed.gaze_x, target.gaze_x, idle.gaze_quickness, 0.9f, seconds);
-  spring(face.now.gaze_y, face.speed.gaze_y, target.gaze_y, idle.gaze_quickness, 0.9f, seconds);
+  spring(face.now.gaze_x, face.speed.gaze_x, target.gaze_x, gaze_quickness, 0.9f, seconds);
+  spring(face.now.gaze_y, face.speed.gaze_y, target.gaze_y, gaze_quickness, 0.9f, seconds);
 
   // A wink closes whichever eye is already half shut.
-  float closed = blink_closed(face.blink_age, face.winking ? 0.5f : idle.blink_seconds);
+  float closed = blink_closed(face.blink_age, face.winking ? 0.5f : face.reaction ? 0.2f : idle.blink_seconds);
   face.left_closed = fmaxf(face.winking && !face.mirrored ? 0 : closed, drowsy.closed);
   face.right_closed = fmaxf(face.winking && face.mirrored ? 0 : closed, drowsy.closed);
 }
@@ -319,6 +399,16 @@ void set_expression(Face& face, Expression expression) {
   if (expression != SURPRISED && expression != SCARED) start_blink(face, false);
   start_gesture(face);
   glance(face);
+}
+
+void react(Face& face, Reaction reaction) {
+  face.reaction = reaction;
+  face.reaction_age = 0;
+}
+
+void set_talking(Face& face, bool talking) {
+  if (talking && !face.talking) face.talking_age = 0;
+  face.talking = talking;
 }
 
 void look(Face& face, float x, float y) {

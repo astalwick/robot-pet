@@ -1,8 +1,10 @@
 // The Mac viewer: Bloop's head to scale, running the same face code as the ESP32.
+// It also passes every click on to the real eyes: plugged into this Mac, or on the robot over SSH (make robot).
 // Click an expression to flow into it, drag sliders to tune it, then copy the row into expressions.cpp.
 #include <SDL.h>
 #include <fcntl.h>
 #include <glob.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <termios.h>
@@ -23,7 +25,7 @@ const float CAMERA_RADIUS = 7;
 
 const float SCALE = EYE_SIZE / (2 * SCREEN_RADIUS);  // pixels per mm, so one screen pixel is one pixel here
 const ImVec2 HEAD_CENTER(430, 245);
-const int WINDOW_WIDTH = 1240, WINDOW_HEIGHT = 780;
+const int WINDOW_WIDTH = 1240, WINDOW_HEIGHT = 855;
 
 const ImU32 SHELL_COLOR = IM_COL32(0x9a, 0x9d, 0xa2, 255);
 const ImU32 FACEPLATE_COLOR = IM_COL32(0x23, 0x24, 0x27, 255);
@@ -72,9 +74,9 @@ void eye_sliders(EyePose& eye) {
 }
 
 int print_eye(char* text, size_t size, const EyePose& eye) {
-  return snprintf(text, size, "{%.2f, %.2f, %.2f, %.2f, %5.2f, %.2f, %5.2f, %g, %g, %g, %g}", eye.size, eye.stretch,
+  return snprintf(text, size, "{%.2f, %.2f, %.2f, %.2f, %5.2f, %.2f, %5.2f, %g, %g, %g, %g, %g}", eye.size, eye.stretch,
                   eye.upper_lid, eye.lower_lid, eye.tilt, eye.arch, eye.smile, eye.heart, eye.arc, eye.scrunch,
-                  eye.sparkle);
+                  eye.sparkle, eye.spiral);
 }
 
 // Copies an expression as a row for expressions.cpp.
@@ -89,8 +91,16 @@ void copy_row(const ExpressionStyle& style) {
   ImGui::SetClipboardText(row);
 }
 
-// Returns -1 if the ESP32 isn't plugged in.
+const char* robot = nullptr;  // where to SSH to, or nothing to use an ESP32 plugged into this Mac
+
+// Whatever is written here goes to the eyes. Returns -1 if the ESP32 isn't plugged in.
 int open_board() {
+  if (robot) {
+    char command[200];
+    snprintf(command, sizeof(command), "ssh %s robot-pet/scripts/eyes", robot);
+    return fileno(popen(command, "w"));
+  }
+
   glob_t ports;
   glob("/dev/cu.usb{serial,modem}*", GLOB_BRACE, nullptr, &ports);  // the big board, the small one
   int board = ports.gl_pathc > 0 ? open(ports.gl_pathv[0], O_RDWR | O_NOCTTY | O_NONBLOCK) : -1;
@@ -105,36 +115,54 @@ int open_board() {
   return board;
 }
 
-// Keeps the ESP32 on the same expression as the viewer, awake or asleep. It can be plugged in at any time.
+// Keeps the real eyes doing the same as the viewer. They can be plugged in at any time.
 void update_board(const Face& face) {
   static int board = -1;
   static Expression sent = EXPRESSION_COUNT;
-  static bool sent_awake;
-  static float next_try = 0;
+  static bool sent_awake, sent_talking;
+  static float sent_x, sent_y;
+  static float next_try = 0, next_look = 0;
 
   next_try -= ImGui::GetIO().DeltaTime;
+  next_look -= ImGui::GetIO().DeltaTime;
   if (board < 0 && next_try < 0) {
     board = open_board();
     sent = EXPRESSION_COUNT;
     next_try = 1;
   }
-  if (board >= 0 && (face.expression != sent || face.awake != sent_awake)) {
+  int written = 0;
+  if (face.expression != sent || face.awake != sent_awake || face.talking != sent_talking) {
     sent = face.expression;
     sent_awake = face.awake;
-    if (dprintf(board, "%s\n%s\n", EXPRESSIONS[sent].name, sent_awake ? "wake" : "sleep") < 0) {  // unplugged
-      close(board);
-      board = -1;
-    }
+    sent_talking = face.talking;
+    written = dprintf(board, "%s\n%s\ntalking %s\n", EXPRESSIONS[sent].name, sent_awake ? "wake" : "sleep",
+                      sent_talking ? "on" : "off");
   }
-  ImGui::TextDisabled(board < 0 ? "No board plugged in" : "The board follows along");
+  if (face.reaction && face.reaction_age == 0) written = dprintf(board, "%s\n", REACTIONS[face.reaction].name);
+  if (next_look < 0 && (face.look_x != sent_x || face.look_y != sent_y)) {
+    sent_x = face.look_x;
+    sent_y = face.look_y;
+    next_look = 0.1f;
+    written = dprintf(board, "look %.2f %.2f\n", sent_x, sent_y);
+  }
+  tcflush(board, TCIFLUSH);  // throw away its answers, or they pile up and hold it up
+  if (board >= 0 && written < 0) {  // unplugged
+    close(board);
+    board = -1;
+  }
+  if (board < 0) {
+    ImGui::TextDisabled("No board plugged in");
+  } else {
+    ImGui::TextDisabled(robot ? "The robot follows along" : "The board follows along");
+  }
 }
 
 void expression_buttons(Face& face) {
   static bool follow_mouse = false, wander = false;
   static float next_wander = 0;
 
-  ImGui::SetNextWindowPos(ImVec2(20, 500));
-  ImGui::SetNextWindowSize(ImVec2(820, 260));
+  ImGui::SetNextWindowPos(ImVec2(20, 480));
+  ImGui::SetNextWindowSize(ImVec2(820, 355));
   ImGui::Begin("Expressions", nullptr, ImGuiWindowFlags_NoDecoration);
   for (int index = 0; index < EXPRESSION_COUNT; index++) {
     bool is_current = index == face.expression;
@@ -145,6 +173,14 @@ void expression_buttons(Face& face) {
   }
   if (ImGui::Button(face.awake ? "Fall asleep" : "Wake up", ImVec2(108, 40)))
     face.awake ? fall_asleep(face) : wake_up(face);
+
+  ImGui::SeparatorText("Reactions");
+  for (int index = YES; index < REACTION_COUNT; index++) {
+    if (ImGui::Button(REACTIONS[index].name, ImVec2(108, 40))) react(face, (Reaction)index);
+    ImGui::SameLine();
+  }
+  bool talking = face.talking;
+  if (ImGui::Checkbox("Talking", &talking)) set_talking(face, talking);
 
   ImGui::Checkbox("Eyes follow the mouse", &follow_mouse);
   ImGui::SameLine();
@@ -182,7 +218,7 @@ void tuning_sliders(ExpressionStyle& style) {
   static bool same_for_both = false;
 
   ImGui::SetNextWindowPos(ImVec2(860, 20));
-  ImGui::SetNextWindowSize(ImVec2(360, 740));
+  ImGui::SetNextWindowSize(ImVec2(360, 815));
   ImGui::Begin("Tuning", nullptr, ImGuiWindowFlags_NoDecoration);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 1));
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 2));
@@ -224,7 +260,10 @@ SDL_Texture* make_screen_texture(SDL_Renderer* renderer) {
   return SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, EYE_SIZE, EYE_SIZE);
 }
 
-int main() {
+int main(int argument_count, char** arguments) {
+  if (argument_count > 1) robot = arguments[1];
+  signal(SIGPIPE, SIG_IGN);  // losing the robot shouldn't close the viewer
+
   SDL_Init(SDL_INIT_VIDEO);
   SDL_Window* window = SDL_CreateWindow("Bloop's eyes", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                         WINDOW_WIDTH, WINDOW_HEIGHT, 0);

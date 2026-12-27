@@ -43,6 +43,8 @@ LOG_COMMAND = [
     "-u",
     "robot-brain",
     "-u",
+    "robot-eyes",
+    "-u",
     "robot-camera",
     "-u",
     "robot-vision",

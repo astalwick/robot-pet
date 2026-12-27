@@ -1,0 +1,21 @@
+[Unit]
+Description=Robot Eyes (passes commands to the ESP32 in the head)
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/robot-pet/src
+Environment=PYTHONPATH=/home/pi/robot-pet/src
+ExecStart=/home/pi/robot-pet/.venv/bin/python /home/pi/robot-pet/src/robot_eyes.py
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+RuntimeDirectory=robot-pet
+RuntimeDirectoryMode=0755
+# yes, not restart: several services share /run/robot-pet, see robot-nav-bridge.service
+RuntimeDirectoryPreserve=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -13,6 +13,7 @@ ALL_SERVICES=(
   robot-nav.service
   robot-lidar-status.service
   robot-nav-bridge.service
+  robot-eyes.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -32,6 +33,7 @@ STOP_ORDER=(
   robot-twist-mux.service
   robot-camera.service
   robot-voice.service
+  robot-eyes.service
   robot-sensors.service
   robot-motion.service
   robot-pi-battery.service
@@ -54,6 +56,7 @@ START_ORDER=(
   robot-nav.service
   robot-lidar-status.service
   robot-nav-bridge.service
+  robot-eyes.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -87,6 +90,7 @@ normalize_service() {
     battery) echo robot-battery.service; return ;;
     pi-battery|ups) echo robot-pi-battery.service; return ;;
     motion) echo robot-motion.service; return ;;
+    eyes) echo robot-eyes.service; return ;;
     camera) echo robot-camera.service; return ;;
     gamepad-teleop|gamepad|teleop) echo gamepad-teleop.service; return ;;
     twist-mux|mux) echo robot-twist-mux.service; return ;;
@@ -105,7 +109,7 @@ normalize_service() {
     return
   fi
   echo "Unknown service: $1" >&2
-  echo "Known services: brain telemetry state-publisher battery pi-battery motion twist-mux camera gamepad-teleop lidar slam lidar-status vision voice sensors dashboard foxglove" >&2
+  echo "Known services: brain telemetry state-publisher battery pi-battery motion twist-mux eyes camera gamepad-teleop lidar slam lidar-status vision voice sensors dashboard foxglove" >&2
   exit 1
 }
 

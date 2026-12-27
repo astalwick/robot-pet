@@ -32,6 +32,7 @@ class RobotDashboardTest(unittest.TestCase):
             "robot-pi-battery",
             "robot-motion",
             "gamepad-teleop",
+            "robot-eyes",
             "robot-camera",
             "robot-vision",
             "robot-sensors",

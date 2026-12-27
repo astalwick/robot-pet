@@ -1,6 +1,6 @@
 # Bloop's eyes
 
-Two round screens, one ESP32-S3, twenty expressions. Every expression has its own way of idling,
+Two round screens, one ESP32-S3, twenty-one expressions and four reactions. Every expression has its own way of idling,
 and each one flows into the next.
 
 ## Try it on the Mac
@@ -10,10 +10,17 @@ and each one flows into the next.
 
 The eyes wake up as it opens. Click an expression to flow into it. Drag the sliders to tune it. **Copy** puts the
 tuned expression on the clipboard as a row to paste into `src/expressions.cpp`. Slider changes are lost when the
-viewer closes. **Fall asleep** switches the eyes off, and **Wake up** switches them back on.
+viewer closes. **Fall asleep** switches the eyes off, and **Wake up** switches them back on. The reactions play once,
+then the expression carries on.
 
-If the ESP32 is plugged in, it changes expression along with the viewer. Close the viewer before `make flash`,
+If the ESP32 is plugged into the Mac, it does everything the viewer does. Close the viewer before `make flash`,
 as they share the same port.
+
+To have the eyes in Bloop's head follow along instead, over SSH:
+
+    make robot
+
+The robot shows the expressions as they were flashed, so tuning with the sliders only shows on the Mac.
 
 ## Put it on the ESP32
 
@@ -44,11 +51,8 @@ Once the XIAO is in Bloop's head, plugged into the Pi, update it from the Mac ov
 
 This builds the firmware here, copies it to the Pi and flashes it from there. The eyes restart with the new version.
 
-Building needs [uv](https://docs.astral.sh/uv/). Once it's running, type an expression's name to change to it,
-or `look 0.5 -0.2` to look somewhere: x goes from -1 to 1 (right on the screen), y from -1 to 1 (down).
-
-The eyes wake up when they get power. `sleep` makes them doze off and switches the screens off, and `wake` wakes
-them again. An expression sent while they sleep shows once they're awake.
+Building needs [uv](https://docs.astral.sh/uv/). Once it's running, type a command into the console, such as `happy`.
+[docs/eyes.md](../../docs/eyes.md) lists them all, and how to use them from a program on the robot.
 
 If the eyes come out yellow instead of cyan, red and blue are swapped.
 

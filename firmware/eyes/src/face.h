@@ -6,9 +6,12 @@
 enum Expression {
   NEUTRAL, HAPPY, EXCITED, LAUGHING, LOVING, PLAYFUL, CURIOUS, LISTENING, THINKING,
   CONFUSED, SURPRISED, SCARED, SAD, ANGRY, ANNOYED, SUSPICIOUS, SLEEPY,
-  EMBARRASSED, PLEADING, PROUD,
+  EMBARRASSED, PLEADING, PROUD, BORED,
   EXPRESSION_COUNT
 };
+
+// These play once, then the current expression carries on.
+enum Reaction { NO_REACTION, YES, NO, CELEBRATE, DIZZY, REACTION_COUNT };
 
 // The shape of one eye: a glowing disc, cut into by black lids that travel with it.
 struct EyePose {
@@ -23,6 +26,7 @@ struct EyePose {
   float arc;        // 0 is a disc, 1 is a thick happy arc
   float scrunch;    // 0 is a disc, 1 is scrunched shut, like > <
   float sparkle;    // 0 is the one glint, 1 is a bigger one and a second below it
+  float spiral;     // 0 is a disc, 1 is a dizzy spiral
 };
 
 struct FacePose {
@@ -47,6 +51,13 @@ struct ExpressionStyle {
 // Not const, so the viewer's sliders can tune it live.
 extern ExpressionStyle EXPRESSIONS[EXPRESSION_COUNT];
 
+struct ReactionStyle {
+  const char* name;
+  float seconds;
+};
+
+extern const ReactionStyle REACTIONS[REACTION_COUNT];
+
 // What each number in an EyePose is called, its slider range, and how it moves.
 struct EyeSetting {
   const char* name;
@@ -56,7 +67,7 @@ struct EyeSetting {
   float damping;    // 1 settles smoothly, lower overshoots a little
 };
 
-const int EYE_SETTING_COUNT = 11;
+const int EYE_SETTING_COUNT = 12;
 extern const EyeSetting EYE_SETTINGS[EYE_SETTING_COUNT];
 
 struct Face {
@@ -75,6 +86,13 @@ struct Face {
   bool winking;       // this blink is one eye only
   bool mirrored;      // lopsided expressions swap sides with every gesture
 
+  Reaction reaction;
+  float reaction_age;  // keeps counting after it ends
+
+  bool talking;
+  float talking_age;
+  float voice;  // how open a mouth would be right now, 0 to 1
+
   bool awake;        // goes false as soon as it starts to fall asleep
   float awake_age;   // since it began to wake up or fall asleep
   float brightness;  // 0 is a dark screen
@@ -87,11 +105,15 @@ void start_face(Face& face);  // it starts by waking up
 void wake_up(Face& face);
 void fall_asleep(Face& face);  // it stays dark until wake_up, but still remembers its expression
 void set_expression(Face& face, Expression expression);
+void react(Face& face, Reaction reaction);
+void set_talking(Face& face, bool talking);  // on top of any expression
 void look(Face& face, float x, float y);
 void update_face(Face& face, float seconds);
 
 // Returns EXPRESSION_COUNT if there is no expression with that name.
 Expression find_expression(const char* name);
+// Returns REACTION_COUNT if there is no reaction with that name.
+Reaction find_reaction(const char* name);
 
 // How much the screens look like an old CRT. All but the spacing go from 0, off, to 1.
 struct ScreenLook {

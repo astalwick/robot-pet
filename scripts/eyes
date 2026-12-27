@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Tell Bloop's eyes what to do: scripts/eyes happy
+
+With no command it reads them from its input, one per line. The commands are in docs/eyes.md.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from telemetry.paths import DEFAULT_EYES_SOCKET
+from telemetry.socket_client import send_voice_command
+
+all_ok = True
+for command in [" ".join(sys.argv[1:])] if len(sys.argv) > 1 else sys.stdin:
+    reply = send_voice_command(DEFAULT_EYES_SOCKET, {"cmd": command.strip()}, timeout=10)
+    if not reply:
+        reply = {"ok": False, "error": "robot-eyes isn't running"}
+    if len(sys.argv) > 1 or not reply["ok"]:
+        print(json.dumps(reply), flush=True)
+    all_ok = all_ok and reply["ok"]
+sys.exit(0 if all_ok else 1)

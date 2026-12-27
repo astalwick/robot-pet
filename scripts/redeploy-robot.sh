@@ -19,6 +19,7 @@ SERVICES=(
   robot-nav.service
   robot-lidar-status.service
   robot-nav-bridge.service
+  robot-eyes.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -38,6 +39,7 @@ STOP_SERVICES=(
   robot-twist-mux.service
   robot-camera.service
   robot-voice.service
+  robot-eyes.service
   robot-sensors.service
   robot-motion.service
   robot-pi-battery.service
@@ -59,6 +61,7 @@ START_SERVICES=(
   robot-nav.service
   robot-lidar-status.service
   robot-nav-bridge.service
+  robot-eyes.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -97,6 +100,9 @@ plan_service_restarts() {
         # by every service; a schema change must not leave half the fleet
         # speaking the old dialect.
         want_all_robot_services
+        ;;
+      src/robot_eyes.py)
+        want_restart robot-eyes.service
         ;;
       src/robot_camera.py)
         want_restart robot-camera.service

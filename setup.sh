@@ -20,6 +20,7 @@ ROBOT_SERVICES=(
   robot-nav.service
   robot-lidar-status.service
   robot-nav-bridge.service
+  robot-eyes.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -38,6 +39,7 @@ ROBOT_SERVICES_STOP_ORDER=(
   robot-twist-mux.service
   robot-camera.service
   robot-voice.service
+  robot-eyes.service
   robot-sensors.service
   robot-motion.service
   robot-pi-battery.service

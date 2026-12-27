@@ -102,6 +102,16 @@ static float outside_scrunch(float outward, float y) {
   return hypotf(outward - along * ACROSS, y - along * UP) - THICKNESS;
 }
 
+// How far a point is outside a spiral. It spins once for every 1 that turn goes up.
+static float outside_spiral(float x, float y, float turn) {
+  const float ARM_SPACING = 0.44f;
+  const float THICKNESS = 0.11f;  // half of it
+  float distance = hypotf(x, y);
+  float arms = distance / ARM_SPACING - atan2f(y, x) / (2 * PI_F) + turn;
+  float from_arm = fabsf(arms - floorf(arms) - 0.5f) * ARM_SPACING;
+  return std::max(from_arm - THICKNESS, distance - 1);
+}
+
 struct Lids {
   float upper, lower;
 };
@@ -127,7 +137,8 @@ static float glint_at(float x, float y, float radius) {
 
 struct Shape {
   float side, width, height;
-  float heart, arc, scrunch;
+  float heart, arc, scrunch, spiral;
+  float turn;  // of the spiral
   float beam, beam_reach;
 };
 
@@ -159,6 +170,7 @@ static float outside_eye(const Shape& shape, const Column& column, float y) {
   if (shape.heart > 0.01f) past_disc += (outside_heart(x, y) - past_disc) * shape.heart;
   if (shape.arc > 0.01f) past_disc += (outside_arc(x, y) - past_disc) * shape.arc;
   if (shape.scrunch > 0.01f) past_disc += (outside_scrunch(shape.side * x, y) - past_disc) * shape.scrunch;
+  if (shape.spiral > 0.01f) past_disc += (outside_spiral(shape.side * x, y, shape.turn) - past_disc) * shape.spiral;
   past_disc *= shape.width;
 
   // Whichever is further out counts, rounded off where the two cross.
@@ -188,8 +200,8 @@ void draw_eye(const Face& face, bool is_left, uint16_t* pixels, int first_row, i
   float rush = 0.014f * (fabsf(face.speed.gaze_y) - fabsf(face.speed.gaze_x));
   rush = std::max(-0.14f, std::min(rush, 0.14f));
   float size = DISC_RADIUS * eye.size * (1 + 0.07f * side * face.now.gaze_x);
-  float width = size * (1 - rush + 0.08f * closed);
-  float height = size * eye.stretch * (1 + rush);
+  float width = size * (1 - rush + 0.08f * closed) * (1 - 0.05f * face.voice);
+  float height = size * eye.stretch * (1 + rush) * (1 + 0.18f * face.voice);
 
   float reach = std::min(GAZE_REACH, SCREEN_RADIUS - std::max(width, height));
   float center_x = EYE_SIZE / 2 + face.now.gaze_x * reach;
@@ -204,13 +216,14 @@ void draw_eye(const Face& face, bool is_left, uint16_t* pixels, int first_row, i
   float glint_top = std::max(around_glint.upper, -0.93f);
   float glint_bottom = std::min(around_glint.lower, 0.93f);
   float glint_radius = std::min(GLINT_RADIUS, 0.25f * (glint_bottom - glint_top) - 0.05f);
-  glint_radius *= std::max(1 - eye.arc - eye.scrunch, 0.0f) * (1 + 0.35f * eye.sparkle);
+  glint_radius *= std::max(1 - eye.arc - eye.scrunch - eye.spiral, 0.0f) * (1 + 0.35f * eye.sparkle);
   float glint_y = std::max(glint_top + 1.6f * glint_radius, std::min(GLINT_Y, glint_bottom - 1.6f * glint_radius));
 
   // A blink flattens these into the usual line.
-  Shape shape = {side, width, height, eye.heart, eye.arc * (1 - closed), eye.scrunch * (1 - closed),
+  Shape shape = {side, width, height, eye.heart, eye.arc * (1 - closed), eye.scrunch * (1 - closed), eye.spiral,
+                 1.3f * face.reaction_age,
                  face.beam, face.beam_width * SCREEN_RADIUS};
-  float core_depth = CORE_DEPTH * (1 - 0.6f * std::max(shape.arc, shape.scrunch));  // so thin shapes shine as brightly
+  float core_depth = CORE_DEPTH * (1 - 0.6f * std::max({shape.arc, shape.scrunch, shape.spiral}));  // so thin shapes shine as brightly
   float core_scale = 1 / core_depth;
 
   // Both glints, in pixels.

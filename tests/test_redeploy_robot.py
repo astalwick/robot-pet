@@ -20,6 +20,7 @@ ALL_SERVICES = {
     "robot-nav.service",
     "robot-nav-bridge.service",
     "robot-lidar-status.service",
+    "robot-eyes.service",
     "robot-camera.service",
     "gamepad-teleop.service",
     "robot-vision.service",
@@ -51,6 +52,8 @@ def planned_services(paths: list[str]) -> set[str]:
             want("robot-pi-battery.service")
         elif path.startswith("src/telemetry/"):
             want_all()
+        elif path == "src/robot_eyes.py":
+            want("robot-eyes.service")
         elif path == "src/robot_camera.py":
             want("robot-camera.service")
         elif path in ("src/robot_motion.py", "src/ros_nodes/motion_node.py"):

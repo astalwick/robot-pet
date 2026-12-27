@@ -1,4 +1,5 @@
 # make         builds and opens the Mac viewer (needs `brew install sdl2`)
+# make robot   the same, and Bloop's real eyes follow along over SSH
 # make flash   puts the face on the small board (XIAO) and opens its serial console
 # make flash BOARD=devkitc   does the same for the big one
 # make flash-robot   builds the face here, then puts it on the XIAO in Bloop's head through the Pi
@@ -11,6 +12,9 @@ IMGUI_SOURCES = $(addprefix $(IMGUI)/, imgui.cpp imgui_draw.cpp imgui_tables.cpp
 
 view: build/viewer
 	./build/viewer
+
+robot: build/viewer
+	./build/viewer $(ROBOT)
 
 build/viewer: viewer/viewer.cpp $(FACE) src/face.h | $(IMGUI)
 	clang++ -std=c++17 -O2 -Wall -Isrc -I$(IMGUI) -I$(IMGUI)/backends $(shell sdl2-config --cflags) \
@@ -25,6 +29,8 @@ flash:
 flash-robot:
 	uvx platformio run --environment xiao
 	scp .pio/build/xiao/firmware.bin $(ROBOT):/tmp/eyes.bin
-	ssh $(ROBOT) 'robot-pet/.venv/bin/esptool --chip esp32s3 --port /dev/serial/by-id/usb-Espressif* write-flash 0x10000 /tmp/eyes.bin'
+	ssh $(ROBOT) 'sudo systemctl stop robot-eyes.service; \
+		robot-pet/.venv/bin/esptool --chip esp32s3 --port /dev/serial/by-id/usb-Espressif* write-flash 0x10000 /tmp/eyes.bin; \
+		result=$$?; sudo systemctl start robot-eyes.service; exit $$result'
 
-.PHONY: view flash flash-robot
+.PHONY: view robot flash flash-robot

@@ -8,7 +8,6 @@ import math
 import os
 import re
 import sys
-import tempfile
 import time
 import unittest
 from unittest import mock
@@ -17,7 +16,6 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from config.vision import VisionConfig, load_vision_config, save_vision_config
 from drivers.respeaker import DoAReading
 from test_voice2_providers import ChainCase
 from robot_head import HEAD_MOVES
@@ -341,19 +339,6 @@ class FaceTest(ToolCase):
             await self.ask("Wait, then smile.", pause, said("There."))
         self.assertGreaterEqual(time.monotonic() - started_at, 0.05)
         self.assertEqual([which for which, _message in self.robot.face], ["eyes", "head"])
-
-    async def test_face_detection_is_switched_in_the_file_robot_vision_reads(self):
-        path = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "vision.json")
-        self.enterContext(mock.patch.multiple("voice2.tools", load_vision_config=lambda: load_vision_config(path),
-                                              save_vision_config=lambda config: save_vision_config(config, path)))
-        save_vision_config(VisionConfig(detection_rate_hz=5.0), path)
-        await self.ask("Stop looking for faces.", called("set_face_detection", '{"on": false}'), said("Done."))
-        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True, "on": False})
-        self.assertEqual(load_vision_config(path), VisionConfig(enabled=False, detection_rate_hz=5.0))
-        with open(path, "w") as file:
-            file.write("not json")
-        await self.ask("And again.", called("set_face_detection", '{"on": true}'), said("I can't."))
-        self.assertFalse(self.result(self.model.calls[-1])["ok"])
 
     async def test_a_look_says_where_each_face_is_and_where_the_head_points(self):
         self.robot.telemetry["sources"]["head"] = {"stale": False}

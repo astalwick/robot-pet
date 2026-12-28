@@ -16,10 +16,8 @@ import math
 import os
 import time
 import urllib.request
-from dataclasses import replace
 from pathlib import Path
 
-from config.vision import VisionConfigError, load_vision_config, save_vision_config
 from lib.log import setup_logging
 from robot_nav import nearest_place, places_on_map
 from telemetry.paths import DEFAULT_CAMERA_PORT, DEFAULT_EYES_SOCKET, DEFAULT_HEAD_SOCKET, DEFAULT_SUBSCRIBE_SOCKET
@@ -48,13 +46,6 @@ EXPRESSIONS = [
     "bored", "yes", "no", "celebrate", "dizzy",
 ]
 
-PICTURE_MARKS = (
-    "The image includes a degree ruler along the bottom (L20 means turn left 20 degrees; R20 means turn "
-    "right with degrees=-20), fixed corridor lines at half a meter and one meter ahead, and an orange "
-    "SENSED corridor pair at the nearest forward sensor distance."
-)
-
-
 def tool(name: str, description: str, /, **parameters: dict) -> dict:
     """One function the model can call. Every parameter is required."""
     return {
@@ -81,7 +72,7 @@ TOOLS = [
         "Change the to-do list, which all requests share. Tasks are done one at a time, from the top. Use it to plan a "
         "job, and to put off what the person wants done after something else: add it as pending, and it is begun when "
         "the work under way ends. Send the whole list each time, with what is already on it. An empty list drops "
-        "everything. Nobody hears it.",
+        "everything. The list is not spoken aloud.",
         todos={
             "type": "array",
             "description": "Every task, in the order they are to be done.",
@@ -98,8 +89,7 @@ TOOLS = [
     ),
     tool(
         "stop_moving",
-        "Stop the wheels at once. It ends any move or trip in progress. Use it when the person wants the robot "
-        "to stop moving. It has nothing to do with talking.",
+        "Stop the wheels at once. It ends any move or trip in progress.",
     ),
     tool(
         "move",
@@ -113,19 +103,16 @@ TOOLS = [
     ),
     tool(
         "set_expression",
-        "Show a feeling on your face. Your eyes take the expression and your head moves with it: it nods for 'yes', "
-        "shakes for 'no', cocks to one side for 'curious', hangs for 'sad'. It does that from wherever it is looking, "
-        "and goes on facing whoever you are talking with. 'yes', 'no', 'celebrate' and 'dizzy' play "
-        "once. Any other stays until you set another, or for the seconds you give it. It returns at once, so call it "
-        "along with whatever else you do.",
+        "Show a feeling on your face. Your eyes take the expression, and with some your head moves too. 'yes' is "
+        "a nod and 'no' is a shake of the head. 'yes', 'no', 'celebrate' and 'dizzy' play once. Any other stays "
+        "until you set another, or for the seconds you give it. It returns at once.",
         name={"type": "string", "enum": EXPRESSIONS, "description": "Which expression to show."},
         seconds={"type": ["number", "null"], "description": "After this many seconds your face goes back to neutral. null keeps it until you set another."},
     ),
     tool(
         "move_eyes",
-        "Look to one side, up or down with your eyes alone, without moving your head. They stay that way, under "
-        "whatever expression you show, until you move them again. The camera is in your head, so this changes "
-        "nothing about what you see.",
+        "Move your eyes without moving your head. They stay that way until you move them again. The camera does "
+        "not move with them.",
         left={"type": "number", "description": "From -1, all the way to your right, to 1, all the way to your left. 0 is straight ahead."},
         up={"type": "number", "description": "From -1, all the way down, to 1, all the way up. 0 is straight ahead."},
     ),
@@ -155,21 +142,15 @@ TOOLS = [
     ),
     tool(
         "look",
-        "See through the camera in your head: one picture of what your head faces right now, about 85 degrees "
-        "across. It moves nothing. " + PICTURE_MARKS + " A picture taken with the head turned, tilted or rolled "
-        "has none of these. With the picture come where your head points and the faces a detector found. A face's "
-        "left_degrees and up_degrees are counted from the middle of the picture, so from where your head points, "
-        "and its width is its share of the picture's width.",
+        "Take a picture with the camera in your head: what your head faces right now, about 85 degrees across. "
+        "The result also says where your head points and where each face in the picture is, in degrees left and "
+        "up from the middle of the picture.",
     ),
     tool(
         "move_head",
-        "Move your head, and the camera in it: turn it as far as 120 degrees to a side, tilt it up or down, and "
-        "roll it, which tips it toward a shoulder as a person cocks their head. 0 and 0 is straight ahead of your "
-        "wheels, which stay still. It takes no picture, and returns once the head is there. "
-        "The head stays that way until its seconds are up or you move it again. Then it turns back toward whoever "
-        "you are talking with. With null for both left_degrees and up_degrees it only rolls, and goes on facing "
-        "them. An expression sets its own roll, and the picture after a move or a turn of your wheels is taken "
-        "with the head straight ahead.",
+        "Turn, tilt and roll your head, and the camera in it. 0 and 0 is straight ahead of your body. It returns "
+        "once the head is there. The head stays that way until its seconds are up or you move it again, then "
+        "turns back toward whoever you are talking with.",
         left_degrees={"type": ["number", "null"], "description": "How far to turn the head: positive for left, negative for right, up to 120 either way. null leaves it as it is."},
         up_degrees={"type": ["number", "null"], "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40. null leaves it as it is."},
         roll_degrees={"type": "number", "description": "How far to tip the head: positive toward your left shoulder, negative toward your right, up to 25 either way."},
@@ -183,7 +164,7 @@ TOOLS = [
     tool(
         "check_health",
         "Check the robot's own body: motor battery, Pi battery, motor rail, drive and safety state, and computer "
-        "health. Use this for questions about how the robot is doing, its power, or whether its motors are ready.",
+        "health.",
     ),
     tool(
         "check_distances",
@@ -193,24 +174,16 @@ TOOLS = [
         "the last minute.",
     ),
     tool(
-        "set_face_detection",
-        "Turn the camera's face detection on or off. While it is off, `look` gives you its picture without any faces' "
-        "directions. While your head is turning toward whoever you talk with, faces are "
-        "detected whatever this is set to, and the setting holds for afterwards.",
-        on={"type": "boolean", "description": "true to turn it on, false to turn it off."},
-    ),
-    tool(
         "where_am_i",
         "Where the robot is: the map it is on, whether it has localized, its position on that map, the nearest "
         "saved place and how far away it is, and every saved place on this map with its position. Positions are x "
         "and y in meters on the map. heading_degrees is the way the robot faces: 0 along the map's x axis, 90 along "
-        "its y axis. Does not move the robot.",
+        "its y axis.",
     ),
     tool(
         "inspect_speaker_direction",
-        "Check the most recent direction the person's voice came from, relative to the robot, and whether that is "
-        "fresh enough to act on. Its relative_degrees is positive for left and negative for right, as `turn` and "
-        "`move_head` take them. Does not move the robot.",
+        "The direction the person's voice last came from, and whether that is fresh. relative_degrees is positive "
+        "for left and negative for right, as `turn` and `move_head` take them.",
     ),
     tool(
         "create_place",
@@ -314,8 +287,6 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
         case "wait":
             await asyncio.sleep(min(arguments["seconds"], LONGEST_WAIT))
             return {"ok": True}
-        case "set_face_detection":
-            return set_face_detection(arguments["on"])
         case "drive":
             result = await wheels.take(request, "drive", **arguments)
             result["map_known"] = where_am_i(await snapshot()).get("localized") is True
@@ -450,16 +421,6 @@ def eyes_reply(eyes: dict | None) -> dict:
     if eyes is None:
         return {"ok": False, "error": "the eyes aren't answering"}
     return {"ok": True} if eyes["ok"] else {"ok": False, "error": eyes["error"]}
-
-
-def set_face_detection(on: bool) -> dict:
-    """robot-vision reads its config file again when it changes, as it does for the dashboard's switch."""
-    try:
-        save_vision_config(replace(load_vision_config(), enabled=on))
-    except (OSError, VisionConfigError) as error:
-        log.warning("face detection not switched: %r", error)
-        return {"ok": False, "error": "the vision settings could not be changed"}
-    return {"ok": True, "on": on}
 
 
 async def point_head(left_degrees: float | None, up_degrees: float | None, roll_degrees: float = 0, seconds: float | None = None) -> dict | None:

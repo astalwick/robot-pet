@@ -309,6 +309,18 @@ class TripTest(unittest.TestCase):
 
 
 
+class RivalTest(unittest.TestCase):
+    def test_a_held_pose_with_no_verdict_gives_way_to_a_good_place_elsewhere(self):
+        node = object.__new__(nav_node.NavNode)
+        node.settings, node.map_name = LocalizationSettings(), "downstairs"
+        node.lookup_pose = mock.Mock(return_value={"x": 0.0, "y": 0.0, "yaw": 0.0})
+        node.search_grids = mock.Mock(return_value={"data": None, "map_info": None})
+        found = {"x": 4.0, "y": 2.0, "yaw": 0.0, "map": "downstairs", "agree": 0.9, "committable": True}
+        with mock.patch.object(nav_node.robot_nav, "beam_check", return_value=None):
+            rival = node.find_rival([found], mock.Mock(), {"x": 0.0, "y": 0.0, "yaw": 0.0})
+        self.assertEqual(rival, found)
+
+
 class LearnerTest(unittest.TestCase):
     """The learner in the bridge: what it learns from, and when a visit closes."""
 

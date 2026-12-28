@@ -1078,9 +1078,9 @@ class NavNode(Node):
             return None
         held = {**robot_nav.compose_poses(map_odom, odom_laser), "map": self.map_name}
         check = robot_nav.beam_check(grids["data"], grids["map_info"], held, scan.ranges, scan.angle_min, scan.angle_increment, scan.range_min, scan.range_max, self.settings)
-        if check is None:
-            return None
-        return robot_nav.find_rival(candidates, held, check["agree"], self.settings)
+        # No verdict means the held pose looks out on unmapped space, so nothing
+        # vouches for it. It must not block a good place found elsewhere.
+        return robot_nav.find_rival(candidates, held, 0.0 if check is None else check["agree"], self.settings)
 
     def seed_from_search(self, laser_pose: dict, scan: LaserScan) -> None:
         """Hand AMCL a search's find: the lidar's map pose at the scan's time,

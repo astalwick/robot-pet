@@ -55,7 +55,12 @@ left and right only; there is no center cliff sensor
 
 ---
 
-RPLidar A1 (measured 2026-10-25):
+RPLidar A1 (2026-12-27, on its bridge over the rear channel; from the CAD model, not a ruler):
+rotation centre 192mm behind the drive axle (`x = -0.192`); the lidar's own reading of the neck tube agrees (near side 186mm away, tube radius 6)
+centred side to side (`y = 0`) and the 0 degree mark faces forward (`yaw = 0`); the lidar reads the neck at 2 degrees, not 0, which is not explained yet
+scan plane 170mm above the floor (`z = 0.170`): 97 above the frame top, which is 73 above the floor; where the beam is inside the scanner is an estimate
+
+RPLidar A1 before the rebuild (measured 2026-10-25), kept as history:
 rotation centre 82mm behind the drive axle (`x = -0.082`), 135.5mm forward of the chassis rear (with the axle 216mm from the chassis rear, these two disagree by 1.5mm; the printed cover flexes and shifts, so this is as close as it can be measured without taking the mic off; we use 82)
 centred side to side (`y = 0`, confirmed 2026-10-26)
 the lidar is 55mm tall and sits on a printed stand whose top is 150mm above the floor, so its top is 205mm above the floor (checked twice); the laser sits about 9mm below the top, so the scan plane is about 196mm above the floor (`z = 0.196`) and about 123mm above the platform (2026-10-26, replaces 203)

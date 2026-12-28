@@ -85,11 +85,14 @@ SENSOR_MOUNTS: tuple[SensorMount, ...] = (
     SensorMount("cliff_right", x=0.060, y=-0.128, z=0.067, pitch=CLIFF_DOWN_PITCH),
 )
 
-# RPLidar A1 on the deck, measured 2026-10-25: rotation centre 82 mm behind the
-# axle on the centreline. Scan plane 196 mm above the floor (2026-10-26: top of
-# the lidar at 205 mm, laser about 9 mm below it). The motor and cable
-# point backwards, so the A1's 0 degree mark faces forward (yaw 0).
-LIDAR_MOUNT = SensorMount("laser", x=-0.082, y=0.0, z=0.196)
+# RPLidar A1 on its bridge over the rear channel, from the body's CAD model
+# (2026-12-27): rotation centre 192 mm behind the axle on the centreline, scan
+# plane 170 mm above the floor. The lidar agrees on the 192: the neck tube stands
+# on the axle, and it reads the tube's near side 186 mm away, 6 mm short of its
+# middle. The 170 rests on the CAD's estimate of where the beam is inside the
+# scanner. The motor and cable point backwards, so the A1's 0 degree mark faces
+# forward (yaw 0). It reads the neck at 2 degrees, not 0; why is not known yet.
+LIDAR_MOUNT = SensorMount("laser", x=-0.192, y=0.0, z=0.170)
 
 # BNO085 board (Adafruit 4754, 25.6 x 22.7 mm) standing upright on a post near the
 # rear-left of the deck, measured 2026-10-26: centre 88.2 mm forward of the

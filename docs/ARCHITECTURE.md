@@ -186,8 +186,8 @@ and navigation work in
 [plans/2026-10-25 - lidar-safety-and-nav2.md](plans/2026-10-25%20-%20lidar-safety-and-nav2.md).
 
 `robot-lidar.service` publishes `/scan` in the `laser` frame; the URDF has a
-`laser` frame from the measured `LIDAR_MOUNT` (82 mm behind the axle, scan plane
-203 mm up). The TF tree is `map -> odom -> base_link -> laser`. The lidar also
+`laser` frame from `LIDAR_MOUNT` (192 mm behind the axle, scan plane
+170 mm up). The TF tree is `map -> odom -> base_link -> laser`. The lidar also
 feeds the motion node's safety gate (`control/safety_gate.py`): the nearest
 scan point inside the footprint's lane blocks forward or reverse like the ToFs
 do, so the robot stops for things the ToFs cannot see.

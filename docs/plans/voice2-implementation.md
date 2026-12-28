@@ -201,7 +201,7 @@ Fill this in during milestones 4 to 6 and keep it in the results file. One row p
 | `end_session` | A halt, every other request dropped, then the session ends. |
 | `express` | Skips the wiggle while the wheels are working. |
 | `look`, `check_health`, `where_am_i`, `inspect_speaker_direction`, `create_place` | None. |
-| `check_surroundings` | Telemetry's `vision` is called `face_detection`: the model took "vision: disabled" for a dead camera. |
+| `look` | Telemetry's `vision` is called `face_detection`: the model took "vision: disabled" for a dead camera. |
 | `move`, `turn`, `face_me` | Go through `wheels.take`. |
 | `scan` | A loop of `wheels.take` turns and looks. Captures the first view, labels each view with its heading, returns to the starting heading after a partial sweep. |
 | `stop` | Runs the halt. Nothing is said afterwards. |

@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+from lib.log import setup_logging
 from telemetry.paths import DEFAULT_HEAD_SOCKET
 from telemetry.socket_client import publish_message, send_voice_command
 from voice.doa import to_relative_degrees
@@ -27,6 +28,8 @@ EMPTY_PICTURES = 2          # pictures without a face before the next guess, or 
 SAME_PERSON_DEGREES = 30    # a face this close to where a voice came from is taken to be the one speaking
 SAME_PLACE_DEGREES = 20     # a voice from this close to where the head points already moves nothing: the mic is rough
 SMALLEST_TURN = 8           # degrees. A face nearer than this to where the head points is left alone
+
+log = setup_logging("robot-voice2")
 
 
 def apart(left_degrees: float, other_left_degrees: float) -> float:
@@ -104,7 +107,10 @@ async def follow_speaker(direction, words_at) -> None:
             heard = None
             if direction.stable_at > heard_at and abs(words_at() - direction.stable_at) <= WORDS_SECS:
                 heard_at, heard = direction.stable_at, to_relative_degrees(direction.stable_angle)
+            was = gaze.target
             gaze.update(heard, faces)
+            if gaze.target != was:
+                log.info("head toward %s: a voice from %s, faces at %s", gaze.target, heard, faces)
             await asyncio.sleep(FOLLOW_SECS)
     finally:
         publish_message(DEFAULT_HEAD_SOCKET, {"follow": None})

@@ -157,7 +157,9 @@ TOOLS = [
         "look",
         "See through the camera in your head: one picture of what your head faces right now, about 85 degrees "
         "across. It moves nothing. " + PICTURE_MARKS + " A picture taken with the head turned, tilted or rolled "
-        "has none of these.",
+        "has none of these. With the picture come where your head points and the faces a detector found. A face's "
+        "left_degrees and up_degrees are counted from the middle of the picture, so from where your head points, "
+        "and its width is its share of the picture's width.",
     ),
     tool(
         "move_head",
@@ -184,17 +186,16 @@ TOOLS = [
         "health. Use this for questions about how the robot is doing, its power, or whether its motors are ready.",
     ),
     tool(
-        "check_surroundings",
-        "Check what is around the robot right now: distance sensor readings, the lidar's scan, the faces the camera "
-        "sees, and where your head points. The lidar gives the nearest thing in each of twelve directions all the "
-        "way around, in meters from the middle of your body, with null where nothing came back. It only scans while "
-        "your wheels are in use or were in the last minute. A face's left_degrees and up_degrees are counted from the middle of the picture, so from "
-        "where your head points, and its width is its share of the picture's width.",
+        "check_distances",
+        "How far things are from the robot right now: the distance sensors' readings and the lidar's scan. The "
+        "lidar gives the nearest thing in each of twelve directions all the way around, in meters from the middle "
+        "of your body, with null where nothing came back. It only scans while your wheels are in use or were in "
+        "the last minute.",
     ),
     tool(
         "set_face_detection",
-        "Turn the camera's face detection on or off. While it is off, `check_surroundings` has no faces to report. "
-        "`look` gives you a picture either way. While your head is turning toward whoever you talk with, faces are "
+        "Turn the camera's face detection on or off. While it is off, `look` gives you its picture without any faces' "
+        "directions. While your head is turning toward whoever you talk with, faces are "
         "detected whatever this is set to, and the setting holds for afterwards.",
         on={"type": "boolean", "description": "true to turn it on, false to turn it off."},
     ),
@@ -209,7 +210,7 @@ TOOLS = [
         "inspect_speaker_direction",
         "Check the most recent direction the person's voice came from, relative to the robot, and whether that is "
         "fresh enough to act on. Its relative_degrees is positive for left and negative for right, as `turn` and "
-        "`look` take them. Does not move the robot.",
+        "`move_head` take them. Does not move the robot.",
     ),
     tool(
         "create_place",
@@ -322,13 +323,13 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
         case "look":
             around = await snapshot()
             views = await see("Here is the current camera snapshot from the robot.", "look", around, head_now(around))
-            return {"ok": True, "views": views} if views else {"ok": False, "error": "camera_unavailable"}
+            return {"ok": True, **faces_and_head(around), "views": views} if views else {"ok": False, "error": "camera_unavailable"}
         case "move_head":
             return await point_head(**arguments) or {"ok": False, "error": "head_unavailable"}
         case "check_health":
             return check_health(await snapshot())
-        case "check_surroundings":
-            return check_surroundings(await snapshot())
+        case "check_distances":
+            return check_distances(await snapshot())
         case "where_am_i":
             return where_am_i(await snapshot())
         case "inspect_speaker_direction":
@@ -374,9 +375,9 @@ async def drive(wheels, request, name: str, **parameters) -> dict:
     if result.get("error") in ("stopped", "replaced", "cancelled"):
         return result   # the person ended it, so there is nothing here to go on with
     around = await snapshot()
-    surroundings = check_surroundings(around)
-    if surroundings["ok"]:
-        result["surroundings"] = surroundings
+    distances = check_distances(around)
+    if distances["ok"]:
+        result["distances"] = distances
     if hint := trouble_hint(result, parameters):
         result["hint"] = hint
     head = await point_head(0, 0, seconds=PICTURE_SECS)     # the picture's marks are drawn for a camera that looks straight ahead
@@ -481,7 +482,7 @@ async def see(caption: str, label: str, around: dict | None, head: dict | None) 
     ahead, so a picture taken any other way goes without them and says where the head points. With no
     robot-head, the head is taken to be straight.
     """
-    clearances = forward_clearances(check_surroundings(around))
+    clearances = forward_clearances(check_distances(around))
     caption += clearances_sentence(clearances)
     straight = head is None or (
         head["ok"] and all(abs(head[joint]) <= STRAIGHT_DEGREES for joint in ("left", "up", "roll"))
@@ -510,10 +511,10 @@ def camera_jpeg() -> bytes:
         return response.read()
 
 
-def forward_clearances(surroundings: dict) -> dict[str, float | None]:
+def forward_clearances(distances: dict) -> dict[str, float | None]:
     """How far each forward sensor sees, in meters. Infinite when nothing is in range, None when it is not reporting."""
     clearances = {"left": None, "center": None, "right": None}
-    for reading in surroundings.get("sensors", {}).get("readings", []):
+    for reading in distances.get("sensors", {}).get("readings", []):
         for side in clearances:
             if reading.get("role") == "forward" and side in reading["name"].lower():
                 clearances[side] = math.inf if reading.get("status") == "no_object_in_range" else reading.get("clearance_m")
@@ -636,27 +637,34 @@ def check_health(around: dict | None) -> dict:
     }
 
 
-def check_surroundings(around: dict | None) -> dict:
+def check_distances(around: dict | None) -> dict:
     if around is None:
         return {"ok": False, "error": "telemetry_unavailable"}
     sensors = part(around, "sensors", "sensors", "status", "readings")
     if sensors["available"]:
         sensors["readings"] = [sensor_reading(reading) for reading in sensors["readings"] or []]
-    faces = part(around, "vision", "vision", "status", "faces", "image_width", "image_height")
-    if faces["available"]:
-        width, height = faces.pop("image_width"), faces.pop("image_height")
-        faces["faces"] = [face_direction(face, height / width) for face in faces["faces"] or []]
     lidar = part(around, "lidar", "lidar", "status", "nearest_meters")
     if lidar["available"]:
         nearest = lidar.pop("nearest_meters")
         if nearest:     # the first is straight ahead, and they go round to the left
             lidar["nearest"] = [{"left_degrees": (place * 30 + 180) % 360 - 180, "meters": meters} for place, meters in enumerate(nearest)]
+    return {"ok": True, "sensors": sensors, "lidar": lidar}
+
+
+def faces_and_head(around: dict | None) -> dict:
+    """What `look` gives with its picture: where the head points, and where the faces in the picture are."""
+    if around is None:
+        return {}
+    faces = part(around, "vision", "vision", "status", "faces", "image_width", "image_height")
+    if faces["available"]:
+        width, height = faces.pop("image_width"), faces.pop("image_height")
+        faces["faces"] = [face_direction(face, height / width) for face in faces["faces"] or []]
     # "face_detection", not "vision" as in telemetry: when that was disabled, the model thought its camera was off.
-    return {"ok": True, "sensors": sensors, "lidar": lidar, "face_detection": faces, "head": head_pose(around)}
+    return {"head": head_pose(around), "face_detection": faces}
 
 
 def face_direction(face: dict, tall: float) -> dict:
-    """Where a face is from the middle of the picture, in the degrees `look` takes. `tall` is the picture's height over its width."""
+    """Where a face is from the middle of the picture, in the degrees `move_head` takes. `tall` is the picture's height over its width."""
     reach = 2 * math.tan(math.radians(HALF_FOV_H_DEGREES))  # the picture's width, one meter in front of the lens
     left = (0.5 - face["x"] - face["width"] / 2) * reach
     up = (0.5 - face["y"] - face["height"] / 2) * reach * tall

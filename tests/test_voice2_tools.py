@@ -282,7 +282,8 @@ class SeeingAndFacingTest(ToolCase):
 
     async def test_look_gives_the_model_the_picture(self):
         await self.ask("What do you see?", LOOK, said("A chair."))
-        self.assertEqual(self.result(self.model.calls[1]), {"ok": True})
+        nothing = {"available": False}      # this robot has no head and no face detector that report
+        self.assertEqual(self.result(self.model.calls[1]), {"ok": True, "head": nothing, "face_detection": nothing})
         [(caption, image)] = self.pictures(self.model.calls[1])
         self.assertIn("center 0.90 meters", caption)
         self.assertTrue(image.startswith("data:image/jpeg;base64,"))
@@ -354,38 +355,38 @@ class FaceTest(ToolCase):
         await self.ask("And again.", called("set_face_detection", '{"on": true}'), said("I can't."))
         self.assertFalse(self.result(self.model.calls[-1])["ok"])
 
-    async def test_surroundings_say_where_each_face_is_and_where_the_head_points(self):
+    async def test_a_look_says_where_each_face_is_and_where_the_head_points(self):
         self.robot.telemetry["sources"]["head"] = {"stale": False}
         self.robot.telemetry["head"] = {"pointing": [-30, 5, 10]}
         self.robot.telemetry["vision"] = {"status": "detecting", "image_width": 640, "image_height": 480, "faces": [
             {"x": 0.4, "y": 0.4, "width": 0.2, "height": 0.2},      # in the middle
             {"x": 0.0, "y": 0.0, "width": 0.1, "height": 0.1},      # top left
         ]}
-        await self.ask("Who is there?", called("check_surroundings"), said("Two of you."))
+        await self.ask("Who is there?", LOOK, said("Two of you."))
         result = self.result(self.model.calls[-1])
         self.assertEqual(result["face_detection"], {"available": True, "status": "detecting", "faces": [
             {"left_degrees": 0, "up_degrees": 0, "width": 0.2},
             {"left_degrees": 40, "up_degrees": 32, "width": 0.1},
         ]})
         self.assertEqual(result["head"], {"available": True, "left_degrees": 30, "up_degrees": 10, "roll_degrees": 5})
-        self.assertEqual(result["lidar"], {"available": False})
 
-    async def test_surroundings_give_the_lidars_scan_by_direction_while_it_scans(self):
+        self.robot.telemetry["head"] = {"pointing": None}    # the gamepad moved it
+        await self.ask("And now?", LOOK, said("Still two."))
+        self.assertEqual(self.result(self.model.calls[-1])["head"], {"available": False})
+
+    async def test_distances_give_the_sensors_and_the_lidars_scan_by_direction_while_it_scans(self):
         self.robot.telemetry["sources"]["lidar"] = {"stale": False}
         self.robot.telemetry["lidar"] = {"status": "ok", "nearest_meters": [0.8, 1.5, None] + [2.0] * 9}
-        await self.ask("What is around you?", called("check_surroundings"), said("A wall ahead."))
+        await self.ask("How close is the wall?", called("check_distances"), said("Just ahead."))
+        self.assertEqual(set(self.result(self.model.calls[-1])), {"ok", "sensors", "lidar"})    # what the camera sees is `look`'s
         lidar = self.result(self.model.calls[-1])["lidar"]
         self.assertEqual(lidar["nearest"][:3], [
             {"left_degrees": 0, "meters": 0.8}, {"left_degrees": 30, "meters": 1.5}, {"left_degrees": 60, "meters": None}])
         self.assertEqual([each["left_degrees"] for each in lidar["nearest"][5:8]], [150, -180, -150])
 
         self.robot.telemetry["lidar"] = {"status": "off", "nearest_meters": None}
-        await self.ask("And now?", called("check_surroundings"), said("My lidar is off."))
+        await self.ask("And now?", called("check_distances"), said("My lidar is off."))
         self.assertEqual(self.result(self.model.calls[-1])["lidar"], {"available": True, "status": "off"})
-
-        self.robot.telemetry["head"] = {"pointing": None}    # the gamepad moved it
-        await self.ask("And now?", called("check_surroundings"), said("Still two."))
-        self.assertEqual(self.result(self.model.calls[-1])["head"], {"available": False})
 
     async def test_every_expression_the_model_may_ask_for_is_one_the_eyes_know(self):
         [name] = [tool["parameters"]["properties"]["name"] for tool in tools.TOOLS if tool.get("name") == "set_expression"]
@@ -406,7 +407,7 @@ class FaceTest(ToolCase):
         curious = {"cmd": "curious", "for_seconds": None}
         outputs = {item["call_id"]: json.loads(item["output"]) for item in self.model.calls[-1]["input"]
                    if item.get("type") == "function_call_output"}
-        self.assertEqual(outputs, {"call_1": {"ok": True}, "call_2": {"ok": True, "left": 40, "up": 0, "roll": 0, "seconds": 0.0}, "call_3": {"ok": True}})
+        self.assertEqual(outputs, {"call_1": {"ok": True}, "call_2": {"ok": True, "left": 40, "up": 0, "roll": 0, "seconds": 0.0}, "call_3": {"ok": True, "head": {"available": False}, "face_detection": {"available": False}}})
         self.assertEqual(self.robot.face, [("eyes", curious), ("head", curious), ("head", {"look": [40, 0, 0], "for_seconds": None})])
         self.assertEqual(self.audio.heard, ["Let me see.", "A plant."])
 

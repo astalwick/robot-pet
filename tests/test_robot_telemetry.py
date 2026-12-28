@@ -443,7 +443,7 @@ class TelemetryHubTest(unittest.IsolatedAsyncioTestCase):
             json.dump(
                 {
                     "cached_at": 1234.0,
-                    "reason": "idle_no_gamepad",
+                    "reason": "idle",
                     "motor_battery": {
                         "pack_voltage": 11.7,
                         "cell_voltage": 3.9,
@@ -470,7 +470,7 @@ class TelemetryHubTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["motor_battery"]["pack_voltage"], 11.7)
         self.assertEqual(snapshot["motor_battery"]["percent_estimate"], 60)
         self.assertTrue(snapshot["motor_battery"]["stale"])
-        self.assertEqual(snapshot["motor_battery"]["stale_reason"], "idle_no_gamepad")
+        self.assertEqual(snapshot["motor_battery"]["stale_reason"], "idle")
         self.assertEqual(snapshot["motor_battery"]["cached_at"], 1234.0)
 
     async def test_broadcast_drops_subscriber_stuck_in_drain(self):

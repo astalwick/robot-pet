@@ -169,6 +169,9 @@ class LidarStatusNode(Node):
         request = ChangeState.Request()
         request.transition.id = Transition.TRANSITION_ACTIVATE if on else Transition.TRANSITION_DEACTIVATE
         self.change_state_client.call_async(request).add_done_callback(self.on_lidar_changed)
+        # Taken as done until the driver next says. Left as it was, a wake that lands
+        # just after the lidar is turned off would look already done, and be skipped.
+        self.lidar_active = on
 
     def on_lidar_changed(self, future) -> None:
         if not future.result().success:

@@ -767,7 +767,7 @@ class AssistantStreamingTest(unittest.TestCase):
                     "cell_count": 3,
                     "capacity_mah": 2200,
                     "stale": True,
-                    "stale_reason": "idle_no_gamepad",
+                    "stale_reason": "idle",
                     "cached_at": 1234.0,
                 },
             }
@@ -775,7 +775,7 @@ class AssistantStreamingTest(unittest.TestCase):
 
         self.assertTrue(result["battery"]["available"])
         self.assertTrue(result["battery"]["stale"])
-        self.assertEqual(result["battery"]["stale_reason"], "idle_no_gamepad")
+        self.assertEqual(result["battery"]["stale_reason"], "idle")
         self.assertEqual(result["battery"]["cached_at"], 1234.0)
 
     def test_inspect_robot_snapshot_reads_live_pi_battery(self):

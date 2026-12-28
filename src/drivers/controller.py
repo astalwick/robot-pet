@@ -247,8 +247,8 @@ class ControllerDriver:
         if self.motion_sensors is None:
             return
         try:
-            # uniq is the controller's Bluetooth address
-            subprocess.run(["bluetoothctl", "disconnect", self.device.uniq], capture_output=True, timeout=10, check=True)
+            # uniq is the controller's Bluetooth address; bluetoothctl says in our log how it went
+            subprocess.run(["bluetoothctl", "disconnect", self.device.uniq], timeout=10, check=True)
         except (OSError, subprocess.SubprocessError) as exc:
             log.warning("could not turn the controller off: %s", exc)
             return

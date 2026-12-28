@@ -1,6 +1,6 @@
 # Gamepad Teleop
 
-Boot-ready gamepad teleop runs as `gamepad-teleop.service` (`src/ros_nodes/gamepad_teleop_node.py`). It waits for a PS5 or Xbox 360 controller, then publishes `geometry_msgs/Twist` on `/cmd_vel_teleop` while RB (R1 on the PS5 controller) is held. `robot-twist-mux.service` forwards that to `/cmd_vel`; `robot-motion.service` owns the RoboClaw and applies safety gating from range sensors.
+Boot-ready gamepad teleop runs as `gamepad-teleop.service` (`src/ros_nodes/gamepad_teleop_node.py`). It waits for a PS5 controller, then publishes `geometry_msgs/Twist` on `/cmd_vel_teleop` while RB (R1 on the PS5 controller) is held. `robot-twist-mux.service` forwards that to `/cmd_vel`; `robot-motion.service` owns the RoboClaw and applies safety gating from range sensors.
 
 ## Safety Checklist
 
@@ -32,13 +32,9 @@ Diagnostics are hardware bring-up scripts, not the normal driving path. Run them
 
 ```bash
 source .venv/bin/activate
-python scripts/diagnostics/controller-test.py
-python scripts/diagnostics/controller-state.py
+python scripts/diagnostics/controller-motion.py
 python scripts/diagnostics/roboclaw-read-version.py
-python scripts/diagnostics/controller-roboclaw-speed-test.py --speed-scale 0.15
 ```
-
-`controller-roboclaw-speed-test.py` is the hardware-proven source of truth for gamepad signs and wheel targets.
 
 ## Service
 

@@ -1,11 +1,11 @@
 """
-PS5 (DualSense) and Xbox 360 controller driver using evdev.
+PS5 (DualSense) controller driver using evdev.
 
 Reads joystick/button inputs and provides a clean interface.
-The PS5 controller connects over Bluetooth, the Xbox 360 one through its USB receiver.
+The controller connects over Bluetooth.
 
 The controller shows up as /dev/input/eventX - this driver finds it automatically.
-Buttons use their Xbox names: on the PS5 controller lb is L1 and rb is R1.
+Buttons use their Xbox names: lb is L1 and rb is R1.
 """
 
 import logging
@@ -88,19 +88,16 @@ class ControllerState:
     left_stick_click: bool = False
     right_stick_click: bool = False
 
-    # True while the controller itself is being moved (PS5 only)
+    # True while the controller itself is being moved
     moving: bool = False
 
 
 class ControllerDriver:
     """
-    PS5 and Xbox 360 controller input handler.
+    PS5 controller input handler.
     
     Runs a background thread that reads events and updates state.
     """
-    
-    # Xbox 360 controller identifiers
-    XBOX_NAMES = ["xbox", "x-box", "microsoft"]
     
     # The DualSense's motion sensors and touchpad are separate devices with longer names
     DUALSENSE_NAME = "dualsense wireless controller"
@@ -142,7 +139,7 @@ class ControllerDriver:
         self.device_path = device_path
         self.state = ControllerState()
         self.device: InputDevice | None = None
-        self.motion_sensors: InputDevice | None = None  # DualSense only
+        self.motion_sensors: InputDevice | None = None
         self.gyro_steps_per_degree = 1024  # per degree a second; read from the controller on connect
         # each gyro axis's lowest and highest reading in the second being watched
         self.gyro_range: dict[int, tuple[int, int]] = {}
@@ -155,7 +152,7 @@ class ControllerDriver:
         self.disconnect_reason: str | None = None
     
     def find_controller(self) -> str | None:
-        """Find a PS5 or Xbox 360 controller device path."""
+        """Find the PS5 controller's device path."""
         if self.device_path:
             return self.device_path
 
@@ -166,8 +163,7 @@ class ControllerDriver:
             device = None
             try:
                 device = InputDevice(path)
-                name = device.name.lower()
-                if name.endswith(self.DUALSENSE_NAME) or any(xbox in name for xbox in self.XBOX_NAMES):
+                if device.name.lower().endswith(self.DUALSENSE_NAME):
                     return path
             except PermissionError as exc:
                 raise RuntimeError(f"Permission denied reading {path}; run setup.sh and log back in.") from exc
@@ -180,7 +176,7 @@ class ControllerDriver:
     
     def connect(self) -> bool:
         """
-        Find and connect to a PS5 or Xbox 360 controller.
+        Find and connect to the PS5 controller.
         
         Returns:
             True if connected, False if no controller found.
@@ -195,9 +191,8 @@ class ControllerDriver:
         try:
             self.device = InputDevice(path)
             stick = self.device.absinfo(self.AXIS_LEFT_X)
-            if self.device.name.lower().endswith(self.DUALSENSE_NAME):
-                self.motion_sensors = self._open_motion_sensors()
-                self.gyro_steps_per_degree = self.motion_sensors.absinfo(ecodes.ABS_RX).resolution
+            self.motion_sensors = self._open_motion_sensors()
+            self.gyro_steps_per_degree = self.motion_sensors.absinfo(ecodes.ABS_RX).resolution
         except PermissionError as exc:
             raise RuntimeError(f"Permission denied reading {path}; run setup.sh and log back in.") from exc
         except OSError:
@@ -240,12 +235,10 @@ class ControllerDriver:
         return self._thread is not None and self._thread.is_alive()
 
     def power_off(self):
-        """Turn a PS5 controller off by dropping its Bluetooth link. Its PS button turns it back on.
+        """Turn the controller off by dropping its Bluetooth link. Its PS button turns it back on.
 
-        Unlike the Xbox controller, it never turns itself off while it is connected.
+        It never turns itself off while it is connected.
         """
-        if self.motion_sensors is None:
-            return
         try:
             # uniq is the controller's Bluetooth address; bluetoothctl says in our log how it went
             subprocess.run(["bluetoothctl", "disconnect", self.device.uniq], timeout=10, check=True)
@@ -315,7 +308,7 @@ class ControllerDriver:
     def _read_loop(self):
         """Background thread that reads controller events."""
         try:
-            for event in self._dualsense_events() if self.motion_sensors else self.device.read_loop():
+            for event in self._dualsense_events():
                 if not self._running:
                     break
                 

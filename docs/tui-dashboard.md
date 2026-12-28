@@ -25,7 +25,7 @@ The dashboard expects `robot-telemetry.service` to be running and listening on `
 
 - Pi health: uptime, 1-minute load, memory, disk, SoC temperature, throttling flags, and Pi power-bank charge status.
 - Motor battery: RoboClaw main battery voltage, estimated 3S per-cell voltage, and status.
-- Controller: PS5 or Xbox 360 connectivity, sticks, triggers, D-pad, and pressed buttons.
+- Controller: PS5 connectivity, sticks, triggers, D-pad, and pressed buttons.
 - Wheels: normalized left/right command, target QPPS, actual encoder QPPS, configured max QPPS, error, current, and read status.
 - Logs: `journalctl -u robot-telemetry -u gamepad-teleop -u robot-brain -f -n 100`.
 

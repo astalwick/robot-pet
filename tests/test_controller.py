@@ -10,17 +10,6 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from drivers.controller import ControllerDriver, ecodes
 
 
-class FakeDevice:
-    def __init__(self, events=(), error=None):
-        self.events = events
-        self.error = error
-
-    def read_loop(self):
-        if self.error is not None:
-            raise self.error
-        yield from self.events
-
-
 class FakeDualSensePart:
     """One of the DualSense's input devices, backed by a pipe so select() works on it."""
 
@@ -145,23 +134,14 @@ class DualSenseTest(unittest.TestCase):
 
 
 class ControllerDriverTest(unittest.TestCase):
-    def test_an_xbox_controller_is_left_to_turn_itself_off(self):
-        driver = ControllerDriver()
-        driver.device = FakeDevice()
-
-        with patch("drivers.controller.subprocess.run") as run:
-            driver.power_off()
-
-        run.assert_not_called()
-
     def test_reader_normal_exit_signals_disconnect(self):
         driver = ControllerDriver()
-        driver.device = FakeDevice()
         driver._running = True
         disconnected = []
         driver._on_disconnect = lambda: disconnected.append(True)
 
-        driver._read_loop()
+        with patch.object(driver, "_dualsense_events", return_value=iter(())):
+            driver._read_loop()
 
         self.assertEqual(disconnected, [True])
         self.assertEqual(driver.disconnect_reason, "controller input reader exited")
@@ -180,12 +160,12 @@ class ControllerDriverTest(unittest.TestCase):
 
     def test_reader_exception_signals_disconnect(self):
         driver = ControllerDriver()
-        driver.device = FakeDevice(error=RuntimeError("fake failure"))
         driver._running = True
         disconnected = []
         driver._on_disconnect = lambda: disconnected.append(True)
 
-        driver._read_loop()
+        with patch.object(driver, "_dualsense_events", side_effect=RuntimeError("fake failure")):
+            driver._read_loop()
 
         self.assertEqual(disconnected, [True])
         self.assertEqual(driver.disconnect_reason, "controller input reader crashed: fake failure")

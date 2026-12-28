@@ -133,7 +133,6 @@ class MotionRunner:
 
         self.sensors_config = SensorsConfig()
         self._sensors_config_mtime: float | None = None
-        self._sensors_config_error: str | None = None
         self._sensor_readings: list[dict[str, Any]] = []
         self._sensors_live = False
         self._imu_yaw: float | None = None
@@ -331,11 +330,9 @@ class MotionRunner:
         self._sensors_config_mtime = mtime
         if mtime is None:
             self.sensors_config = SensorsConfig()
-            self._sensors_config_error = None
             return
         try:
             self.sensors_config = load_sensors_config(self.config.sensors_config_path)
-            self._sensors_config_error = None
             log.info(
                 "sensors config loaded: safety_enabled=%s cliff_above=%s forward_below=%s",
                 self.sensors_config.safety.enabled,
@@ -343,7 +340,6 @@ class MotionRunner:
                 self.sensors_config.safety.forward_stop_below_mm,
             )
         except SensorsConfigError as exc:
-            self._sensors_config_error = str(exc)
             log.warning("sensors config invalid, keeping last good config: %s", exc)
 
     def _start_intent_bridge(self) -> None:

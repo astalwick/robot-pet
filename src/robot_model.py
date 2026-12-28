@@ -49,7 +49,6 @@ TRACK_WIDTH_METERS = 0.320
 # looking straight ahead and level its face is 88 mm ahead). The rear edge is the
 # caster wheel swung fully back, 335 mm behind the bumper face. The wheels make
 # it 332 mm wide.
-BUMPER_FRONT_X_METERS = 0.051
 FOOTPRINT_FRONT_X_METERS = 0.110
 FOOTPRINT_REAR_X_METERS = -0.284
 FOOTPRINT_HALF_WIDTH_METERS = 0.166

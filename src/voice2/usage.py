@@ -15,8 +15,6 @@ from voice2.flash import ELEVEN_FLASH_MODEL
 from voice2.scribe import SCRIBE_MODEL
 
 
-OPENAI_MODEL = DEFAULT_OPENAI_MODEL
-
 # Pay-as-you-go API pricing in USD. Sourced 2026-10-12.
 # OpenAI GPT pricing: https://openai.com/api/pricing/  (per 1M tokens)
 LLM_PRICE_BY_MODEL = {

@@ -29,20 +29,6 @@ from typing import Any
 # dashboard's Map panel, and carries the nav bridge's motor rail request.
 
 
-BUTTON_FIELDS = (
-    "a",
-    "b",
-    "x",
-    "y",
-    "lb",
-    "rb",
-    "back",
-    "start",
-    "guide",
-    "left_stick",
-    "right_stick",
-)
-
 PI_BATTERY_WARNING_VOLTAGE = 13.3
 PI_BATTERY_SHUTDOWN_VOLTAGE = 13.0
 MOTOR_BATTERY_CHEMISTRY = "lipo"
@@ -236,18 +222,6 @@ def head_update(power_requested: bool, pointing: list[float] | None, moving: boo
         "pointing": pointing,
         "moving": moving,
     }
-
-
-def is_stale(last_seen: float | None, now: float | None = None, timeout: float = 1.0) -> bool:
-    if last_seen is None:
-        return True
-    return ((now if now is not None else time.monotonic()) - last_seen) > timeout
-
-
-def stale_label(stale: bool, connected: bool = True) -> str:
-    if not connected:
-        return "disconnected"
-    return "stale" if stale else "live"
 
 
 def controller_message(state: Any, connected: bool = True) -> dict[str, Any]:

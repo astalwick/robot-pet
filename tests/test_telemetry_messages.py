@@ -27,7 +27,6 @@ from telemetry.messages import (
     pi_battery_update,
     odometry_message,
     robot_motion_update,
-    stale_label,
     sensors_update,
     vision_update,
     voice_update,
@@ -180,11 +179,6 @@ class TelemetryMessagesTest(unittest.TestCase):
         self.assertEqual(message["state"], "low_battery_cutoff")
         self.assertEqual(message["mosfet_gpio"], 24)
         self.assertEqual(message["last_pack_voltage"], 10.4)
-
-    def test_stale_label(self):
-        self.assertEqual(stale_label(False), "live")
-        self.assertEqual(stale_label(True), "stale")
-        self.assertEqual(stale_label(True, connected=False), "disconnected")
 
     def test_controller_message_maps_buttons(self):
         state = SimpleNamespace(

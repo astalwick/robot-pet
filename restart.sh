@@ -113,7 +113,7 @@ normalize_service() {
     return
   fi
   echo "Unknown service: $1" >&2
-  echo "Known services: brain telemetry state-publisher battery pi-battery motion twist-mux eyes camera gamepad-teleop lidar slam lidar-status vision voice sensors dashboard foxglove" >&2
+  echo "Known services: brain telemetry state-publisher battery pi-battery motion twist-mux eyes head camera gamepad-teleop lidar nav nav-bridge lidar-status vision voice sensors dashboard foxglove" >&2
   exit 1
 }
 

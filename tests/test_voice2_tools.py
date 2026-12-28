@@ -453,14 +453,15 @@ class FaceTest(ToolCase):
         self.assertNotIn("head", caption)
         self.assertEqual(picture, b"marked the view after 0 moves")
 
-    async def test_the_head_is_straightened_before_the_wheels_move_so_the_picture_after_has_its_marks(self):
+    async def test_the_head_looks_straight_ahead_for_the_picture_after_a_move_and_not_before_it(self):
         self.enterContext(mock.patch("voice2.tools.annotate_snapshot", marked))
         self.answer("Move forward", MOVE, said("Done."))
         self.hear("commit", "Move forward.")
         await self.until(lambda: self.robot.moves)
-        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0], "for_seconds": None})])
+        self.assertEqual(self.robot.face, [])   # the head stays toward whoever is talking while the wheels move
         await self.robot.end_move(traveled_m=1.0)
         await self.until(lambda: self.audio.heard)
+        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0], "for_seconds": 4.0})])     # only for a few seconds
         self.assertEqual(self.seen(self.model.calls[-1])[1], b"marked the view after 1 moves")
 
 

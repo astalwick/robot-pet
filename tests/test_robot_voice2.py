@@ -175,6 +175,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             "What time is it?": [said("Ten past four.")],
         })
         self.published = []
+        self.followed = []      # where the head was told the speaker is, and None for each time it was let go
         self.scribes = []       # (the queue it reports to, the wake audio it was given) for each session
         RoomAudio.opened = []
         self.board_gains = []
@@ -194,6 +195,9 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             "robot_voice2.StatusLeds": mock.Mock,
             "robot_voice2.AsyncOpenAI": lambda: self.model,
             "robot_voice2.publish_message": lambda _socket, message: self.published.append(message),
+            "voice2.gaze.FOLLOW_SECS": 0.01,
+            "voice2.gaze.send_voice_command": self.ask_head,
+            "voice2.gaze.publish_message": lambda _socket, message: self.followed.append(message["follow"]),
             "voice2.scribe.listen": self.listen,
             "voice2.flash.synthesize": lambda text, _key, voice_id, _usage: self.synthesize(text, voice_id),
         }.items():
@@ -224,6 +228,11 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.scribes.append((events, wake_audio))
         async for _frame in frames:
             pass
+
+    def ask_head(self, _socket, message, _timeout):
+        self.followed.append(message["follow"])
+        left, up = message["follow"]
+        return {"ok": True, "left": left, "up": up, "seconds": 0.0, "following": True}
 
     def synthesize(self, text, voice_id):
         self.voices.append(voice_id)
@@ -460,6 +469,24 @@ class SettingsAndFaultsTest(ServiceTest):
         self.assertTrue(self.service.conversation)
         self.assertEqual(len(RoomAudio.opened), 1)
         self.assertFalse(os.path.exists(self.voice1_path))
+
+    async def test_in_a_session_the_head_follows_the_voice_and_faces_are_asked_for(self):
+        await self.awake()      # FakeDirection hears every voice from 90 degrees to the right
+        await self.until(lambda: self.followed and self.followed[-1] == [-90, 30])
+        self.assertTrue(self.published[-1]["faces_wanted"])
+        self.hear("commit", "Bye.")
+        await self.until(lambda: not self.service.conversation)
+        self.assertIsNone(self.followed[-1])
+        await self.until(lambda: not self.published[-1]["faces_wanted"])
+
+    async def test_with_its_switch_off_the_head_is_left_alone(self):
+        save_voice2_config(robot_voice2.replace(self.config, follow_speaker=False), self.config_path)
+        await self.until(lambda: not self.service.config.follow_speaker)
+        await self.awake()
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: self.audio.heard)
+        self.assertEqual(self.followed, [])
+        self.assertFalse(self.published[-1]["faces_wanted"])
 
     async def test_a_personality_changed_in_the_file_does_not_end_the_session(self):
         await self.awake()

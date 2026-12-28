@@ -583,6 +583,7 @@ def voice_update(
     scribe_open_count: int | None = None,
     scribe_last_error: str | None = None,
     false_starts: int | None = None,
+    faces_wanted: bool = False,
     engine: str = "voice1",
     now: float | None = None,
 ) -> dict[str, Any]:
@@ -605,6 +606,7 @@ def voice_update(
         "last_committed_transcript": last_committed_transcript,
         "last_assistant_text": last_assistant_text,
         "last_error": last_error,
+        "faces_wanted": faces_wanted,   # robot-vision looks for faces while this is true, even with its own switch off
     }
     if barge_in_enabled is not None:
         payload["barge_in_enabled"] = barge_in_enabled

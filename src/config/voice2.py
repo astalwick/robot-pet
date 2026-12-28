@@ -57,6 +57,7 @@ class Voice2Config:
     max_steps: int = 60                 # rounds of tool use for one request
     max_minutes: float = 7.0            # of work for one request; the clock starts again when a trip ends
     record_conversations: bool = False
+    follow_speaker: bool = True         # in a conversation, the head turns toward whoever is talking
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "Voice2Config":
@@ -89,6 +90,7 @@ class Voice2Config:
             max_steps=int(values.get("max_steps", defaults.max_steps)),
             max_minutes=float(values.get("max_minutes", defaults.max_minutes)),
             record_conversations=bool(values.get("record_conversations", defaults.record_conversations)),
+            follow_speaker=bool(values.get("follow_speaker", defaults.follow_speaker)),
         )
         config.validate()
         return config
@@ -158,6 +160,12 @@ VOICE2_FIELDS = (
         "label": "Record conversations",
         "type": "boolean",
         "help": "Keeps the last 10 minutes of conversation audio in memory, for debugging. A restart wipes it.",
+    },
+    {
+        "key": "follow_speaker",
+        "label": "Turn the head to the speaker",
+        "type": "boolean",
+        "help": "In a conversation the head turns the way the voice came from, then to the face it finds there. A change takes hold at the next conversation.",
     },
 )
 

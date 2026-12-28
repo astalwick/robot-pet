@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from drivers.head import COAST, MIDDLE, STEPS_PER_DEGREE, HeadDriver
-from robot_head import HEAD_MOVES, HOLD_SECONDS, LONGEST_HOLD, POWER_SECONDS, STEER_SECONDS, Head, serve
+from robot_head import FOLLOW_SECONDS, GLANCE_SECONDS, HEAD_MOVES, HOLD_SECONDS, LONGEST_HOLD, POWER_SECONDS, STEER_SECONDS, Head, serve
 from telemetry.socket_client import send_voice_command
 from test_head import FakePort, steps
 
@@ -46,6 +46,9 @@ class HeadTest(unittest.TestCase):
     def express(self, name):
         return self.head.answer(b'{"cmd": "%s"}' % name.encode())
 
+    def follow(self, left, up):
+        return self.head.answer(b'{"follow": [%d, %d]}' % (left, up))
+
     def steer(self, *directions):
         return self.head.answer(b'{"steer": [%d, %d, %d]}' % directions)
 
@@ -60,7 +63,7 @@ class HeadTest(unittest.TestCase):
     def play(self):
         """Let the head finish what it began, and return each pose it went through."""
         poses = [self.aim()]
-        while self.head.poses:
+        while self.head.leans:
             self.arrive()
             self.head.tick()
             poses.append(self.aim())
@@ -158,29 +161,36 @@ class HeadTest(unittest.TestCase):
                     self.look(40, 10)
                     self.arrive()
                 packets = self.port.packets
-                rest_at = self.head.rest_at
+                look_until = self.head.look_until
                 self.assertEqual(self.express("happy"), {"ok": True})
-                self.assertEqual((self.port.packets, self.head.rest_at), (packets, rest_at))
+                self.assertEqual((self.port.packets, self.head.look_until), (packets, look_until))
+                self.assertEqual(self.head.busy(), moved_first)     # only the look has the head, if there was one
 
     def test_the_gamepad_wins_and_what_was_under_way_is_dropped(self):
         self.express("yes")
         self.assertEqual(self.steer(1, 0, 0), {"ok": True})
-        self.assertEqual(self.head.poses, [])
+        self.assertEqual(self.head.leans, [])
         self.assertEqual(self.port.targets[1], steps(120))
         self.assertEqual(self.look(30, 0), {"ok": False, "error": "the gamepad is moving the head"})
         self.assertEqual(self.express("sad"), {"ok": False, "error": "the gamepad is moving the head"})
 
-    def test_after_the_gamepad_the_head_reads_where_it_was_left(self):
+    def test_after_the_gamepad_the_head_stays_where_it_was_left_until_something_moves_it(self):
         self.steer(1, 0, 0)
         self.port.positions[1] = steps(50)
         self.steer(0, 0, 0)
         self.port.positions[1] = steps(50) + COAST
+        packets = self.port.packets
+        self.express("happy")       # the head has no part in this one
+        self.assertEqual(self.port.packets, packets)
+        self.assertEqual(self.head.answer(b'{"look": [null, 20]}')["left"], -53)    # it reads where it was left
+        self.assertEqual(self.aim(), [53, 0, 20])
+        self.arrive()
         self.express("sad")
         [(pan, _roll, tilt)] = self.play()
-        self.assertEqual(pan, 53)    # it stays looking where the gamepad left it
-        self.assertLess(tilt, -10)
+        self.assertEqual(pan, 53)
+        self.assertLess(tilt, 20)
         self.assertEqual(self.look(0, 0)["left"], 0)
-        self.assertEqual(self.aim(), [0, 0, 0])
+        self.assertEqual(self.aim()[0], 0)      # the tilt may have too little left to go to move for
 
     def test_a_gamepad_that_goes_quiet_mid_move_stops_the_joint_and_frees_the_head(self):
         self.steer(1, 0, 0)
@@ -259,14 +269,141 @@ class HeadTest(unittest.TestCase):
         packets = self.port.packets
         self.assertEqual(self.look(0, 0), {"ok": True, "left": 0, "up": 0, "roll": 0, "seconds": 0.0})    # no power needed
         self.assertEqual(self.port.packets, packets)
-        self.assertFalse(self.head.holding)
+        self.assertFalse(self.head.busy())
+
+    def test_the_head_follows_a_direction_and_keeps_its_power_while_it_does(self):
+        self.assertEqual(self.follow(40, 20), {"ok": True, "left": 40, "up": 20, "seconds": 0.77, "following": True})
+        self.arrive()
+        self.assertEqual(self.follow(42, 21), {"ok": True, "left": 40, "up": 20, "seconds": 0.0, "following": True})   # too little to move for
+        self.assertEqual(self.follow(10, 20)["left"], 10)
+        self.assertEqual(self.aim(), [-10, 0, 20])
+        self.arrive()
+        self.now += FOLLOW_SECONDS - 1
+        self.head.tick()
+        self.head.report()
+        self.assertTrue(self.reports[-1]["power_requested"])
+
+    def test_following_something_past_a_joints_limit_goes_to_the_limit_and_rests_there(self):
+        self.assertEqual(self.follow(-170, 80)["left"], -120)
+        self.arrive()
+        self.assertEqual(self.follow(-170, 80), {"ok": True, "left": -120, "up": 65, "seconds": 0.0, "following": True})
+
+    def test_a_look_wins_over_following_for_a_few_seconds_then_the_head_follows_again(self):
+        self.follow(40, 20)
+        self.arrive()
+        self.look(-60, 0)
+        self.assertEqual(self.aim(), [60, 0, 0])
+        self.assertEqual(self.follow(30, 20), {"ok": True, "left": -60, "up": 0, "seconds": 1.77, "following": False})  # noted, and the look stays
+        self.port.positions.update(self.port.targets)
+        self.now += GLANCE_SECONDS - 1
+        self.follow(30, 20)
+        self.head.tick()
+        self.assertEqual(self.aim(), [60, 0, 0])
+        self.now += 1
+        self.head.tick()
+        self.assertEqual(self.aim(), [-30, 0, 20])
+
+        self.arrive()
+        self.head.answer(b'{"look": [0, 0], "for_seconds": 20}')    # a look that says how long is held that long
+        self.arrive()
+        self.now += 19
+        self.follow(30, 20)
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 0])
+        self.now += 1
+        self.head.tick()
+        self.assertEqual(self.aim(), [-30, 0, 20])
+
+    def test_an_expression_leans_the_head_and_it_goes_on_following_under_the_lean(self):
+        self.follow(40, 20)
+        self.arrive()
+        self.express("sad")
+        pan, roll, tilt = self.aim()
+        self.assertEqual((pan, roll), (-40, 0))
+        self.assertLess(tilt, 20)
+        self.arrive()
+        self.assertFalse(self.follow(-10, 30)["following"])     # the one it follows has moved, and the head goes there still hanging
+        self.assertEqual(self.aim()[:2], [10, 0])
+        self.assertAlmostEqual(self.aim()[2], tilt + 10, delta=1)   # each is rounded to a whole degree
+        self.arrive()
+        self.express("happy")   # no lean in this one
+        self.assertEqual(self.aim(), [10, 0, 30])
+
+    def test_a_nod_goes_on_around_what_the_head_follows(self):
+        self.follow(40, 20)
+        self.arrive()
+        self.express("yes")
+        down, level, again, back = self.play()
+        self.assertEqual((level, back, again), ([-40, 0, 20], [-40, 0, 20], down))
+        self.assertEqual(down[:2], [-40, 0])
+        self.assertLess(down[2], 20)
+
+    def test_a_look_with_no_direction_only_rolls_the_head_and_it_goes_on_following(self):
+        self.follow(40, 20)
+        self.arrive()
+        rolled = self.head.answer(b'{"look": [null, null, 15]}')
+        self.assertEqual(rolled, {"ok": True, "left": 40, "up": 20, "roll": 15, "seconds": 0.35})
+        self.arrive()
+        self.follow(0, 20)
+        self.assertEqual(self.aim(), [0, 15, 20])
+        self.arrive()
+        self.now += GLANCE_SECONDS - 2
+        self.follow(0, 20)
+        self.now += 1
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 20])    # the roll's time is up
+
+    def test_following_ends_when_it_is_told_to_or_whoever_asked_goes_quiet(self):
+        self.follow(40, 20)
+        self.arrive()
+        self.assertEqual(self.head.answer(b'{"follow": null}'), {"ok": True})
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 0])
+        self.arrive()
+        self.head.tick()
+        self.head.report()
+        self.assertFalse(self.reports[-1]["power_requested"])
+
+        self.follow(40, 20)
+        self.arrive()
+        self.head.answer(b'{"look": [-60, 0], "for_seconds": 20}')
+        self.arrive()
+        self.now += FOLLOW_SECONDS
+        self.head.tick()
+        self.assertEqual(self.aim(), [60, 0, 0])    # the look still has its time
+        self.now += 20
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 0])     # and with nothing to follow, the head goes level
+
+        self.arrive()
+        self.follow(40, 20)
+        self.arrive()
+        self.now += FOLLOW_SECONDS
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 0])
+
+    def test_the_gamepad_wins_over_following_and_the_next_word_of_it_takes_the_head_back(self):
+        self.follow(40, 20)
+        self.arrive()
+        self.steer(1, 0, 0)
+        self.assertEqual(self.follow(40, 20), {"ok": False, "error": "the gamepad is moving the head"})
+        self.steer(0, 0, 0)
+        self.port.positions[1] = self.port.targets[1] = MIDDLE + round(90 * STEPS_PER_DEGREE)
+        self.assertEqual(self.follow(40, 20)["left"], 40)
+        self.assertEqual(self.aim(), [-40, 0, 20])
+
+    def test_without_power_following_fails_and_is_given_up(self):
+        self.port.silent = {1, 2, 3}
+        self.assertEqual(self.follow(40, 20), {"ok": False, "error": "the head's servos aren't answering"})
+        self.head.report()
+        self.assertFalse(self.reports[-1]["power_requested"])
 
     def test_servos_that_stop_answering_mid_gesture_end_it_and_the_next_look_starts_afresh(self):
         self.express("yes")
         self.port.silent = {1, 2, 3}
         self.arrive()
         self.head.tick()
-        self.assertEqual((self.head.poses, self.head.pointing, self.head.holding), ([], None, False))
+        self.assertEqual((self.head.leans, self.head.pointing, self.head.busy()), ([], None, False))
         self.port.silent = set()
         self.assertTrue(self.look(0, 0)["ok"])
         self.assertEqual(self.aim(), [0, 0, 0])

@@ -36,6 +36,7 @@ CAMERA_SECS = 5.0
 AT_PLACE_METERS = 2.0       # closer than this to a saved place is being there
 HEAD_SECS = 5.0             # robot-head may wait three seconds for its servos to be powered before it answers
 STRAIGHT_DEGREES = 5        # a head within this of straight ahead and level gets the marks on its picture
+PICTURE_SECS = 4.0          # how long the head looks straight ahead for the picture after a move: time to get there and take it
 LONGEST_WAIT = 60.0         # seconds. A request that waits keeps the session open, so `wait` is for short pauses
 NOTES_PATH = "/home/pi/.config/robot-pet/voice2-notes.txt"    # one note to a line. Delete a line, or the file, to forget
 NOTES_ROOM = 2000           # characters. The notes go to the model with every call, so they have to stay few
@@ -113,7 +114,8 @@ TOOLS = [
     tool(
         "set_expression",
         "Show a feeling on your face. Your eyes take the expression and your head moves with it: it nods for 'yes', "
-        "shakes for 'no', cocks to one side for 'curious', hangs for 'sad'. 'yes', 'no', 'celebrate' and 'dizzy' play "
+        "shakes for 'no', cocks to one side for 'curious', hangs for 'sad'. It does that from wherever it is looking, "
+        "and goes on facing whoever you are talking with. 'yes', 'no', 'celebrate' and 'dizzy' play "
         "once. Any other stays until you set another, or for the seconds you give it. It returns at once, so call it "
         "along with whatever else you do.",
         name={"type": "string", "enum": EXPRESSIONS, "description": "Which expression to show."},
@@ -155,8 +157,8 @@ TOOLS = [
         "look",
         "Point your head, then see through the camera in it. Your head turns as far as 120 degrees to either side "
         "and tilts up and down, without moving your wheels, and the camera sees about 85 degrees across. Pass 0 and "
-        "0 for what is straight ahead of your wheels. Your head stays where you point it until you move it again or "
-        "drive, and a look levels any roll. " + PICTURE_MARKS + " A picture taken with the head turned or tilted has "
+        "0 for what is straight ahead of your wheels. Your head stays where you point it for about six seconds, then "
+        "turns back toward whoever you are talking with. A look levels any roll. " + PICTURE_MARKS + " A picture taken with the head turned or tilted has "
         "none of these.",
         left_degrees={"type": "number", "description": "How far to turn the head: positive for left, negative for right, up to 120 either way."},
         up_degrees={"type": "number", "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40."},
@@ -165,12 +167,14 @@ TOOLS = [
         "move_head",
         "Move your head without taking a picture: turn it to a side, tilt it up or down, and roll it, which tips it "
         "toward a shoulder as a person cocks their head. Your wheels stay still. It returns once the head is there. "
-        "The head stays that way until you move it again or drive, or its seconds are up. A look levels its roll, "
-        "and an expression sets its own.",
-        left_degrees={"type": "number", "description": "How far to turn the head: positive for left, negative for right, up to 120 either way."},
-        up_degrees={"type": "number", "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40."},
+        "The head stays that way until its seconds are up or you move it again. Then it turns back toward whoever "
+        "you are talking with. With null for both left_degrees and up_degrees it only rolls, and goes on facing "
+        "them. A look levels its roll, an expression sets its own, and the picture after a move or a turn of your "
+        "wheels is taken with the head straight ahead.",
+        left_degrees={"type": ["number", "null"], "description": "How far to turn the head: positive for left, negative for right, up to 120 either way. null leaves it as it is."},
+        up_degrees={"type": ["number", "null"], "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40. null leaves it as it is."},
         roll_degrees={"type": "number", "description": "How far to tip the head: positive toward your left shoulder, negative toward your right, up to 25 either way."},
-        seconds={"type": ["number", "null"], "description": "After this many seconds your head goes level and straight again, up to 600. null is a minute."},
+        seconds={"type": ["number", "null"], "description": "How long your head stays that way, up to 600. null is about six seconds."},
     ),
     tool(
         "wait",
@@ -193,7 +197,8 @@ TOOLS = [
     tool(
         "set_face_detection",
         "Turn the camera's face detection on or off. While it is off, `check_surroundings` has no faces to report. "
-        "`look` gives you a picture either way.",
+        "`look` gives you a picture either way. While your head is turning toward whoever you talk with, faces are "
+        "detected whatever this is set to, and the setting holds for afterwards.",
         on={"type": "boolean", "description": "true to turn it on, false to turn it off."},
     ),
     tool(
@@ -368,7 +373,6 @@ async def check_navigation(wheels) -> dict:
 
 async def drive(wheels, request, name: str, **parameters) -> dict:
     """Do one thing with the wheels, then see where that left the robot."""
-    head = await point_head(0, 0)   # so the camera sees where the wheels go
     result = await wheels.take(request, name, **parameters)
     if result.get("error") in ("stopped", "replaced", "cancelled"):
         return result   # the person ended it, so there is nothing here to go on with
@@ -378,6 +382,7 @@ async def drive(wheels, request, name: str, **parameters) -> dict:
         result["surroundings"] = surroundings
     if hint := trouble_hint(result, parameters):
         result["hint"] = hint
+    head = await point_head(0, 0, seconds=PICTURE_SECS)     # the picture's marks are drawn for a camera that looks straight ahead
     result["views"] = await see(caption_after(name, parameters, result), f"motion-{name}", around, head)
     return result
 
@@ -459,8 +464,9 @@ def set_face_detection(on: bool) -> dict:
     return {"ok": True, "on": on}
 
 
-async def point_head(left_degrees: float, up_degrees: float, roll_degrees: float = 0, seconds: float | None = None) -> dict | None:
-    """Point the head and wait until it is there. Returns robot-head's reply, or None on a robot without one."""
+async def point_head(left_degrees: float | None, up_degrees: float | None, roll_degrees: float = 0, seconds: float | None = None) -> dict | None:
+    """Point the head and wait until it is there. None for left or up leaves that as it is. Returns robot-head's
+    reply, or None on a robot without one."""
     message = {"look": [left_degrees, up_degrees, roll_degrees], "for_seconds": seconds}
     head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, message, HEAD_SECS)
     if head and head["ok"]:

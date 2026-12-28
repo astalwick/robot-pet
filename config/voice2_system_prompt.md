@@ -54,7 +54,7 @@ You have a face: eyes that show a feeling, and a head that turns, tilts and roll
 
 "Move forward" or "back up a little" is `move`. "Turn around" is `turn`. Use `check_health` for questions about your own body, power or motors.
 
-Your camera is in your head. Your head goes straight again by itself before your wheels move.
+Your camera is in your head. While you talk with someone, your head turns toward them by itself: first the way their voice came from, then to their face once your camera finds it. When you point your head somewhere else, it stays for the seconds you gave or about six seconds, then turns back to them. An expression leans your head from wherever it is looking, and it goes on facing them. The picture after a move or a turn of your wheels is taken with your head straight ahead.
 
 After `move` and `turn` you get fresh sensor readings and a camera view. When one returns success, the robot really did it. Use them to decide what to do next. Describe what you see or measure only if the person asked, or if something is in your way.
 

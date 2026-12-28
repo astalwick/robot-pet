@@ -50,7 +50,7 @@ from voice.doa import DoATracker
 from voice.personality import load_personalities, lookup_personality
 from voice.turn_policy import pcm16_rms
 from voice.wakeword import WakeWordDetector
-from voice2 import chain, flash, scribe, tools
+from voice2 import chain, flash, gaze, scribe, tools
 from voice2.conversation import Conversation
 from voice2.recording import SAMPLE_RATE, Recording
 from voice2.speaker import Speaker
@@ -175,6 +175,7 @@ class RobotVoice2Service:
         self.leds = StatusLeds()
         self.direction = DoATracker()                       # where the person's voice last came from
         self.direction_reader: ReSpeakerDoA | None = None
+        self.words_at = 0.0                                 # when Scribe last heard words, or the wake word was said
         self.timeline = Timeline()
         self.recording = Recording()                        # stays empty unless the dashboard's switch is on
         self.error: str | None = None
@@ -205,7 +206,8 @@ class RobotVoice2Service:
                     config = Voice2Config()     # voice stays off until the file can be read
                     self.error = str(exc)
                 # these change without starting again
-                live = {"personality": "", "max_steps": 1, "max_minutes": 1.0, "record_conversations": False}
+                live = {"personality": "", "max_steps": 1, "max_minutes": 1.0, "record_conversations": False,
+                        "follow_speaker": True}
                 if voice and replace(config, **live) != replace(self.config, **live):
                     await end(voice)
                     voice = None
@@ -336,6 +338,10 @@ class RobotVoice2Service:
             asyncio.create_task(self.ring_timers(events)),
             asyncio.create_task(self.wait_for_end(conversation, session_over)),
         ]
+        if wake_audio:
+            self.words_at = time.monotonic()
+        if self.config.follow_speaker:
+            tasks.append(asyncio.create_task(gaze.follow_speaker(self.direction, lambda: self.words_at)))
         idle = False
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -382,6 +388,8 @@ class RobotVoice2Service:
         while True:
             event = await heard.get()
             self.timeline.hear(*event[:2])
+            if event[0] != "lost_input":
+                self.words_at = time.monotonic()
             if self.config.record_conversations:
                 self.recording.note(*event)
             events.put_nowait(event)
@@ -487,6 +495,7 @@ class RobotVoice2Service:
             timeline=self.timeline.snapshot(),
             cost=cost_snapshot(self.usage),
             doa={"connected": self.direction_reader is not None, **tools.speaker_direction(self.direction)},
+            faces_wanted=conversation is not None and config.follow_speaker,
         ))
 
     async def open_command_socket(self) -> asyncio.AbstractServer | None:

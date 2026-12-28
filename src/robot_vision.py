@@ -22,14 +22,16 @@ from config.vision import (
 )
 from lib.log import setup_logging
 from telemetry.messages import vision_update
-from telemetry.paths import DEFAULT_PUBLISH_SOCKET
-from telemetry.socket_client import publish_message
+from telemetry.paths import DEFAULT_PUBLISH_SOCKET, DEFAULT_SUBSCRIBE_SOCKET
+from telemetry.socket_client import publish_message, read_telemetry_snapshot
 
 
 DEFAULT_CAMERA_URL = "http://127.0.0.1:8081/vision.gray"
 DEFAULT_SNAPSHOT_TIMEOUT = 3.0
-CONFIG_POLL_INTERVAL = 1.0
-DISABLED_PUBLISH_INTERVAL = 1.0
+# The telemetry hub calls a source stale after a second without a message. So the service wakes twice a second,
+# and between two pictures it sends its last result again.
+CONFIG_POLL_INTERVAL = 0.5
+DISABLED_PUBLISH_INTERVAL = 0.5
 log = setup_logging("robot-vision")
 
 PixelBox = tuple[int, int, int, int]
@@ -183,6 +185,7 @@ class VisionService:
         publish: Callable[[dict[str, Any]], Any],
         fetch_snapshot: Callable[[str], CameraFrame],
         detector_factory: Callable[[], Detector],
+        faces_wanted: Callable[[], bool] = lambda: False,
         time_fn: Callable[[], float] = time.time,
         profile_every: int = 0,
     ):
@@ -191,6 +194,7 @@ class VisionService:
         self.publish = publish
         self.fetch_snapshot = fetch_snapshot
         self.detector_factory = detector_factory
+        self.faces_wanted = faces_wanted    # true while another service needs faces found, whatever the switch says
         self.time_fn = time_fn
         self.profile_every = profile_every
 
@@ -200,6 +204,7 @@ class VisionService:
         self._detector: Detector | None = None
         self._detector_error: str | None = None
         self._last_detection_time: float | None = None
+        self._last_update: dict[str, Any] | None = None     # sent again between two pictures
         self._last_disabled_publish: float | None = None
         self._next_detection_time: float | None = None
         self._profile_count = 0
@@ -207,9 +212,9 @@ class VisionService:
     def tick(self) -> float:
         """Run one iteration. Returns the recommended sleep before the next tick.
 
-        Always returns at most CONFIG_POLL_INTERVAL so the run loop wakes about
-        once per second to re-check the config file even when the detection
-        period is longer than that (e.g. 0.2 Hz = 5s).
+        Always returns at most CONFIG_POLL_INTERVAL so the run loop wakes
+        twice a second to re-check the config file and to send the last result
+        again, even when the detection period is longer than that (e.g. 0.2 Hz = 5s).
         """
         self._reload_config_if_changed()
 
@@ -217,7 +222,7 @@ class VisionService:
             self._publish_status("error", error=self._config_error)
             return CONFIG_POLL_INTERVAL
 
-        if not self.config.enabled:
+        if not self.config.enabled and not self.faces_wanted():
             now = self.time_fn()
             if (
                 self._last_disabled_publish is None
@@ -229,6 +234,7 @@ class VisionService:
 
         now = self.time_fn()
         if self._next_detection_time is not None and now < self._next_detection_time:
+            self.publish(self._last_update)     # its last_detection_time says how old the faces are
             return min(self._next_detection_time - now, CONFIG_POLL_INTERVAL)
 
         if self._detector is None:
@@ -273,17 +279,16 @@ class VisionService:
             log.info("detected %d face(s) in %dx%d image", len(faces), image_width, image_height)
         self._last_detection_time = now
         publish_started = time.perf_counter()
-        self.publish(
-            vision_update(
-                enabled=True,
-                status="detecting",
-                faces=faces,
-                image_width=image_width,
-                image_height=image_height,
-                detection_rate_hz=self.config.detection_rate_hz,
-                last_detection_time=self._last_detection_time,
-            )
+        self._last_update = vision_update(
+            enabled=True,
+            status="detecting",
+            faces=faces,
+            image_width=image_width,
+            image_height=image_height,
+            detection_rate_hz=self.config.detection_rate_hz,
+            last_detection_time=self._last_detection_time,
         )
+        self.publish(self._last_update)
         publish_seconds = time.perf_counter() - publish_started
         self._maybe_log_profile(
             image_width,
@@ -347,18 +352,17 @@ class VisionService:
         return min(max(self._next_detection_time - now, 0.0), CONFIG_POLL_INTERVAL)
 
     def _publish_status(self, status: str, error: str | None = None) -> None:
-        self.publish(
-            vision_update(
-                enabled=self.config.enabled,
-                status=status,
-                faces=[],
-                image_width=None,
-                image_height=None,
-                detection_rate_hz=self.config.detection_rate_hz,
-                last_detection_time=self._last_detection_time,
-                error=error,
-            )
+        self._last_update = vision_update(
+            enabled=self.config.enabled,
+            status=status,
+            faces=[],
+            image_width=None,
+            image_height=None,
+            detection_rate_hz=self.config.detection_rate_hz,
+            last_detection_time=self._last_detection_time,
+            error=error,
         )
+        self.publish(self._last_update)
 
     def _reload_config_if_changed(self) -> None:
         try:
@@ -390,6 +394,13 @@ class VisionService:
             log.warning("vision config invalid, keeping last good config: %s", exc)
 
 
+def voice_wants_faces() -> bool:
+    """The voice service asks for faces while it turns the head to whoever is talking."""
+    around = read_telemetry_snapshot(DEFAULT_SUBSCRIBE_SOCKET)
+    return (around is not None and around["sources"].get("voice", {}).get("stale") is False
+            and around["voice"].get("faces_wanted") is True)
+
+
 def run_loop(service: VisionService, stop: threading.Event) -> None:
     while not stop.is_set():
         try:
@@ -417,6 +428,7 @@ def main() -> None:
         publish=lambda message: publish_message(args.telemetry_socket, message),
         fetch_snapshot=fetch_snapshot_http,
         detector_factory=HaarFaceDetector,
+        faces_wanted=voice_wants_faces,
         profile_every=args.profile_every,
     )
 

@@ -18,6 +18,7 @@ from robot_vision import (
     VisionService,
     fetch_snapshot_http,
     normalize_box,
+    voice_wants_faces,
 )
 
 
@@ -50,6 +51,7 @@ def make_service(
     detector_factory=None,
     clock=None,
     profile_every=0,
+    faces_wanted=lambda: False,
 ):
     published: list[dict] = []
     fetched_urls: list[str] = []
@@ -70,6 +72,7 @@ def make_service(
         publish=published.append,
         fetch_snapshot=fetch_snapshot or default_fetch,
         detector_factory=detector_factory or default_factory,
+        faces_wanted=faces_wanted,
         time_fn=clock or FakeClock(),
         profile_every=profile_every,
     )
@@ -266,9 +269,39 @@ class VisionServiceTest(unittest.TestCase):
         self.assertEqual(published[0]["status"], "disabled")
         self.assertFalse(published[0]["enabled"])
         self.assertEqual(published[0]["faces"], [])
-        self.assertEqual(sleep_seconds, 1.0)
+        self.assertEqual(sleep_seconds, 0.5)
 
-    def test_disabled_mode_publishes_at_most_once_per_second(self):
+    def test_disabled_mode_still_detects_while_another_service_wants_faces(self):
+        wanted = [True]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = os.path.join(tmpdir, "vision.json")
+            write_config(config_path, {"enabled": False, "detection_rate_hz": 2.0})
+            clock = FakeClock()
+            service, published, fetched = make_service(config_path, clock=clock, faces_wanted=lambda: wanted[0])
+            service.tick()
+            wanted[0] = False
+            clock.advance(1.0)
+            service.tick()
+            with open(config_path) as config_file:
+                saved = json.load(config_file)
+
+        self.assertEqual(len(fetched), 1)
+        self.assertEqual([message["status"] for message in published], ["detecting", "disabled"])
+        self.assertEqual(len(published[0]["faces"]), 1)
+        self.assertFalse(saved["enabled"])      # the switch is as it was left
+
+    def test_voice_wants_faces_only_while_it_is_up_to_date_and_says_so(self):
+        voice = {"faces_wanted": True}
+        for around, wanted in [
+            (None, False),
+            ({"sources": {"voice": {"stale": True}}, "voice": voice}, False),
+            ({"sources": {"voice": {"stale": False}}, "voice": {"faces_wanted": False}}, False),
+            ({"sources": {"voice": {"stale": False}}, "voice": voice}, True),
+        ]:
+            with self.subTest(around), mock.patch("robot_vision.read_telemetry_snapshot", return_value=around):
+                self.assertEqual(voice_wants_faces(), wanted)
+
+    def test_disabled_mode_publishes_at_most_twice_a_second(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             config_path = os.path.join(tmpdir, "vision.json")
             write_config(config_path, {"enabled": False, "detection_rate_hz": 2.0})
@@ -302,6 +335,21 @@ class VisionServiceTest(unittest.TestCase):
         self.assertAlmostEqual(message["faces"][0]["x"], 0.1)
         self.assertAlmostEqual(message["faces"][0]["width"], 0.05)
         self.assertEqual(sleep_seconds, 0.5)
+
+    def test_between_two_pictures_the_last_faces_are_sent_again_so_they_never_go_stale(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = os.path.join(tmpdir, "vision.json")
+            write_config(config_path, {"enabled": True, "detection_rate_hz": 0.5})
+            clock = FakeClock(start=100.0)
+            service, published, fetched = make_service(config_path, clock=clock)
+
+            self.assertEqual(service.tick(), 0.5)
+            clock.advance(0.5)
+            self.assertEqual(service.tick(), 0.5)
+
+        self.assertEqual(len(fetched), 1)   # no new picture yet
+        self.assertEqual(published, [published[0]] * 2)     # the same faces, with the time they were found
+        self.assertEqual(published[1]["last_detection_time"], 100.0)
 
     def test_detected_faces_are_logged(self):
         with tempfile.TemporaryDirectory() as tmpdir:

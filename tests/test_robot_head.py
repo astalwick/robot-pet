@@ -272,10 +272,12 @@ class HeadTest(unittest.TestCase):
         self.assertEqual(self.aim(), [0, 0, 0])
         self.head.report()
         self.assertTrue(self.reports[-1]["power_requested"])    # until it is there
+        self.assertTrue(self.reports[-1]["moving"])
         self.arrive()
         self.head.tick()
         self.head.report()
         self.assertEqual((self.reports[-1]["power_requested"], self.reports[-1]["pointing"]), (False, [0, 0, 0]))
+        self.assertFalse(self.reports[-1]["moving"])
 
         packets = self.port.packets
         self.assertEqual(self.look(0, 0), {"ok": True, "left": 0, "up": 0, "roll": 0, "seconds": 0.0})    # no power needed

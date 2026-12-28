@@ -501,6 +501,16 @@ class SettingsAndFaultsTest(ServiceTest):
         await self.until(lambda: not self.service.bearing.fit.any())
         self.audio.finish.set()
 
+    async def test_what_the_microphones_heard_while_the_head_moved_is_forgotten(self):
+        await self.awake()
+        self.assertTrue(self.service.bearing.fit.any())
+        around = {"sources": {"head": {"stale": False}}, "head": {"moving": True}}
+        with mock.patch("voice2.tools.read_telemetry_snapshot", return_value=around):
+            await self.until(lambda: not self.service.bearing.fit.any())
+            self.service.direction = robot_voice2.DoATracker()
+            await asyncio.sleep(0.1)
+            self.assertIsNone(self.service.direction.stable_angle)
+
     async def test_the_head_does_not_turn_to_what_the_microphones_cannot_place(self):
         await self.awake()
         self.audio.raw_mics = np.zeros((4096, 4), dtype=np.int16)   # the board still says someone is speaking

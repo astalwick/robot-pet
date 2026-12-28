@@ -443,9 +443,12 @@ class RobotVoice2Service:
                 self.direction_reader, working = None, False
                 continue
             working = True
-            robot_speaking = self.conversation is not None and is_sounding(self.conversation.speaker)
+            # The robot's own sounds do not count: its voice, and its head's servos, which are right beside the microphones.
+            around = await tools.snapshot()
+            head_moving = bool(around) and tools.part(around, "head", "head", "moving").get("moving")
+            robot_speaking = head_moving or (self.conversation is not None and is_sounding(self.conversation.speaker))
             if robot_speaking:
-                self.bearing.fit.fill(0)    # what it added up is the robot's own voice, and would point at its loudspeaker once it stops
+                self.bearing.fit.fill(0)    # what it added up is the robot's own sound, and would point at it once it stops
             angle_before = self.direction.stable_angle
             if heard is None:   # nothing stood out from the room, so this is not a voice to turn to
                 self.direction.update(replace(reading, speech_detected=False), time.monotonic(), robot_speaking)

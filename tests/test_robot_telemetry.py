@@ -370,7 +370,7 @@ class TelemetryHubTest(unittest.IsolatedAsyncioTestCase):
         await reader.readline()
         self.assertTrue(self.hub.build_snapshot()["sources"]["head"]["stale"])
 
-        self.assertTrue(publish_message(self.publish_socket, head_update(True, [30, 0, -10])))
+        self.assertTrue(publish_message(self.publish_socket, head_update(True, [30, 0, -10], False)))
         snapshot = await self._read_until(reader, lambda item: item.get("head") is not None)
 
         writer.close()

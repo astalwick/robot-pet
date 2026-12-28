@@ -238,7 +238,7 @@ class Head:
             except OSError:
                 if self.clock() >= asked_at + POWER_SECONDS:
                     raise
-            self.publish(DEFAULT_PUBLISH_SOCKET, head_update(True, self.pointing))   # this is what asks for the power
+            self.publish(DEFAULT_PUBLISH_SOCKET, head_update(True, self.pointing, False))   # this is what asks for the power
             self.sleep(TICK_SECONDS)
         if self.clock() - asked_at >= TICK_SECONDS:     # they were off, so this is how long power-up takes
             log.info("the servos answered %.2f s after their power was asked for", self.clock() - asked_at)
@@ -293,7 +293,7 @@ class Head:
     def report(self) -> None:
         now = self.clock()
         self.next_report_at = now + REPORT_SECONDS
-        self.publish(DEFAULT_PUBLISH_SOCKET, head_update(self.busy(), self.pointing))
+        self.publish(DEFAULT_PUBLISH_SOCKET, head_update(self.busy(), self.pointing, now < self.move_ends_at))
 
 
 def serve(head: Head, server: socket.socket) -> None:

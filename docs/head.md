@@ -100,6 +100,9 @@ up to three seconds for the servos to answer. That takes about a second when the
 just woken reports a position still climbing to the true one, so the head reads them again until two readings
 agree, and only then moves. The lidar stays off: it only spins when something wants the wheels.
 
+The same report says `moving` while the servos turn. The microphones hear them from a few centimetres away, so
+`robot-voice` takes no voice direction then.
+
 A look or a lean is held for a minute. Then the head goes straight and level and the rail is let go. A look or an
 expression can say how long instead, up to ten minutes: `{"look": [30, 0], "for_seconds": 5}`. A nod or a shake
 is over when it has played.

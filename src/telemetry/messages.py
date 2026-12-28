@@ -225,14 +225,16 @@ def motor_rail_update(
     }
 
 
-def head_update(power_requested: bool, pointing: list[float] | None, now: float | None = None) -> dict[str, Any]:
-    """The head service's hub message. pointing is pan, roll and tilt in degrees, or None when it doesn't know."""
+def head_update(power_requested: bool, pointing: list[float] | None, moving: bool, now: float | None = None) -> dict[str, Any]:
+    """The head service's hub message. pointing is pan, roll and tilt in degrees, or None when it doesn't know.
+    moving is whether its servos are turning: the microphones hear them."""
     return {
         "type": "source_update",
         "source": "head",
         "time": now if now is not None else time.time(),
         "power_requested": power_requested,
         "pointing": pointing,
+        "moving": moving,
     }
 
 

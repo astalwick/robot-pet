@@ -25,6 +25,11 @@ LLM_PRICE_BY_MODEL = {
         "cached_input": 0.01,
         "output": 0.50,
     },
+    "gpt-6.1-terra": {   # sourced 2026-12-28
+        "input": 1.00,
+        "cached_input": 0.05,
+        "output": 5.00,
+    },
     "gpt-5.6-luna": {
         "input": 0.20,
         "cached_input": 0.02,

@@ -79,6 +79,7 @@ class VoiceConfigTest(unittest.TestCase):
         self.assertEqual(VoiceConfig().openai_model, "gpt-6-luna")
         self.assertEqual(VoiceConfig.from_dict({"openai_model": "gpt-5.6-luna"}).openai_model, "gpt-5.6-luna")
         self.assertEqual(VoiceConfig.from_dict({"openai_model": "gpt-5.5"}).openai_model, "gpt-5.5")
+        self.assertEqual(VoiceConfig.from_dict({"openai_model": "gpt-6.1-terra"}).openai_model, "gpt-6.1-terra")
         with self.assertRaisesRegex(VoiceConfigError, "openai_model"):
             VoiceConfig.from_dict({"openai_model": "gpt-9"})
 

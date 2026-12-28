@@ -1,0 +1,168 @@
+# Power on demand: the rail and the lidar wake when something needs them
+
+Goal: Bloop uses the least power it can while idle, and still does everything
+it does today. Nothing is on because a controller happens to be connected.
+
+## Why now
+
+- The Xbox controller switched itself off when idle, so the rail and the lidar
+  went off with it. The PS5 controller stays connected, so they stay on.
+- A head look or expression asks for the rail. The motor board then answers,
+  and the lidar follows the motor board, so a nod spins the lidar for a minute.
+  (Read from the code; not yet watched on the robot.)
+- The rail flickers. On 2026-12-27 the log shows it going off and back on
+  within 0.2–1.4 s about 15 times, as `idle_no_gamepad` then
+  `gamepad_connected`, with the controller connected throughout. Probably the
+  gamepad's hub message going stale for a moment. Not confirmed.
+
+## Measured on 2026-12-27 (robot logs)
+
+| Step | Time | Note |
+|---|---|---|
+| Rail on → motor board answers | 0.3–1.1 s | Mostly robot-motion's 1 s retry (`retry_interval`) |
+| Board answers → lidar told to start | 0.5–0.9 s | robot-lidar-status's 0.5 s timer |
+| Lidar started → scans arriving | 2–3 s | Inferred from when Nav2 resumes |
+| Voice move asked → rail on, from cold | 3.1 s | One sample. See phase 3 |
+| Rail on → head servos answer | not measured | `robot_head.py` allows 3 s |
+
+## The rule
+
+Two things can be awake, and each has its own reasons.
+
+| Asked for by | Rail (motor board, head servos) | Lidar |
+|---|---|---|
+| Controller in use | yes | yes |
+| Voice move | yes | yes |
+| Nav trip | yes | yes |
+| Head look or expression | yes | no |
+| Controller only connected | no | no |
+
+- **In use** means a stick past its deadzone, a button, a trigger, the d-pad,
+  or (PS5) the controller itself moving: it has been picked up or is in
+  someone's hands. The Xbox controller has no motion sensors, so for it only
+  sticks and buttons count.
+- **The linger is 60 s.** Rail and lidar stay on for 60 s after the last
+  reason in the first three rows. Holding the controller keeps resetting it.
+- The head keeps its own 60 s pose hold, as now. It holds the rail, never the
+  lidar.
+
+## Who decides
+
+`robot-battery` already owns the rail. It gains one flag, `wheels_wanted`, in
+its `motor_rail` hub message: true while a controller is in use, a voice move
+or a nav trip asks, and for 60 s after.
+
+- Rail on = `wheels_wanted`, or the head asks. Low-battery cutoff still wins.
+- Lidar on = `wheels_wanted` and the motor board answers.
+  `robot-lidar-status` reads the flag where it reads `roboclaw_ready` today.
+  The board check stays, so the wall switch being off still keeps the lidar
+  still.
+
+One clock, in one service. The 3 s debounce in `robot-lidar-status` and the
+dashboard's manual lidar button stay as they are.
+
+## Phases
+
+### Phase 1 - Measure
+
+Nothing changes on the robot.
+
+- `scripts/diagnostics/controller-motion.py`: print what the DualSense motion
+  sensors report on a table, on a sofa someone sits down on, and in a hand
+  held still. Pick the "it's moving" threshold from that.
+- Log how long `Head.wake` waits for the servos, and read a few.
+- Pi current on the dashboard with the lidar on and off, and the same for the
+  LiPo with the rail on and idle. These say what the plan saves.
+
+Arlen verifies: the threshold separates "on the table" from "in my hand" with
+room to spare.
+
+### Phase 2 - Rail and lidar follow demand
+
+- `drivers/controller.py`: keep the motion readings instead of throwing them
+  away, and say whether the controller is moving.
+- `gamepad_teleop.py`: publish `in_use` in the gamepad message, at once when it
+  changes and every 0.5 s as now. It stays true for 2 s after the last input.
+- `robot_battery.py`: `gamepad_connected` is no longer a reason; `in_use` is.
+  `motion_power_hold_seconds` goes from 5 to 60. Publish `wheels_wanted`.
+- `lidar_status_node.py`: follow `wheels_wanted` and the board, not the board
+  alone.
+
+Gamepad head steering needs no change: moving a stick is "in use", so the
+rail comes on.
+
+Arlen verifies:
+- Controller on the table: after 60 s the rail and lidar go off. Pick it up:
+  both come on before a stick is touched.
+- Hold it without touching anything for two minutes: both stay on.
+- Voice "nod" from idle: the head moves and the lidar stays still.
+- The rail no longer flickers in the log over an evening.
+
+### Phase 3 - Wake faster
+
+- `robot_motion.py` tries the motor board before it has asked for the rail,
+  and cannot publish while it is trying. A failed try blocks about 2 s, then
+  sleeps 1 s. That matches the 3.1 s sample. Confirm it first. Then: publish
+  the request before trying, and don't try while the rail is off.
+- After the rail comes on, retry the board every 0.2 s for the first few
+  seconds, not every 1 s.
+- `robot-lidar-status` acts when the hub message arrives, not on its 0.5 s
+  timer.
+
+Target, from idle: wheels answer the stick within 0.5 s, scans within 3 s.
+
+Arlen verifies: from idle, a stick push drives almost at once. With the pick-up
+wake it should already be awake.
+
+### Phase 4 - A voice move waits for the lidar
+
+- A voice move that drives forward or back does not start until scans are
+  arriving. A turn in place starts at once: the safety gate never blocks turns.
+- The wait shares the existing 8 s limit (`intent_wait_timeout`). Past it the
+  move fails as `lidar_unavailable`, and the voice is told why.
+- With the lidar unplugged there is no wait, and the move runs as today.
+- The wait happens before the move starts. A move the gate blocks midway fails
+  as `safety_blocked`, so the gate is the wrong place for it.
+
+Nav trips already wait for the lidar. No change.
+
+Arlen verifies: "come forward a bit" from idle starts about 3 s later, with
+the lidar spinning. "Face me" turns at once. Lidar unplugged: both still work.
+
+### Phase 5 - The controller sleeps
+
+- After 10 minutes not in use, `gamepad_teleop.py` disconnects the PS5
+  controller (`bluetoothctl disconnect`). The PS button brings it back.
+- This only saves the controller's battery. Robot power no longer depends on it.
+
+Arlen verifies: the controller's light goes out after 10 minutes on the table,
+and one press of the PS button reconnects it.
+
+## What we give up
+
+- **Gamepad, first seconds after idle.** If the robot was asleep and the
+  pick-up wake didn't fire, driving starts before the lidar scans. The ToFs
+  still cover cliffs and low things ahead. Reversing has no cover for up to
+  3 s. Accepted: a person is driving.
+- **Voice, first straight move after idle.** About 3 s of waiting.
+- **A controller that keeps moving keeps Bloop awake:** in a bag, or on a sofa
+  with someone on it. The threshold from phase 1 should handle the sofa. If it
+  doesn't, cap how long motion alone can hold things on.
+
+## Not doing
+
+- **Lidar on at the wake word.** It would remove the voice wait, but the lidar
+  would spin through every conversation. Come back to it if 3 s feels slow.
+- **Starting the lidar before the board answers.** Once phase 3 lands the board
+  answers in about 0.3 s, so there is little to gain, and the wall-switch check
+  would need a second path.
+- **Blocking gamepad driving until the lidar is up.**
+
+## Also touched
+
+- Docs: `ARCHITECTURE.md` (rail and lidar paragraphs), `gamepad-teleop.md`,
+  `head.md`, the lidar help text on the dashboard ("The lidar follows the motor
+  rail").
+- Tests: `test_robot_battery.py`, `test_gamepad_teleop.py`,
+  `test_controller.py`, `test_robot_motion.py`, and a first test for the lidar
+  follow rule.

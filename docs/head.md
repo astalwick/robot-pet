@@ -18,14 +18,16 @@ Send one line of JSON to `/run/robot-pet/head.sock` and get one back, then the c
 ## Looking
 
     {"look": [30, -10]}
-    {"ok": true, "left": 30, "up": -10, "seconds": 0.6}
+    {"ok": true, "left": 30, "up": -10, "roll": 0, "seconds": 0.6}
 
 The two numbers are degrees from straight ahead and level: left is positive, as it is for the wheels' `turn`, and up
 is positive. The reply comes at once. `left` and `up` are where the head is going, which is no further than a joint's
 limit: 120 degrees to either side, 65 up and 40 down. `seconds` is how long it still needs to get there, at
 60 degrees a second, so wait that long before taking a picture.
 
-A look puts the roll back to level. A look to where the head already points moves nothing and needs no power.
+A third number rolls the head: `{"look": [0, 0, 15]}` tips it 15 degrees toward its left shoulder, and it goes as far
+as 25 either way. Without one, a look puts the roll back to level. A look to where the head already points moves
+nothing and needs no power.
 
 ## Expressions
 
@@ -90,7 +92,7 @@ five seconds: the wait for power comes before the reply.
 - The service doesn't know where the head is when it starts, or after the gamepad has moved it. It reads the servos
   the next time it has to move them.
 - A joint with less than 4 degrees to go is left alone. Tiny moves make these servos stick and hop.
-- Voice2's `look` tool points the head here before it takes a picture, and its wheel tools straighten the head
-  first. `set_expression` sends its name here and to the eyes.
+- Voice2's `look` tool points the head here before it takes a picture, its `move_head` tool points and rolls it
+  without one, and its wheel tools straighten the head first. `set_expression` sends its name here and to the eyes.
 - The camera is in the head. The ruler and corridor lines on a picture are drawn for a camera that looks straight
   ahead, so Voice2 leaves them off any other picture.

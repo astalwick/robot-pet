@@ -72,7 +72,6 @@ class Wheels:
         self.stopped_at = 0.0       # nothing heard at or before this moment may move the wheels
         self.taken_at = 0.0         # when the request that last took the wheels was heard
         self.working_for: Request | None = None     # the request whose move or trip is under way
-        self.scanning_for: Request | None = None    # the request looking around, also between its turns
         self.watcher: asyncio.Task | None = None    # the task following that trip
         self.changing = asyncio.Lock()              # one take at a time
         self.stop_sends: set[asyncio.Task] = set()
@@ -106,7 +105,7 @@ class Wheels:
                 return {"ok": False, "error": "stopped"}
             if not status["ok"]:
                 return {"ok": False, "error": "can't tell whether a trip is under way, so no expression this time"}
-            if self.working_for or self.scanning_for or goal.get("state") in ("held", "navigating"):
+            if self.working_for or goal.get("state") in ("held", "navigating"):
                 return {"ok": False, "error": "busy moving, so no expression this time"}
             self.working_for = request
             move = asyncio.create_task(self.ask_motion("express", heard_at=request.heard_at, kind=kind))

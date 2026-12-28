@@ -2,7 +2,8 @@
 
 Send one line of JSON to /run/robot-pet/head.sock and get one back:
 
-    {"look": [30, -10]}    point 30 degrees left and 10 down  ->  {"ok": true, "left": 30, "up": -10, "seconds": 0.6}
+    {"look": [30, -10]}    point 30 degrees left and 10 down  ->  {"ok": true, "left": 30, "up": -10, "roll": 0, "seconds": 0.6}
+    {"look": [0, 0, 15]}   a third number rolls the head, here 15 degrees toward its left shoulder
     {"cmd": "curious"}     the head's part of an expression   ->  {"ok": true}
     {"steer": [1, 0, 0]}   the gamepad's sticks, as HeadDriver.steer takes them
 
@@ -109,8 +110,7 @@ class Head:
             if any(self.steered):
                 return {"ok": False, "error": "the gamepad is moving the head"}
             if "look" in message:
-                left, up = message["look"]
-                return self.look(float(left), float(up))
+                return self.look(*(float(angle) for angle in message["look"]))
             return self.express(message["cmd"])
         except (ValueError, KeyError, TypeError):
             return {"ok": False, "error": 'expected a line like {"look": [30, -10]} or {"cmd": "curious"}'}
@@ -128,9 +128,9 @@ class Head:
         self.driver.steer(directions)
         return {"ok": True}
 
-    def look(self, left: float, up: float) -> dict:
+    def look(self, left: float, up: float, roll: float = 0) -> dict:
         """Point the head, in degrees from straight ahead and level. If it already points there, nothing moves."""
-        target = [-left, 0, up]
+        target = [-left, roll, up]
         if self.poses or self.pointing is None or self.far_from(target):
             self.wake()
             self.go(target)
@@ -139,6 +139,7 @@ class Head:
             "ok": True,
             "left": round(-self.pointing[PAN]),
             "up": round(self.pointing[TILT]),
+            "roll": round(self.pointing[ROLL]),
             "seconds": round(max(0.0, self.move_ends_at - self.clock()), 2),
         }
 

@@ -181,15 +181,11 @@ class HeldMoveTest(ToolCase):
         await self.until(lambda: len(self.robot.moves) == 2)
         self.assertEqual(self.robot.moves[1]["kind"], "wiggle")
 
-    async def test_a_dance_never_ends_a_trip_someone_else_started_or_a_scan(self):
+    async def test_a_dance_never_ends_a_trip_someone_else_started(self):
         self.robot.goal = {"target": "office", "state": "navigating", "remaining_m": 2.0}     # from the dashboard
         await self.ask("Are you happy?", called("dance", '{"kind": "wiggle"}'), said("Very."))
         self.assertIn("busy", self.result(self.model.calls[-1])["error"])
         self.robot.goal = None
-        self.wheels.scanning_for = self.conversation.requests[0]    # a scan, between two of its turns
-        await self.ask("Are you sure?", called("dance", '{"kind": "wiggle"}'), said("Quite."))
-        self.assertIn("busy", self.result(self.model.calls[-1])["error"])
-        self.wheels.scanning_for = None
         with mock.patch.object(self.wheels, "ask_nav", mock.AsyncMock(return_value={"ok": False, "error": "no_reply"})):
             await self.ask("Really?", called("dance", '{"kind": "wiggle"}'), said("Yes."))
         self.assertIn("can't tell", self.result(self.model.calls[-1])["error"])
@@ -254,66 +250,6 @@ class StopWhileWorkingTest(ToolCase):
         self.assertEqual(self.robot.moves, [])
         await self.a_fresh_command_works_once()
 
-    async def test_a_scan_held_at_a_turn(self):
-        self.answer("Look around", called("scan", '{"degrees": 360}'), [])
-        self.hear("commit", "Look around.")
-        await self.until(lambda: self.robot.moves)
-        self.hear("commit", "Stop.")
-        await self.until(lambda: self.conversation.requests[0].task.done())
-        self.assertEqual(len(self.robot.moves), 1)      # and no turn back either
-        self.assertEqual(self.result(self.model.calls[1])["error"], "stopped")
-        await self.a_fresh_command_works_once()
-
-    async def test_a_scan_held_at_the_camera(self):
-        self.robot.camera.clear()
-        self.answer("Look around", called("scan", '{"degrees": 360}'), [])
-        self.hear("commit", "Look around.")
-        await self.until(lambda: self.model.calls)
-        self.hear("commit", "Stop.")
-        await self.until(lambda: len(self.robot.sent) == 2)
-        self.robot.camera.set()
-        await self.until(lambda: self.conversation.requests[0].task.done())
-        self.assertEqual(self.robot.moves, [])
-        await self.a_fresh_command_works_once()
-
-
-class ScanTest(ToolCase):
-    async def scan(self, degrees, turns):
-        self.answer("Look around", called("scan", json.dumps({"degrees": degrees})), said("Nothing much."))
-        self.hear("commit", "Look around.")
-        for _ in range(turns):
-            await self.robot.end_move(measured_degrees=90)
-            await asyncio.sleep(0.02)
-        await self.until(lambda: self.audio.heard)
-        return [move["degrees"] for move in self.robot.moves], self.pictures(self.model.calls[1])
-
-    async def test_a_full_turn_sees_five_views_and_ends_where_it_began(self):
-        turned, pictures = await self.scan(360, turns=5)
-        self.assertEqual(turned, [72, 72, 72, 72, 72])
-        self.assertIn("1 of 5: the view straight ahead", pictures[0][0])
-        self.assertIn("288 degrees to your left of start", pictures[4][0])
-        self.assertIn("degrees=-72 ", pictures[4][0])
-        self.assertEqual(len({image for _caption, image in pictures}), 5)   # each taken after its own turn
-        self.assertEqual(self.robot.face, [("head", {"look": [0, 0]})])     # straightened once, before the first view
-
-    async def test_part_of_a_turn_comes_back_the_way_it_went(self):
-        turned, pictures = await self.scan(180, turns=3)
-        self.assertEqual(turned, [90, 90, -180])
-        self.assertEqual(len(pictures), 3)
-
-    async def test_a_turn_that_fails_says_which_way_the_robot_was_left_facing(self):
-        self.answer("Look around", called("scan", '{"degrees": 360}'), said("I got stuck."))
-        self.hear("commit", "Look around.")
-        await self.robot.end_move()
-        await self.until(lambda: len(self.robot.moves) == 2)
-        self.robot.move_end.set_result({"ok": False, "error": "turn_stalled", "measured_degrees": 30})
-        await self.until(lambda: self.audio.heard)
-        result = self.result(self.model.calls[1])
-        self.assertEqual((result["error"], result["now_facing_degrees_left_of_start"]), ("turn_stalled", 102))
-        self.assertEqual(len(self.pictures(self.model.calls[1])), 2)
-        self.assertEqual(len(self.robot.moves), 2)
-
-
 class SeeingAndFacingTest(ToolCase):
     def heard_from(self, raw_degrees, ago=0.0):
         """The person's voice came from here for long enough to be sure of."""
@@ -327,7 +263,7 @@ class SeeingAndFacingTest(ToolCase):
         [(caption, image)] = self.pictures(self.model.calls[1])
         self.assertIn("center 0.90 meters", caption)
         self.assertTrue(image.startswith("data:image/jpeg;base64,"))
-        self.assertEqual(self.robot.face, [("head", {"look": [0, 0]})])
+        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0]})])
 
     async def test_without_a_camera_or_telemetry_the_model_is_told_so(self):
         self.robot.telemetry = None
@@ -341,22 +277,16 @@ class SeeingAndFacingTest(ToolCase):
         await self.robot.end_move()
         await self.until(lambda: "Turned." in self.audio.heard)     # a turn still counts without a view of it
 
-    async def test_face_me_turns_to_a_fresh_voice_only(self):
-        for raw_degrees, ago, expected in ((None, 0, "speaker_direction_unavailable"), (180, 60, "speaker_direction_stale"),
-                                           (270, 0, "already_facing")):
-            with self.subTest(expected):
-                if raw_degrees:
-                    self.heard_from(raw_degrees, ago)
-                await self.ask(f"Look at me, {expected}.", called("face_me"), [])
-                self.assertIn(expected, self.result(self.model.calls[-1]).values())
-        self.assertEqual(self.robot.names(), [])
-
+    async def test_where_a_voice_came_from_is_a_number_turn_can_take(self):
+        await self.ask("Where am I?", called("inspect_speaker_direction"), [])
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True, "relative_degrees": None, "age_seconds": None, "fresh": False})
+        self.heard_from(180, ago=60)
+        await self.ask("And now?", called("inspect_speaker_direction"), [])
+        self.assertFalse(self.result(self.model.calls[-1])["fresh"])
         self.heard_from(180)
-        self.answer("Look over here", called("face_me"), said("Hello."))
-        self.hear("commit", "Look over here.")
-        await self.robot.end_move(measured_degrees=-90)
-        await self.until(lambda: self.audio.heard)
-        self.assertEqual(self.robot.moves[0]["relative_degrees"], -90)
+        await self.ask("And now, again?", called("inspect_speaker_direction"), [])
+        heard = self.result(self.model.calls[-1])
+        self.assertEqual((heard["relative_degrees"], heard["fresh"]), (-90, True))     # to the right, as turn counts it
 
     async def test_create_place_names_the_spot(self):
         await self.ask("Call this the den.", called("create_place", '{"name": "den"}'), said("Got it."))
@@ -393,8 +323,17 @@ class FaceTest(ToolCase):
         outputs = {item["call_id"]: json.loads(item["output"]) for item in self.model.calls[-1]["input"]
                    if item.get("type") == "function_call_output"}
         self.assertEqual(outputs, {"call_1": {"ok": True}, "call_2": {"ok": True}})
-        self.assertEqual(self.robot.face, [("eyes", {"cmd": "curious"}), ("head", {"cmd": "curious"}), ("head", {"look": [40, 0]})])
+        self.assertEqual(self.robot.face, [("eyes", {"cmd": "curious"}), ("head", {"cmd": "curious"}), ("head", {"look": [40, 0, 0]})])
         self.assertEqual(self.audio.heard, ["Let me see.", "A plant."])
+
+    async def test_move_head_turns_tilts_and_rolls_it_and_takes_no_picture(self):
+        await self.ask("Tip your head.", called("move_head", '{"left_degrees": 30, "up_degrees": 10, "roll_degrees": -15}'), said("Like so."))
+        self.assertEqual(self.robot.face, [("head", {"look": [30, 10, -15]})])
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True, "left": 30, "up": 10, "roll": -15, "seconds": 0.0})
+        self.assertEqual(self.pictures(self.model.calls[-1]), [])
+        with mock.patch("voice2.tools.send_voice_command", return_value=None):
+            await self.ask("And back.", called("move_head", '{"left_degrees": 0, "up_degrees": 0, "roll_degrees": 0}'), said("I can't."))
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": False, "error": "head_unavailable"})
 
     async def test_a_look_with_the_head_turned_has_no_marks_and_says_which_turn_would_face_it(self):
         self.enterContext(mock.patch("voice2.tools.annotate_snapshot", marked))
@@ -435,7 +374,7 @@ class FaceTest(ToolCase):
         self.answer("Move forward", MOVE, said("Done."))
         self.hear("commit", "Move forward.")
         await self.until(lambda: self.robot.moves)
-        self.assertEqual(self.robot.face, [("head", {"look": [0, 0]})])
+        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0]})])
         await self.robot.end_move(traveled_m=1.0)
         await self.until(lambda: self.audio.heard)
         self.assertEqual(self.seen(self.model.calls[-1])[1], b"marked the view after 1 moves")

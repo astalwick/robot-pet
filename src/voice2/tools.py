@@ -23,7 +23,7 @@ from robot_nav import nearest_place, places_on_map
 from telemetry.paths import DEFAULT_CAMERA_PORT, DEFAULT_EYES_SOCKET, DEFAULT_HEAD_SOCKET, DEFAULT_SUBSCRIBE_SOCKET
 from telemetry.socket_client import publish_message, read_telemetry_snapshot, send_voice_command
 from voice.camera_overlay import annotate_snapshot
-from voice.doa import ALREADY_FACING_TOLERANCE_DEGREES, STABLE_CACHE_MAX_AGE_SECONDS, to_relative_degrees
+from voice.doa import STABLE_CACHE_MAX_AGE_SECONDS, to_relative_degrees
 from voice.model_frames import save_model_frame
 from voice2.wheels import TRIP_NOTES, with_trip_note
 
@@ -31,7 +31,6 @@ log = setup_logging("robot-voice2")
 
 CAMERA_URL = f"http://127.0.0.1:{DEFAULT_CAMERA_PORT}/snapshot.jpg"
 CAMERA_SECS = 5.0
-SCAN_STEP_DEGREES = 72.0    # the camera sees about 86 degrees across, so five views cover a full turn
 AT_PLACE_METERS = 2.0       # closer than this to a saved place is being there
 HEAD_SECS = 5.0             # robot-head may wait three seconds for its servos to be powered before it answers
 STRAIGHT_DEGREES = 5        # a head within this of straight ahead and level gets the marks on its picture
@@ -109,11 +108,6 @@ TOOLS = [
         degrees={"type": "number", "description": "How far to turn: positive for left, negative for right, 1 to 360 degrees."},
     ),
     tool(
-        "face_me",
-        "Turn the robot to face whoever is speaking, based on the most recent direction "
-        "the voice came from. Use this when the person asks the robot to look at them or face them.",
-    ),
-    tool(
         "set_expression",
         "Show a feeling on your face. Your eyes take the expression and your head moves with it: it nods for 'yes', "
         "shakes for 'no', cocks to one side for 'curious', hangs for 'sad'. 'yes', 'no', 'celebrate' and 'dizzy' play "
@@ -129,17 +123,23 @@ TOOLS = [
     ),
     tool(
         "look",
-        "See through the camera in your head. Pass 0 and 0 for what is straight ahead of your wheels. Other angles "
-        "turn or tilt your head first, without moving your wheels, and it stays there until you look elsewhere or "
-        "drive. " + PICTURE_MARKS + " A picture taken with the head turned or tilted has none of these.",
+        "Point your head, then see through the camera in it. Your head turns as far as 120 degrees to either side "
+        "and tilts up and down, without moving your wheels, and the camera sees about 85 degrees across. Pass 0 and "
+        "0 for what is straight ahead of your wheels. Your head stays where you point it until you move it again or "
+        "drive, and a look levels any roll. " + PICTURE_MARKS + " A picture taken with the head turned or tilted has "
+        "none of these.",
         left_degrees={"type": "number", "description": "How far to turn the head: positive for left, negative for right, up to 120 either way."},
         up_degrees={"type": "number", "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40."},
     ),
     tool(
-        "scan",
-        "Look around by turning left a requested number of degrees, taking pictures on the way, then facing the "
-        "starting direction again. Use this to survey more than what is directly ahead. " + PICTURE_MARKS,
-        degrees={"type": "number", "description": "Degrees to sweep, up to 360. Pass 360 to look all the way around."},
+        "move_head",
+        "Move your head without taking a picture: turn it to a side, tilt it up or down, and roll it, which tips it "
+        "toward a shoulder as a person cocks their head. Your wheels stay still. It returns once the head is there. "
+        "The head stays that way until you move it again or drive, or a minute passes. A look levels its roll, "
+        "and an expression sets its own.",
+        left_degrees={"type": "number", "description": "How far to turn the head: positive for left, negative for right, up to 120 either way."},
+        up_degrees={"type": "number", "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40."},
+        roll_degrees={"type": "number", "description": "How far to tip the head: positive toward your left shoulder, negative toward your right, up to 25 either way."},
     ),
     tool(
         "check_health",
@@ -159,7 +159,8 @@ TOOLS = [
     tool(
         "inspect_speaker_direction",
         "Check the most recent direction the person's voice came from, relative to the robot, and whether that is "
-        "fresh enough to act on. Does not move the robot.",
+        "fresh enough to act on. Its relative_degrees is positive for left and negative for right, as `turn` and "
+        "`look` take them. Does not move the robot.",
     ),
     tool(
         "create_place",
@@ -231,8 +232,6 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
             return await check_navigation(wheels)
         case "cancel_navigation":
             return await wheels.cancel(request)
-        case "face_me":
-            return await face_me(wheels, request, speaker_direction(direction))
         case "set_expression":
             return await set_expression(arguments["name"])
         case "dance":
@@ -241,13 +240,8 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
             head = await point_head(arguments["left_degrees"], arguments["up_degrees"])
             views = await see("Here is the current camera snapshot from the robot.", "look", await snapshot(), head)
             return {"ok": True, "views": views} if views else {"ok": False, "error": "camera_unavailable"}
-        case "scan":
-            wheels.scanning_for = request
-            try:
-                return await scan(wheels, request, arguments["degrees"])
-            finally:
-                if wheels.scanning_for is request:
-                    wheels.scanning_for = None
+        case "move_head":
+            return await point_head(**arguments) or {"ok": False, "error": "head_unavailable"}
         case "check_health":
             return check_health(await snapshot())
         case "check_surroundings":
@@ -298,55 +292,6 @@ async def drive(wheels, request, name: str, **parameters) -> dict:
     return result
 
 
-async def face_me(wheels, request, heard_from: dict) -> dict:
-    degrees = heard_from["relative_degrees"]
-    if degrees is None:
-        return {"ok": False, "error": "speaker_direction_unavailable"}
-    if not heard_from["fresh"]:
-        return {"ok": False, "error": "speaker_direction_stale"}
-    if abs(degrees) <= ALREADY_FACING_TOLERANCE_DEGREES:
-        return {"ok": True, "result": "already_facing", "relative_degrees": degrees}
-    return await drive(wheels, request, "face_me", relative_degrees=degrees)
-
-
-async def scan(wheels, request, degrees: float) -> dict:
-    """Turn left in coarse steps, taking a picture at each, then face the starting direction again."""
-    if not degrees:
-        return {"ok": False, "error": "invalid_degrees"}
-    sweep = min(abs(degrees), 360.0)
-    steps = max(1, round(sweep / SCAN_STEP_DEGREES))
-    step = sweep / steps
-    pictures = steps if sweep == 360.0 else steps + 1   # a full turn ends on the view it began with
-    head = await point_head(0, 0)
-    views = []
-    for index in range(pictures):
-        facing = round(index * step)
-        if index:
-            turn = await wheels.take(request, "turn", degrees=step)
-            if not turn["ok"]:
-                left_facing = round((index - 1) * step + turn.get("measured_degrees", 0))
-                return {**turn, "pictures": index, "now_facing_degrees_left_of_start": left_facing, "views": views}
-            label = (
-                f"Scan picture {index + 1} of {pictures}: the view {facing} degrees to your left of start. "
-                f"To face what you see here, call turn with degrees={facing if facing <= 180 else facing - 360} "
-                "once the scan is over."
-            )
-        else:
-            label = f"Scan picture 1 of {pictures}: the view straight ahead, where you started."
-        view = await see(label, "scan", await snapshot(), head)
-        if not view:
-            break
-        views += view
-
-    if facing:
-        turn = await wheels.take(request, "turn", degrees=-facing if facing <= 180 else 360 - facing)
-        if not turn["ok"]:
-            return {**turn, "now_facing_degrees_left_of_start": facing + turn.get("measured_degrees", 0), "views": views}
-    if not view:
-        return {"ok": False, "error": "camera_unavailable", "views": views}
-    return {"ok": True, "pictures": pictures, "facing": "your starting direction again", "views": views}
-
-
 def caption_after(name: str, parameters: dict, result: dict) -> str:
     """What the camera view shows. Only a move that finished or was measured is said to have happened."""
     if not result["ok"] and "traveled_m" not in result and "measured_degrees" not in result:
@@ -354,11 +299,9 @@ def caption_after(name: str, parameters: dict, result: dict) -> str:
     if name == "move":
         meters = result.get("traveled_m", parameters["distance_meters"])
         moved = f"moving {abs(meters):.2f} meters {'forward' if meters >= 0 else 'backward'}"
-    elif name == "turn":
+    else:
         degrees = result.get("measured_degrees", parameters["degrees"])
         moved = f"turning {abs(degrees):.0f} degrees {'left' if degrees > 0 else 'right'}"
-    else:
-        moved = "facing the person"
     trouble = {"safety_blocked": " (blocked)", "encoder_no_progress": " (stalled)"}.get(result.get("error"), "")
     return f"Camera view after {moved}{trouble}."
 
@@ -409,9 +352,9 @@ async def set_expression(name: str) -> dict:
     return {"ok": True} if eyes["ok"] else {"ok": False, "error": eyes["error"]}
 
 
-async def point_head(left_degrees: float, up_degrees: float) -> dict | None:
+async def point_head(left_degrees: float, up_degrees: float, roll_degrees: float = 0) -> dict | None:
     """Point the head and wait until it is there. Returns robot-head's reply, or None on a robot without one."""
-    head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, {"look": [left_degrees, up_degrees]}, HEAD_SECS)
+    head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, {"look": [left_degrees, up_degrees, roll_degrees]}, HEAD_SECS)
     if head and head["ok"]:
         await asyncio.sleep(head["seconds"])
     return head

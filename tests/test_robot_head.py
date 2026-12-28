@@ -68,7 +68,7 @@ class HeadTest(unittest.TestCase):
         return poses
 
     def test_a_look_points_the_head_and_says_how_long_it_takes(self):
-        self.assertEqual(self.look(30, -10), {"ok": True, "left": 30, "up": -10, "seconds": 0.6})
+        self.assertEqual(self.look(30, -10), {"ok": True, "left": 30, "up": -10, "roll": 0, "seconds": 0.6})
         self.assertEqual(self.port.targets, {1: steps(-30), 3: steps(-10)})     # the roll had nowhere to go
         self.now += 0.4
         self.assertEqual(self.look(30, -10)["seconds"], 0.2)
@@ -77,11 +77,19 @@ class HeadTest(unittest.TestCase):
         self.look(30, -10)
         self.arrive()
         packets = self.port.packets
-        self.assertEqual(self.look(31, -9), {"ok": True, "left": 30, "up": -10, "seconds": 0.0})
+        self.assertEqual(self.look(31, -9), {"ok": True, "left": 30, "up": -10, "roll": 0, "seconds": 0.0})
         self.assertEqual(self.port.packets, packets)
 
     def test_a_look_never_goes_past_a_joint_s_limit(self):
-        self.assertEqual(self.look(-200, 90), {"ok": True, "left": -120, "up": 65, "seconds": 2.1})
+        self.assertEqual(self.look(-200, 90), {"ok": True, "left": -120, "up": 65, "roll": 0, "seconds": 2.1})
+
+    def test_a_third_number_rolls_the_head_and_a_look_without_one_levels_it(self):
+        self.assertEqual(self.head.answer(b'{"look": [0, 0, 15]}'), {"ok": True, "left": 0, "up": 0, "roll": 15, "seconds": 0.35})
+        self.assertEqual(self.port.targets, {2: steps(15)})
+        self.arrive()
+        self.assertEqual(self.head.answer(b'{"look": [0, 0, 40]}')["roll"], 25)     # as far as the joint goes
+        self.arrive()
+        self.assertEqual(self.look(0, 0)["roll"], 0)
 
     def test_a_look_waits_for_the_servos_to_be_powered_and_asks_for_the_power(self):
         self.port.silent = {1, 2, 3}
@@ -216,7 +224,7 @@ class HeadTest(unittest.TestCase):
         self.assertEqual((self.reports[-1]["power_requested"], self.reports[-1]["pointing"]), (False, [0, 0, 0]))
 
         packets = self.port.packets
-        self.assertEqual(self.look(0, 0), {"ok": True, "left": 0, "up": 0, "seconds": 0.0})    # no power needed
+        self.assertEqual(self.look(0, 0), {"ok": True, "left": 0, "up": 0, "roll": 0, "seconds": 0.0})    # no power needed
         self.assertEqual(self.port.packets, packets)
         self.assertFalse(self.head.holding)
 

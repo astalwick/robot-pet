@@ -237,11 +237,10 @@ When the person ended the work, with a stop or by asking for something else, `Wh
 
 ### Tools that touch the wheels
 
-Every tool that moves goes through `Wheels.take`. A few need a note:
+Every tool that moves goes through `Wheels.take`. The tools are the base actions, and the model puts them together: there is no tool for facing the person or for looking all the way around, which are `inspect_speaker_direction` then `turn`, and a few looks with the head turned. The prompt and the descriptions say what each tool does, not when to put which together. A few need a note:
 
 - **`cancel_navigation`** ends the current trip without a stop. It goes through `Wheels.cancel`, which releases the wheels as a take does and sends both cancels, so the trip watcher and the owner of the wheels stay right. It counts as a take: an earlier request the model is still deciding on can't start its trip afterwards. It sets no stop mark.
-- **`scan`** is a loop in `tools.py`: take the wheels for each turn, look, and label what was seen with its heading. It captures the first view before turning, and turns back to the starting heading when a sweep is cut short. A newer request or a stop ends it through the wheels.
-- **`dance`** is a wiggle, through `Wheels.express`. It runs only if the wheels are free: no move, no scan (also between its turns), and no trip in the nav node, whoever started it. It is not a take and sends no cancel, so a gesture can't end anything. If the nav node doesn't answer, there is no gesture.
+- **`dance`** is a wiggle, through `Wheels.express`. It runs only if the wheels are free: no move and no trip in the nav node, whoever started it. It is not a take and sends no cancel, so a gesture can't end anything. If the nav node doesn't answer, there is no gesture.
 
 ### Tools that touch the face
 
@@ -249,7 +248,8 @@ The eyes and the head each have a service of their own, with a socket: `docs/eye
 
 - **`set_expression`** sends one of the eyes' names to `robot-eyes` and waits for its answer, which is the tool's result. It sends the same name to `robot-head` without waiting, since the head's part is only for show. It never touches the wheels.
 - **`look`** takes two angles for the head. It asks `robot-head` to point there, waits the time the reply gives, then takes the picture. The ruler and corridor lines are drawn for a camera that looks straight ahead, so a picture taken more than 5 degrees off goes without them, and its caption says where the head points and which `turn` would face it. So does one taken when the head refused or its servos didn't answer. On a robot with no `robot-head`, every picture is marked as before.
-- **`move`, `turn`, `face_me` and `scan`** ask the head to look straight ahead first. That is instant when it already does.
+- **`move_head`** takes the same two angles and a roll, and takes no picture. It is how the model moves its head for its own sake: to face something, or to tip it to one side.
+- **`move` and `turn`** ask the head to look straight ahead first. That is instant when it already does.
 
 The model may call several tools in one response. The chain runs them one after the other, in the order they were called, and sends all the results back together.
 

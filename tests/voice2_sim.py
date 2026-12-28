@@ -93,7 +93,8 @@ class FakeRobot:
             return {"ok": True}
         if self.head_trouble:
             return {"ok": False, "error": self.head_trouble}
-        return {"ok": True, "left": message["look"][0], "up": message["look"][1], "seconds": 0.0}
+        left, up, roll = message["look"]
+        return {"ok": True, "left": left, "up": up, "roll": roll, "seconds": 0.0}
 
     def picture(self):
         """The camera. What it sees tells how many moves the robot had made."""

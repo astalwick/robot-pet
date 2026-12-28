@@ -41,6 +41,9 @@ STATUS_PUBLISH_INTERVAL = 0.5
 # The gamepad stays "in use" this long after its last input, so a quick tap
 # can't fall between two hub snapshots (the hub sends five a second).
 IN_USE_HOLD_SECONDS = 2.0
+# A PS5 controller nobody has used for this long is turned off, to save its
+# battery. The robot's own power stopped depending on it when "in use" arrived.
+CONTROLLER_IDLE_OFF_SECONDS = 600.0
 
 
 @dataclass(frozen=True)
@@ -196,6 +199,9 @@ class GamepadTeleopRunner:
                 self.in_use = in_use
                 log.info("controller %s", "in use" if in_use else "idle")
                 self._publish_gamepad_update(True)  # at once: the rail takes its cue from this
+            if now - last_used_at >= CONTROLLER_IDLE_OFF_SECONDS:
+                controller.power_off()
+                last_used_at = now  # if that did not work, try again as much later
 
             cycle_elapsed = self.clock() - cycle_started
             if (

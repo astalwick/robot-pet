@@ -103,6 +103,24 @@ class DualSenseTest(unittest.TestCase):
         self.assertEqual(disconnected, [True])
         self.assertIn("nothing from the controller", driver.disconnect_reason)
 
+    def test_powering_off_drops_the_bluetooth_link(self):
+        self.motion_sensors.report()
+        driver = ControllerDriver()
+        driver.connect()
+
+        with patch("drivers.controller.subprocess.run") as run:
+            driver.power_off()
+
+        self.assertEqual(run.call_args.args[0], ["bluetoothctl", "disconnect", "aa:bb"])
+
+    def test_a_power_off_that_fails_is_survived(self):
+        self.motion_sensors.report()
+        driver = ControllerDriver()
+        driver.connect()
+
+        with patch("drivers.controller.subprocess.run", side_effect=FileNotFoundError("bluetoothctl")):
+            driver.power_off()
+
     def test_a_controller_being_turned_is_moving_until_a_second_passes_without_it(self):
         def turning_at(degrees_per_second):
             return [SimpleNamespace(type=ecodes.EV_ABS, code=ecodes.ABS_RX, value=int(degrees_per_second * 1024))]
@@ -127,6 +145,15 @@ class DualSenseTest(unittest.TestCase):
 
 
 class ControllerDriverTest(unittest.TestCase):
+    def test_an_xbox_controller_is_left_to_turn_itself_off(self):
+        driver = ControllerDriver()
+        driver.device = FakeDevice()
+
+        with patch("drivers.controller.subprocess.run") as run:
+            driver.power_off()
+
+        run.assert_not_called()
+
     def test_reader_normal_exit_signals_disconnect(self):
         driver = ControllerDriver()
         driver.device = FakeDevice()

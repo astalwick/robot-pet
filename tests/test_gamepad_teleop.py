@@ -3,6 +3,7 @@ import sys
 import unittest
 import logging
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -23,6 +24,7 @@ class FakeController:
         self.cleaned_up = False
         self.reader_is_alive = True
         self.disconnect_reason = None
+        self.powered_off = 0
 
     def connect(self):
         return self.connects
@@ -32,6 +34,9 @@ class FakeController:
 
     def reader_alive(self):
         return self.reader_is_alive
+
+    def power_off(self):
+        self.powered_off += 1
 
     def cleanup(self):
         self.cleaned_up = True
@@ -386,7 +391,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
             any(message.get("source") == "gamepad_teleop" and message["controller"]["connected"] for message in published)
         )
 
-    def in_use_over_time(self, state, changes):
+    def in_use_over_time(self, state, changes, controller=None):
         """Run a connected controller on a fake clock. changes maps a time to what the controller does then.
         Returns (time, in_use) for each gamepad message sent."""
         current_time = 0.0
@@ -412,7 +417,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
             clock=lambda: current_time,
             telemetry_publisher=publish,
         )
-        runner._run_connected(FakeController(state))
+        runner._run_connected(controller or FakeController(state))
         return sent
 
     def test_a_connected_controller_nobody_touches_is_not_in_use(self):
@@ -420,6 +425,24 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
 
         self.assertGreater(len(sent), 5)
         self.assertFalse(any(in_use for _sent_at, in_use in sent))
+
+    def test_a_controller_left_alone_is_turned_off(self):
+        state = controller_state()
+        controller = FakeController(state)
+
+        with patch("gamepad_teleop.CONTROLLER_IDLE_OFF_SECONDS", 3.0):
+            self.in_use_over_time(state, {}, controller)
+
+        self.assertEqual(controller.powered_off, 1)  # at 3 s, and not again before 6 s
+
+    def test_using_the_controller_puts_off_turning_it_off(self):
+        state = controller_state()
+        controller = FakeController(state)
+
+        with patch("gamepad_teleop.CONTROLLER_IDLE_OFF_SECONDS", 3.0):
+            self.in_use_over_time(state, {2.5: {"moving": True}, 2.6: {"moving": False}}, controller)
+
+        self.assertEqual(controller.powered_off, 0)
 
     def test_holding_the_deadman_is_use_said_at_once_and_for_two_seconds_after(self):
         sent = self.in_use_over_time(controller_state(), {0.7: {"rb": True}, 0.8: {"rb": False}})

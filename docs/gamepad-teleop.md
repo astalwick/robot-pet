@@ -136,6 +136,8 @@ The rail and the lidar stay on for a minute after the controller was last in use
 
 `gamepad-teleop` reports this as `in_use` in its `gamepad` hub message, and `robot-battery` switches the rail from it.
 
+A PS5 controller never turns itself off while it is connected, so after 10 minutes without use `gamepad-teleop` drops its Bluetooth link (`bluetoothctl disconnect`), which turns it off. Press PS to bring it back. This only saves the controller's battery. To turn it off by hand, hold PS for about 10 seconds. The Xbox controller turns itself off.
+
 The mixer matches the working speed diagnostic:
 
 ```text

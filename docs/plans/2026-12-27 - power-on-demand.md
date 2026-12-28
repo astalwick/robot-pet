@@ -161,6 +161,11 @@ the lidar spinning. "Face me" turns at once. Lidar unplugged: both still work.
 
 ### Phase 5 - The controller sleeps
 
+Built 2026-12-28, not yet on the robot. `bluetoothctl disconnect` has not been
+tried on the controller: it was off. `gamepad-teleop` runs as `pi`, which may
+talk to bluetoothd. If the light stays on after the link drops, this phase
+needs another way.
+
 - After 10 minutes not in use, `gamepad_teleop.py` disconnects the PS5
   controller (`bluetoothctl disconnect`). The PS button brings it back.
 - This only saves the controller's battery. Robot power no longer depends on it.

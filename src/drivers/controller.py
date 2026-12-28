@@ -8,6 +8,8 @@ The controller shows up as /dev/input/eventX - this driver finds it automaticall
 Buttons use their Xbox names: on the PS5 controller lb is L1 and rb is R1.
 """
 
+import logging
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -42,6 +44,8 @@ except ModuleNotFoundError:
         BTN_MODE = 316
         BTN_THUMBL = 317
         BTN_THUMBR = 318
+
+log = logging.getLogger(__name__)
 
 # Linux can take many seconds to report a lost Bluetooth link. The DualSense's
 # motion sensors report constantly, so this much silence means the link is gone.
@@ -234,6 +238,21 @@ class ControllerDriver:
 
     def reader_alive(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
+
+    def power_off(self):
+        """Turn a PS5 controller off by dropping its Bluetooth link. Its PS button turns it back on.
+
+        Unlike the Xbox controller, it never turns itself off while it is connected.
+        """
+        if self.motion_sensors is None:
+            return
+        try:
+            # uniq is the controller's Bluetooth address
+            subprocess.run(["bluetoothctl", "disconnect", self.device.uniq], capture_output=True, timeout=10, check=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.warning("could not turn the controller off: %s", exc)
+            return
+        log.info("turned the controller off")
     
     def stop(self):
         """Stop reading controller input and release the device."""

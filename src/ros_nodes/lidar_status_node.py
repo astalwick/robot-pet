@@ -2,10 +2,10 @@
 """ROS lidar status node: watches the apt rplidar driver for the dashboard, and
 turns the lidar on and off with the motor board.
 
-The driver (robot-lidar.service) only speaks ROS, so this node listens to its
-/scan and /diagnostics, asks for its lifecycle state (active means the lidar is
-on), and twice a second sends a lidar_update to the hub, alongside whether the
-lidar and nav services are running.
+The driver (robot-lidar.service) only speaks ROS, so this node listens to
+/scan and the driver's /diagnostics, asks for its lifecycle state (active means
+the lidar is on), and twice a second sends a lidar_update to the hub, alongside
+whether the lidar and nav services are running.
 
 It also reads robot-motion's drive status from the hub: when the RoboClaw
 starts answering (so the rail and the wall switch are on) the lidar is
@@ -18,6 +18,11 @@ The A1's motor spins from the moment the driver opens its serial port (on
 configure), and only a deactivate stops it. So a driver that starts with the
 board off (a redeploy, a reboot, the lidar plugged back in) is turned on and
 straight back off, once.
+
+A driver that restarts with the board on has to be turned on again. ROS can
+keep answering for the old driver for a few seconds, long enough to miss a
+quick restart, so the restart is read from systemd: robot-lidar has a new
+process id.
 """
 
 import argparse
@@ -79,6 +84,8 @@ class LidarStatusNode(Node):
         self.board_seen_on: bool | None = None
         self.board_off_since: float | None = None
         self.driver_ready = False
+        # robot-lidar's process id; a new one means the driver restarted
+        self.driver_pid: str | None = None
         # a just-started driver is being turned on only to be turned off
         self.spinning_down = False
         self.state_client = self.create_client(GetState, "/rplidar_node/get_state")
@@ -159,6 +166,12 @@ class LidarStatusNode(Node):
             log.warning("lidar lifecycle transition refused")
 
     def publish_status(self) -> None:
+        # What we knew was about the old driver; follow_board() waits for the new one to answer.
+        driver_pid = service_pid("robot-lidar.service")
+        if driver_pid is not None and driver_pid != self.driver_pid:
+            self.driver_pid = driver_pid
+            self.driver_state = None
+            self.lidar_active = False
         self.follow_board()
         # The answer lands in on_driver_state, in time for the next update.
         if self.state_client.service_is_ready():
@@ -192,6 +205,16 @@ def service_active(unit: str) -> bool:
         log.warning("systemctl is-active %s failed: %s", unit, exc)
         return False
     return result.stdout.strip() == "active"
+
+
+def service_pid(unit: str) -> str | None:
+    """The unit's main process id ("0" while it is down), or None when systemd did not say."""
+    try:
+        result = subprocess.run(["systemctl", "show", "--property=MainPID", "--value", unit], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.warning("systemctl show %s failed: %s", unit, exc)
+        return None
+    return result.stdout.strip()
 
 
 def build_parser() -> argparse.ArgumentParser:

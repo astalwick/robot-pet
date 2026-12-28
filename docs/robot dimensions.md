@@ -40,7 +40,8 @@ bumper
 
 Forward ToF boards: Adafruit VL53L1X 3967 (2026-12-27, on their new printed mounts; from the mounts' CAD models and Adafruit's board file, not a ruler):
 - the board is 25.4 wide x 17.78 tall and 1.6 thick; the chip is 4.9 x 2.5 x 1.56, in the middle of the board, long side up and down
-- every position below is the middle of the chip's top face; the laser's window is 1.5 from that middle toward the board's row of pin holes and the receiving lens 1.5 the other way (which edge is up is not in the model)
+- every position below is the middle of the chip's top face; the laser's window is 1.5 from that middle toward the board's row of pin holes and the receiving lens 1.5 the other way
+- the right board has the row of pin holes at the bottom; the left board hangs upside down, pin holes on top (photos, 2026-12-27); which way up the centre board is has not been checked
 - the side boards stand on printed posts with the lower edge on a shelf 26.5 above the frame top: chip 108.4 off the floor (`z = 0.1084`), 24 in from each side of the frame (`y = ±0.112`)
 - a side board's back is 62.6 behind the axle, so the chip's face is 59.4 behind it (`x = -0.0594`), 110.4 behind the bumper face
 - the centre board hangs on the front of the head's base, on four rods through its holes: chip 99 off the floor (`z = 0.099`), on the centreline
@@ -138,9 +139,9 @@ Power switch (rocker switch zip-tied to the outside of the rear-left corner; mea
 - runs the full height of the frame, 24.5 to 73 off the floor (the zip tie holds it a little crooked)
 
 IMU (Adafruit BNO085 board 4754; 2026-12-27, on its new printed post; from the post's CAD model and Adafruit's board file, not a ruler):
-- the board stands upright along the robot, 25.4 long x 22.86 tall, with its back against the post and the chip facing the robot's right
-- the chip's x points backward, y down and z right; the row of pin holes marked BT to CS is the lower one
-- chip middle 127.8 behind the axle (`x = -0.1278`), 112.2 left of the centreline (`y = +0.1122`)
+- the board stands upright along the robot, 25.4 long x 22.86 tall, with its chip side against the post's low wall and the chip facing the robot's left (photo, 2026-12-27; the CAD model has it the other way round)
+- the chip's x points forward, y down and z left, as the arrows printed on the board show; the row of pin holes marked BT to CS is the lower one
+- chip middle 127.8 behind the axle (`x = -0.1278`), 114.9 left of the centreline (`y = +0.1149`)
 - the board's lower edge is 21.3 above the frame top and the chip is 0.8 below the board's middle: 104.9 off the floor (`z = 0.1049`)
 - before the rebuild (measured 2026-10-26) the board stood across the robot at x = -127.8, y = +112, about 124 off the floor
 

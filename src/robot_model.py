@@ -74,9 +74,10 @@ class SensorMount:
 CLIFF_DOWN_PITCH = math.radians(35)
 
 # Each ToF's pose is the middle of its chip's top face, worked out on 2026-12-27
-# from the printed mounts' CAD models and the boards' design files, not a ruler.
-# The chip sits in the middle of its board, with its two windows (laser out,
-# light back in) 1.5 mm either side of that middle.
+# from the printed mounts' CAD models and the boards' design files, not a ruler;
+# photos of the mounted boards agree. The chip sits in the middle of its board,
+# with its two windows (laser out, light back in) 1.5 mm above and below that
+# middle. The left board hangs upside down, so its laser is the upper window.
 #
 # Forward VL53L1X ToFs (Adafruit 3967) look straight ahead. The side boards stand
 # on printed posts, 24 mm in from the frame sides and 110.4 mm behind the bumper
@@ -105,9 +106,10 @@ SENSOR_MOUNTS: tuple[SensorMount, ...] = (
 LIDAR_MOUNT = SensorMount("laser", x=-0.192, y=0.0, z=0.170)
 
 # BNO085 board (Adafruit 4754) standing upright on a printed post near the
-# rear-left of the deck, its chip facing the robot's right. The pose is the middle
-# of the chip, from the post's CAD model and the board's design file (2026-12-27):
-# 127.8 mm behind the axle, 112.2 mm left of the centreline and 104.9 mm above the
-# floor (the chip sits 0.8 mm below the board's middle). How the chip's axes map
-# to yaw, pitch and roll is in drivers/imu.py.
-IMU_MOUNT = SensorMount("imu_link", x=-0.1278, y=0.1122, z=0.1049)
+# rear-left of the deck, its chip facing the robot's left (a photo shows it; the
+# CAD model has it facing right). The pose is the middle of the chip, from the
+# post's CAD model and the board's design file (2026-12-27): 127.8 mm behind the
+# axle, 114.9 mm left of the centreline and 104.9 mm above the floor (the chip
+# sits 0.8 mm below the board's middle). How the chip's axes map to yaw, pitch
+# and roll is in drivers/imu.py.
+IMU_MOUNT = SensorMount("imu_link", x=-0.1278, y=0.1149, z=0.1049)

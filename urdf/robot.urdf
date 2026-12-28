@@ -67,7 +67,7 @@
   <joint name="base_to_imu_link" type="fixed">
     <parent link="base_link"/>
     <child link="imu_link"/>
-    <origin xyz="-0.1278 0.1122 0.1049" rpy="0.0000 0.0000 0.0000"/>
+    <origin xyz="-0.1278 0.1149 0.1049" rpy="0.0000 0.0000 0.0000"/>
   </joint>
 
   <!-- RPLidar A1 scan frame; the mount pose is LIDAR_MOUNT in robot_model.py -->

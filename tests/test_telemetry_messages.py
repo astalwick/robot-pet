@@ -76,7 +76,7 @@ class TelemetryMessagesTest(unittest.TestCase):
 
     def test_lidar_update_drops_numbers_once_the_lidar_is_off(self):
         fault = [{"name": "rplidar", "level": 2, "message": "Hardware unresponsive", "values": {}}]
-        message = lidar_update(True, True, False, False, 7.4, 55.0, 1450, 961, fault, 55.0, now=12.0)
+        message = lidar_update(True, True, False, False, 7.4, 55.0, 1450, 961, fault, 55.0, [1.0] * 12, now=12.0)
 
         self.assertEqual(message["source"], "lidar")
         self.assertEqual(message["time"], 12.0)
@@ -85,6 +85,7 @@ class TelemetryMessagesTest(unittest.TestCase):
         self.assertIsNone(message["scan_hz"])
         self.assertIsNone(message["points"])
         self.assertIsNone(message["valid_points"])
+        self.assertIsNone(message["nearest_meters"])
         self.assertEqual(message["scan_age_seconds"], 55.0)
 
     def test_lidar_update_carries_scan_fields(self):

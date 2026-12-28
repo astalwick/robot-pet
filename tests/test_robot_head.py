@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from drivers.head import COAST, MIDDLE, STEPS_PER_DEGREE, HeadDriver
-from robot_head import HEAD_MOVES, HOLD_SECONDS, POWER_SECONDS, STEER_SECONDS, Head, serve
+from robot_head import HEAD_MOVES, HOLD_SECONDS, LONGEST_HOLD, POWER_SECONDS, STEER_SECONDS, Head, serve
 from telemetry.socket_client import send_voice_command
 from test_head import FakePort, steps
 
@@ -202,6 +202,39 @@ class HeadTest(unittest.TestCase):
         self.port.silent = set()
         self.head.tick()
         self.assertEqual(self.port.targets[1], MIDDLE + COAST)
+
+    def test_a_look_or_an_expression_can_say_how_long_its_pose_is_held(self):
+        self.head.answer(b'{"look": [30, 0], "for_seconds": 5}')
+        self.arrive()
+        self.now += 4
+        self.head.tick()
+        self.assertEqual(self.aim(), [-30, 0, 0])
+        self.now += 1
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 0])
+
+        self.arrive()
+        self.head.answer(b'{"look": [30, 0]}')
+        self.arrive()
+        self.now += HOLD_SECONDS - 1
+        self.head.answer(b'{"look": [30, 0], "for_seconds": 5}')        # where it points already, and held from now
+        self.head.answer(b'{"cmd": "happy", "for_seconds": 1}')         # the head has no part in this one
+        self.now += 4
+        self.head.tick()
+        self.assertEqual(self.aim(), [-30, 0, 0])
+        self.now += 1
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 0])
+
+        self.arrive()
+        self.head.answer(b'{"cmd": "sad", "for_seconds": 100000}')     # never longer than the longest hold
+        self.arrive()
+        self.now += LONGEST_HOLD - 1
+        self.head.tick()
+        self.assertNotEqual(self.aim(), [0, 0, 0])
+        self.now += 1
+        self.head.tick()
+        self.assertEqual(self.aim(), [0, 0, 0])
 
     def test_a_pose_is_held_for_a_while_then_the_head_goes_level_and_lets_the_power_go(self):
         self.look(30, 0)

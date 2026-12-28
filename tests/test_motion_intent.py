@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import os
 import socket
 import sys
@@ -14,6 +15,9 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from control.commands import MotionCommand
 from control.motion_intent import (
+    DRIVE_MAX_DEGREES_PER_SECOND,
+    DRIVE_MAX_METERS_PER_SECOND,
+    DRIVE_MAX_SECONDS,
     DIAGNOSTIC_TURN_ANGULAR_Z,
     DIAGNOSTIC_TURN_MAX_DURATION,
     DIAGNOSTIC_TURN_MIN_DURATION,
@@ -89,6 +93,37 @@ class MotionIntentExecutorTest(unittest.TestCase):
         self.assertTrue(done.finished)
         self.assertEqual(done.result, "completed")
         self.assertFalse(executor.is_active())
+
+    def test_a_drive_does_its_steps_one_after_another_then_completes(self):
+        executor = MotionIntentExecutor()
+        curve = {"forward_meters_per_second": 0.2, "turn_degrees_per_second": 90, "seconds": 2.0}
+        spin = {"forward_meters_per_second": 0, "turn_degrees_per_second": -90, "seconds": 1.0}
+        self.assertIsNone(executor.start("drive", now=0.0, steps=[curve, spin]))
+        self.assertTrue(executor.goes_straight())
+
+        self.assertEqual(executor.tick(now=1.9, gamepad_active=False).command, MotionCommand(0.2, math.pi / 2))
+        self.assertEqual(executor.tick(now=2.1, gamepad_active=False).command, MotionCommand(0.0, -math.pi / 2))
+        last = executor.tick(now=3.0, gamepad_active=False)
+        self.assertEqual((last.command, last.finished, last.result), (None, True, "completed"))
+
+    def test_a_drive_is_held_to_its_top_speeds(self):
+        executor = MotionIntentExecutor()
+        executor.start("drive", now=0.0, steps=[{"forward_meters_per_second": -5, "turn_degrees_per_second": 999, "seconds": 1}])
+        self.assertFalse(MotionIntentExecutor().goes_straight())
+
+        command = executor.tick(now=0.5, gamepad_active=False).command
+
+        self.assertEqual(command.linear_x, -DRIVE_MAX_METERS_PER_SECOND)
+        self.assertAlmostEqual(command.angular_z, math.radians(DRIVE_MAX_DEGREES_PER_SECOND))
+
+    def test_a_drive_that_cannot_be_driven_is_refused(self):
+        step = {"forward_meters_per_second": 0.2, "turn_degrees_per_second": 0, "seconds": 1.0}
+        too_long = [step] * (int(DRIVE_MAX_SECONDS) + 1)
+        for steps in (None, [], "fast", [{"seconds": 1}], [{**step, "seconds": 0}], [{**step, "seconds": "long"}],
+                      [{**step, "turn_degrees_per_second": float("nan")}], too_long):
+            executor = MotionIntentExecutor()
+            self.assertEqual(executor.start("drive", now=0.0, steps=steps), "invalid_steps", steps)
+            self.assertFalse(executor.is_active())
 
     def test_move_drives_forward_for_positive_distance(self):
         # robot-motion stops the move on encoder travel, so the executor keeps

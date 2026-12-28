@@ -24,6 +24,8 @@ BARRIER_STALE_SECONDS = 1.0
 # Stop with the body's edge this far from a barrier line. Inside Nav2's 0.3 m
 # keepout band, so Nav2 skirting a band never trips this gate.
 BARRIER_STOP_METERS = 0.2
+# scan_sectors splits what is around the robot into this many directions, the first straight ahead.
+SCAN_SECTORS = 12
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,27 @@ def scan_clearances(
             behind = FOOTPRINT_REAR_X_METERS - x
             rear_m = behind if rear_m is None else min(rear_m, behind)
     return Clearances(forward_m=forward_m, rear_m=rear_m)
+
+
+def scan_sectors(ranges, angle_min: float, angle_increment: float, range_min: float, range_max: float) -> list[float | None]:
+    """Reduce one LaserScan to the nearest thing in each direction, in meters from the middle of the drive axle.
+
+    The first direction is straight ahead and the rest go round to the left, 30 degrees apart. None is a
+    direction nothing came back from. Returns inside the footprint are the robot's own deck furniture.
+    """
+    nearest: list[float | None] = [None] * SCAN_SECTORS
+    for index, distance in enumerate(ranges):
+        if not range_min <= distance <= range_max:
+            continue
+        angle = LIDAR_MOUNT.yaw + angle_min + index * angle_increment
+        x = LIDAR_MOUNT.x + distance * math.cos(angle)
+        y = LIDAR_MOUNT.y + distance * math.sin(angle)
+        if FOOTPRINT_REAR_X_METERS <= x <= FOOTPRINT_FRONT_X_METERS and abs(y) <= FOOTPRINT_HALF_WIDTH_METERS:
+            continue
+        sector = round(math.atan2(y, x) * SCAN_SECTORS / math.tau) % SCAN_SECTORS
+        away = round(math.hypot(x, y), 2)
+        nearest[sector] = away if nearest[sector] is None else min(nearest[sector], away)
+    return nearest
 
 
 def evaluate_safety(

@@ -491,13 +491,15 @@ def lidar_update(
     valid_points: int | None,
     diagnostics: list[dict[str, Any]],
     diagnostics_age_seconds: float | None,
+    nearest_meters: list[float | None] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
+    """`nearest_meters` is the last scan as control.safety_gate.scan_sectors reduces it."""
     # Numbers left over from a driver that has since stopped would only confuse.
     if diagnostics_age_seconds is None or diagnostics_age_seconds > LIDAR_SCAN_STALE_SECONDS:
         diagnostics = []
     if scan_age_seconds is None or scan_age_seconds > LIDAR_SCAN_STALE_SECONDS:
-        scan_hz = points = valid_points = None
+        scan_hz = points = valid_points = nearest_meters = None
     return {
         "type": "source_update",
         "source": "lidar",
@@ -511,6 +513,7 @@ def lidar_update(
         "scan_age_seconds": scan_age_seconds,
         "points": points,
         "valid_points": valid_points,
+        "nearest_meters": nearest_meters,
         "diagnostics": diagnostics,
         "diagnostics_age_seconds": diagnostics_age_seconds,
     }

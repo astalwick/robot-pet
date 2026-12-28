@@ -329,6 +329,30 @@ class WakeAndSessionTest(ServiceTest):
         self.assertTrue((await self.command({"cmd": "end_session"}))["accepted"])
         await self.armed()
 
+    async def test_a_timer_goes_off_in_the_session_it_was_set_in(self):
+        self.model.answers["Tell me in a moment."] = [called("set_timer", '{"seconds": 0.05, "note": "tea is ready"}'), said("Will do.")]
+        self.model.answers["tea is ready"] = [said("Your tea is ready.")]
+        await self.awake()
+        self.hear("commit", "Tell me in a moment.")
+        await self.until(lambda: self.audio.heard == ["Will do.", "Your tea is ready."])
+        self.assertEqual(self.service.timers, [])
+        self.assertEqual(len(self.scribes), 1)
+
+    async def test_a_timer_that_goes_off_after_the_session_wakes_the_robot_to_say_so(self):
+        self.model.answers["Tell me in a moment. Bye."] = [
+            called("set_timer", '{"seconds": 0.3, "note": "tea is ready"}') + said("Will do.") + called("end_session", "{}", "call_2")]
+        self.model.answers["tea is ready"] = [said("Your tea is ready.")]
+        await self.awake()
+        self.hear("commit", "Tell me in a moment. Bye.")
+        await self.until(lambda: not self.service.conversation)
+        self.assertEqual(self.audio.heard, ["Will do."])
+
+        await self.until(lambda: self.audio.heard == ["Will do.", "Your tea is ready."])
+        self.assertEqual(self.scribes[-1][1], [])       # nobody said the wake word
+        self.assertEqual(self.audio.chimes, ["wake.wav", "end.wav"])
+        self.assertIn(robot_voice2.WOKEN_BY_TIMER, self.service.conversation.record)
+        self.assertEqual(self.service.timers, [])
+
     async def test_every_ending_halts_the_robot(self):
         await self.awake()
         self.audio.finish.clear()

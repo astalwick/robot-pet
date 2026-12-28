@@ -80,7 +80,14 @@ TURN_MAX_DEGREES = 360
 TURN_PROGRESS_DEGREES = 1.0
 TURN_NO_PROGRESS_TIMEOUT_SECONDS = 1.0
 
-KNOWN_TOOLS = ("express", "move", "diagnostic_turn", "face_me", "turn")
+# `drive` is the wheels driven freely: steps done one after another without a pause, each a forward
+# speed and a turn rate held for some seconds. Its speeds are real ones, as Nav2's twists are, not
+# shares of the gamepad's top speed like the commands above: positive turns left.
+DRIVE_MAX_METERS_PER_SECOND = 0.4
+DRIVE_MAX_DEGREES_PER_SECOND = 120.0
+DRIVE_MAX_SECONDS = 10.0
+
+KNOWN_TOOLS = ("express", "move", "diagnostic_turn", "face_me", "turn", "drive")
 DIAGNOSTIC_TURN_DIRECTIONS = ("toward_left_wheel", "toward_right_wheel")
 # The bridge gives a motion intent this long to finish. An encoder move is bounded
 # by distance and the no-progress watchdog, so this is just a generous upper bound.
@@ -107,6 +114,33 @@ def valid_relative_degrees(value: Any) -> bool:
         and not isinstance(value, bool)
         and -FACE_ME_MAX_RELATIVE_DEGREES <= value <= FACE_ME_MAX_RELATIVE_DEGREES
     )
+
+
+def drive_steps(steps: Any) -> list[tuple[float, float, float]] | None:
+    """A drive's steps as (meters a second, radians a second, seconds), its speeds held to the limits.
+
+    None when they can't be driven: not a list of steps, a number that isn't one, or more than
+    DRIVE_MAX_SECONDS in all.
+    """
+    try:
+        steps = [
+            (float(step["forward_meters_per_second"]), float(step["turn_degrees_per_second"]), float(step["seconds"]))
+            for step in steps
+        ]
+    except (TypeError, KeyError, ValueError):
+        return None
+    if not steps or not all(math.isfinite(number) for step in steps for number in step):
+        return None
+    if any(seconds <= 0 for _, _, seconds in steps) or sum(seconds for _, _, seconds in steps) > DRIVE_MAX_SECONDS:
+        return None
+    return [
+        (
+            max(-DRIVE_MAX_METERS_PER_SECOND, min(DRIVE_MAX_METERS_PER_SECOND, forward)),
+            math.radians(max(-DRIVE_MAX_DEGREES_PER_SECOND, min(DRIVE_MAX_DEGREES_PER_SECOND, turn))),
+            seconds,
+        )
+        for forward, turn, seconds in steps
+    ]
 
 
 def _yaw_delta(current: float, previous: float) -> float:
@@ -138,6 +172,7 @@ class _ActiveIntent:
     relative_degrees: float | None = None
     degrees: float | None = None
     kind: str | None = None
+    steps: list[tuple[float, float, float]] | None = None
     # Yaw-closed-loop turn state: the last yaw we saw and the signed degrees
     # rotated since the turn began, plus the no-progress watchdog's high-water
     # mark and the time we last saw real progress.
@@ -196,6 +231,7 @@ class MotionIntentExecutor:
         relative_degrees: float | None = None,
         degrees: float | None = None,
         kind: str | None = None,
+        steps: Any = None,
     ) -> str | None:
         """Begin a new intent. Returns None on success, error string on failure."""
         if tool not in KNOWN_TOOLS:
@@ -231,6 +267,10 @@ class MotionIntentExecutor:
                 return "invalid_degrees"
             magnitude = min(max(abs(degrees), TURN_MIN_DEGREES), TURN_MAX_DEGREES)
             degrees = magnitude if degrees >= 0 else -magnitude
+        if tool == "drive":
+            steps = drive_steps(steps)
+            if steps is None:
+                return "invalid_steps"
         self._active = _ActiveIntent(
             tool=tool,
             started_at=now,
@@ -240,8 +280,15 @@ class MotionIntentExecutor:
             relative_degrees=relative_degrees,
             degrees=degrees,
             kind=kind,
+            steps=steps,
         )
         return None
+
+    def goes_straight(self) -> bool:
+        """True when the active intent drives forward or back at all: a move, or a drive with a step that does."""
+        if self._active is None:
+            return False
+        return self._active.tool == "move" or any(forward for forward, _, _ in self._active.steps or [])
 
     def active_move_distance_meters(self) -> float | None:
         """Signed distance of the active move intent, or None when no move is active."""
@@ -281,6 +328,14 @@ class MotionIntentExecutor:
                 finished=False,
                 result=None,
             )
+
+        if self._active.tool == "drive":
+            for forward, turn, seconds in self._active.steps:
+                if elapsed < seconds:
+                    return IntentTick(command=MotionCommand(linear_x=forward, angular_z=turn), finished=False, result=None)
+                elapsed -= seconds
+            self._active = None
+            return IntentTick(command=None, finished=True, result="completed")
 
         if self._active.tool == "diagnostic_turn":
             if elapsed < self._active.duration_seconds:

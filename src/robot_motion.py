@@ -535,6 +535,12 @@ class MotionRunner:
                 if move_stop is not None:
                     left_qpps, right_qpps = 0, 0
 
+            if blocked_by is not None and self.intent_executor.active_tool() == "drive":
+                # safety ends a drive: the steps still to come were planned from where this one should have led
+                self.intent_executor.cancel()
+                self._fail_pending_intent("safety_blocked", {"blocked_by": blocked_by})
+                left_qpps, right_qpps = 0, 0
+
             # Shape acceleration centrally so both gamepad and intent motion ease in
             # and out. A safety-blocked command and a faulted encoder move
             # (lost feedback or a stall) must stop now, not coast, so they bypass the
@@ -611,6 +617,13 @@ class MotionRunner:
     ) -> tuple[dict[str, Any], int, int]:
         if intent_command is None:
             return drive.wheels, drive.left_qpps, drive.right_qpps
+        if self.intent_executor.active_tool() == "drive":   # in meters and radians a second, as Nav2's twists are
+            target = body_twist_to_wheel_qpps(intent_command.linear_x, intent_command.angular_z)
+            wheels = {
+                "left_command": clamp(target.left_qpps / self.config.qpps, -1.0, 1.0),
+                "right_command": clamp(target.right_qpps / self.config.qpps, -1.0, 1.0),
+            }
+            return wheels, target.left_qpps, target.right_qpps
 
         mixed_wheels = self.mixer.mix(intent_command)
         intent_target = self.mixer.to_wheel_speeds(intent_command, turbo=False)
@@ -812,13 +825,14 @@ class MotionRunner:
             relative_degrees=request.get("relative_degrees"),
             degrees=request.get("degrees"),
             kind=request.get("kind"),
+            steps=request.get("steps"),
         )
         if error is not None:
             complete({"ok": False, "error": error})
             return
         tool = request["tool"]
         log.info("intent %s started: %s", tool, {key: value for key, value in request.items() if key != "tool" and value is not None})
-        self._lidar_wait_until = now + self.config.intent_wait_timeout if tool == "move" else None
+        self._lidar_wait_until = now + self.config.intent_wait_timeout if self.intent_executor.goes_straight() else None
 
         def complete_and_log(payload: dict[str, Any]) -> None:
             log.info("intent %s %s after %.1fs: %s", tool, "completed" if payload.get("ok") else "failed", self.clock() - now, payload)
@@ -863,7 +877,7 @@ class MotionRunner:
         self.nav_lock_until = self.clock() + NAV_LOCK_HOLD_SECONDS
 
     def _move_is_waiting_for_lidar(self, now: float) -> bool:
-        """A voice move forward or back holds still until the lidar's scans arrive.
+        """A voice move or drive that goes forward or back holds still until the lidar's scans arrive.
 
         The lidar sleeps while nothing wants the wheels, and the move asking for
         them is what wakes it. Turns never wait: the safety gate does not block

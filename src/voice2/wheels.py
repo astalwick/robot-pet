@@ -96,21 +96,6 @@ class Wheels:
             move = asyncio.create_task(self.ask_motion(tool, heard_at=request.heard_at, **parameters))
         return await self.finish(request, move)
 
-    async def express(self, request: Request, kind: str) -> dict:
-        """A gesture, if the wheels are free. It takes nothing, so it can never end work, whoever started it."""
-        async with self.changing:
-            status = await self.ask_nav("nav_status")
-            goal = status.get("goal") or {}
-            if request.heard_at <= self.stopped_at:
-                return {"ok": False, "error": "stopped"}
-            if not status["ok"]:
-                return {"ok": False, "error": "can't tell whether a trip is under way, so no expression this time"}
-            if self.working_for or goal.get("state") in ("held", "navigating"):
-                return {"ok": False, "error": "busy moving, so no expression this time"}
-            self.working_for = request
-            move = asyncio.create_task(self.ask_motion("express", heard_at=request.heard_at, kind=kind))
-        return await self.finish(request, move)
-
     async def finish(self, request: Request, move: asyncio.Task) -> dict:
         """Wait for a move outside the lock, so a newer request can take the wheels while it runs."""
         reply = await move
@@ -151,12 +136,12 @@ class Wheels:
             self.events.put_nowait(("work_ended", self.working_for, why, True))
         self.working_for = None
 
-    async def start_trip(self, request: Request, place: str) -> dict:
+    async def start_trip(self, request: Request, **goal) -> dict:
         for _ in range(NAV_LOCK_POLLS):
             if not (await self.ask_nav("nav_status")).get("nav_lock"):
                 break
             await asyncio.sleep(NAV_LOCK_POLL_SECS)
-        reply = await self.ask_nav("navigate_to", place=place, heard_at=request.heard_at)
+        reply = await self.ask_nav("navigate_to", heard_at=request.heard_at, **goal)
         if reply.get("accepted"):
             self.working_for = request
             self.watcher = asyncio.create_task(self.watch_trip(request))

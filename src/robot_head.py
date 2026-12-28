@@ -2,8 +2,9 @@
 
 Send one line of JSON to /run/robot-pet/head.sock and get one back:
 
-    {"look": [30, -10]}    point 30 degrees left and 10 down  ->  {"ok": true, "left": 30, "up": -10, "roll": 0, "seconds": 0.6}
+    {"look": [30, -10]}    30 degrees left and 10 down  ->  {"ok": true, "left": 30, "up": -10, "roll": 0, "seconds": 0.6}
     {"look": [0, 0, 15]}   a third number rolls the head, here 15 degrees toward its left shoulder
+    {"look": [30, 0], "for_seconds": 5}    held for 5 seconds, not the usual minute. An expression takes it too
     {"cmd": "curious"}     the head's part of an expression   ->  {"ok": true}
     {"steer": [1, 0, 0]}   the gamepad's sticks, as HeadDriver.steer takes them
 
@@ -37,7 +38,8 @@ TICK_SECONDS = 0.05
 REPORT_SECONDS = 0.4    # the hub calls a source stale after a second
 STEER_SECONDS = 0.5     # the gamepad repeats itself while it steers. Once it goes quiet for this long, the joints stop
 POWER_SECONDS = 3.0     # how long the servos get to answer after the rail is asked for
-HOLD_SECONDS = 60.0     # a pose is held this long after the last look or expression
+HOLD_SECONDS = 60.0     # a pose is held this long after the last look or expression, unless that says how long
+LONGEST_HOLD = 600.0    # the servos are powered while a pose is held, so nobody gets to hold one for ever
 SETTLE_SECONDS = 0.1    # a joint's time to come to rest at the end of a move
 SMALLEST_MOVE = 4.0     # degrees. A joint with less to go is left alone: tiny moves make the servos stick and hop
 
@@ -109,10 +111,11 @@ class Head:
                 return self.steer(message["steer"])
             if any(self.steered):
                 return {"ok": False, "error": "the gamepad is moving the head"}
+            hold = min(float(message.get("for_seconds") or HOLD_SECONDS), LONGEST_HOLD)
             if "look" in message:
-                return self.look(*(float(angle) for angle in message["look"]))
-            return self.express(message["cmd"])
-        except (ValueError, KeyError, TypeError):
+                return self.look(*(float(angle) for angle in message["look"]), hold=hold)
+            return self.express(message["cmd"], hold)
+        except (ValueError, KeyError, TypeError, AttributeError):
             return {"ok": False, "error": 'expected a line like {"look": [30, -10]} or {"cmd": "curious"}'}
         except OSError as error:
             self.lose(error)
@@ -128,13 +131,15 @@ class Head:
         self.driver.steer(directions)
         return {"ok": True}
 
-    def look(self, left: float, up: float, roll: float = 0) -> dict:
+    def look(self, left: float, up: float, roll: float = 0, hold: float = HOLD_SECONDS) -> dict:
         """Point the head, in degrees from straight ahead and level. If it already points there, nothing moves."""
         target = [-left, roll, up]
         if self.poses or self.pointing is None or self.far_from(target):
-            self.wake()
+            self.wake(hold)
             self.go(target)
             self.gaze = [self.pointing[PAN], self.pointing[TILT]]
+        elif self.holding:
+            self.rest_at = self.clock() + hold
         return {
             "ok": True,
             "left": round(-self.pointing[PAN]),
@@ -143,12 +148,12 @@ class Head:
             "seconds": round(max(0.0, self.move_ends_at - self.clock()), 2),
         }
 
-    def express(self, expression: str) -> dict:
+    def express(self, expression: str, hold: float = HOLD_SECONDS) -> dict:
         """Move the head as an expression has it. Most only want it level, and a head that is level needs no power."""
         level = [self.gaze[0], 0, self.gaze[1]]
         if expression not in HEAD_MOVES and not self.poses and (self.pointing is None or not self.far_from(level)):
             return {"ok": True}     # level already, or wherever the gamepad left it
-        self.wake()
+        self.wake(hold)
         self.poses = poses_for(expression, *self.gaze)
         self.go(self.poses.pop(0))
         return {"ok": True}
@@ -156,11 +161,11 @@ class Head:
     def far_from(self, pose: list[float]) -> bool:
         return any(abs(angle - now) >= SMALLEST_MOVE for angle, now in zip(pose, self.pointing))
 
-    def wake(self) -> None:
+    def wake(self, hold: float) -> None:
         """Have the servos powered, and find out where the head is. Raises OSError if they don't answer in time."""
         self.poses = []
         self.holding = True
-        self.rest_at = self.clock() + HOLD_SECONDS
+        self.rest_at = self.clock() + hold
         asked_at = self.clock()
         while True:
             try:

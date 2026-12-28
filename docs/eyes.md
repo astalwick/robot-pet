@@ -24,7 +24,8 @@ To try everything by hand, run `make robot` in `firmware/eyes`. It opens the Mac
 
 ## Expressions
 
-An expression stays until the next one. Each has its own way of blinking, glancing and fidgeting, so there is no need
+An expression stays until the next one, unless it comes with a number of seconds: `{"cmd": "happy", "for_seconds": 20}`
+is happy for 20 seconds and then `neutral`, give or take a second. Each has its own way of blinking, glancing and fidgeting, so there is no need
 to send it again.
 
 | Command       | Use it when Bloop                              |
@@ -91,7 +92,8 @@ If something is wrong, `ok` is false and `error` says why:
 
 ## Good to know
 
-- The last command wins. The service has no priorities and never picks an expression itself.
+- The last command wins. The service has no priorities, and the only expression it picks itself is the `neutral`
+  that ends one given for some seconds.
 - The head can move with an expression. That is `robot-head`'s job, see [head.md](head.md): send it the same name.
 - If the eyes are unplugged and come back, they get their last expression, talking and sleep back.
 - Nothing sets `talking` yet. The voice should turn it on when it starts to speak and off when it stops.

@@ -72,6 +72,7 @@ up to three seconds for the servos to answer. That takes about a second when the
 it only spins when something wants the wheels.
 
 The pose is held for a minute after the last look or expression. Then the head goes level and the rail is let go.
+A look or an expression can say how long instead, up to ten minutes: `{"look": [30, 0], "for_seconds": 5}`.
 A servo without power is limp, so the head may sag then.
 
 A head request alone never turns the rail back on after a low-battery cutoff.
@@ -93,6 +94,7 @@ five seconds: the wait for power comes before the reply.
   the next time it has to move them.
 - A joint with less than 4 degrees to go is left alone. Tiny moves make these servos stick and hop.
 - Voice2's `look` tool points the head here before it takes a picture, its `move_head` tool points and rolls it
-  without one, and its wheel tools straighten the head first. `set_expression` sends its name here and to the eyes.
+  without one, for a number of seconds if it says so, and its wheel tools straighten the head first.
+  `set_expression` sends its name here and to the eyes.
 - The camera is in the head. The ruler and corridor lines on a picture are drawn for a camera that looks straight
   ahead, so Voice2 leaves them off any other picture.

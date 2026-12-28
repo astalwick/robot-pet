@@ -249,6 +249,11 @@ def said(text, item_id="msg_1"):
     ]
 
 
+def to_place(name):
+    """The arguments of a navigate_to that goes to a saved place."""
+    return json.dumps({"place": name, "x": None, "y": None, "heading_degrees": None})
+
+
 def called(name, arguments="{}", call_id="call_1"):
     item = SimpleNamespace(type="function_call", name=name, arguments=arguments, call_id=call_id)
     return [SimpleNamespace(type="response.output_item.done", item=item)]

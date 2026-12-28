@@ -1,6 +1,7 @@
 import os
 import sys
 import logging
+import math
 import tempfile
 import threading
 import time
@@ -651,6 +652,56 @@ class RobotMotionTest(unittest.TestCase):
         runner = self._asked_by_voice(turn, [])
 
         self.assertLess(runner._tick_intent(now=0.1, gamepad_active=False).angular_z, 0.0)
+
+    def test_a_drive_waits_for_the_lidar_only_when_it_goes_forward_or_back(self):
+        curve = {"forward_meters_per_second": 0.2, "turn_degrees_per_second": 30, "seconds": 2.0}
+        spin = {"forward_meters_per_second": 0, "turn_degrees_per_second": 90, "seconds": 2.0}
+
+        runner = self._asked_by_voice({"tool": "drive", "steps": [spin, curve]}, [])
+        self.assertIsNone(runner._tick_intent(now=0.5, gamepad_active=False))
+
+        runner = self._asked_by_voice({"tool": "drive", "steps": [spin]}, [])
+        self.assertGreater(runner._tick_intent(now=0.5, gamepad_active=False).angular_z, 0.0)
+
+    def test_a_drive_turns_its_wheels_at_real_speeds(self):
+        curve = {"forward_meters_per_second": 0.2, "turn_degrees_per_second": 45, "seconds": 2.0}
+        runner = self._asked_by_voice({"tool": "drive", "steps": [curve]}, [], lidar_plugged_in=False)
+
+        command = runner._tick_intent(now=0.5, gamepad_active=False)
+        _wheels, left_qpps, right_qpps = runner._target_from_drive_or_intent(runner._intent_only_drive_command(), command)
+
+        # 0.2 m/s is 342 counts a second, and a left turn runs the right wheel faster
+        self.assertAlmostEqual((left_qpps + right_qpps) / 2, 0.2 * ENCODER_COUNTS_PER_METER, delta=1)
+        self.assertAlmostEqual(right_qpps - left_qpps, math.radians(45) * TRACK_WIDTH_METERS * ENCODER_COUNTS_PER_METER, delta=1)
+
+    def test_safety_ends_a_drive_and_says_what_was_in_the_way(self):
+        motor = FakeMotor()
+        completed = []
+        runner = self._runner(motor)
+        runner.sensors_config = SensorsConfig(safety=SafetyConfig(enabled=True))
+        runner._sensors_live = True
+        runner.on_barrier_clearances(Clearances(0.1, None))
+        steps = [{"forward_meters_per_second": 0.2, "turn_degrees_per_second": 30, "seconds": 2.0}]
+
+        class FakeIntentBridge:
+            asked = [({"tool": "drive", "steps": steps}, completed.append)]
+
+            def take_pending(self):
+                return self.asked.pop() if self.asked else None
+
+            def take_stop(self):
+                return False
+
+            def take_cancels(self):
+                return []
+
+        runner.intent_bridge = FakeIntentBridge()
+
+        runner._run_motor_loop(motor)
+
+        self.assertEqual(completed, [{"ok": False, "error": "safety_blocked", "blocked_by": "barrier_ahead"}])
+        self.assertFalse(runner.intent_executor.is_active())
+        self.assertEqual([command for command in motor.commands if command != (0, 0)], [])
 
     def test_a_voice_move_does_not_wait_for_a_lidar_that_is_unplugged(self):
         runner = self._asked_by_voice({"tool": "move", "distance_meters": 0.5}, [], lidar_plugged_in=False)

@@ -2,10 +2,14 @@
 
 import asyncio
 import base64
+from datetime import datetime
 import json
+import math
 import os
 import re
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -13,12 +17,13 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
+from config.vision import VisionConfig, load_vision_config, save_vision_config
 from drivers.respeaker import DoAReading
 from test_voice2_providers import ChainCase
 from robot_head import HEAD_MOVES
 from voice2 import chain, tools, wheels
-from voice2.conversation import MORE_TO_DO
-from voice2_sim import called, said, searched
+from voice2.conversation import MORE_TO_DO, TIMER_WENT_OFF
+from voice2_sim import called, said, searched, to_place
 
 
 def marked(picture, _clearances):
@@ -26,7 +31,7 @@ def marked(picture, _clearances):
 
 MOVE = called("move", '{"distance_meters": 1.0}')
 TURN = called("turn", '{"degrees": 90}')
-GO_TO_KITCHEN = called("navigate_to", '{"place": "kitchen"}')
+GO_TO_KITCHEN = called("navigate_to", to_place("kitchen"))
 LOOK = called("look", '{"left_degrees": 0, "up_degrees": 0}')
 
 
@@ -167,29 +172,47 @@ class HeldMoveTest(ToolCase):
         self.assertIn("Camera view after turning 88 degrees left.", caption)
         self.assertEqual(self.robot.names(), ["cancel", "nav_cancel", "turn"])
 
-    async def test_a_dance_never_ends_a_move(self):
-        self.answer("Move forward", MOVE, [])
-        self.hear("commit", "Move forward.")
+    async def test_a_drive_sends_its_steps_to_the_wheels_and_says_whether_the_map_was_known(self):
+        steps = [{"forward_meters_per_second": 0.2, "turn_degrees_per_second": 30, "seconds": 3},
+                 {"forward_meters_per_second": 0, "turn_degrees_per_second": -90, "seconds": 1}]
+        self.robot.telemetry["nav"] = {"mode": "localize", "state": "ok", "map": "home", "localized": True, "pose": None, "places": {}}
+        self.answer("circle", called("drive", json.dumps({"steps": steps})), said("Round I went."))
+        self.hear("commit", "Drive in a circle.")
         await self.until(lambda: self.robot.moves)
-        await self.ask("Are you happy?", called("dance", '{"kind": "wiggle"}'), said("Very."))
-        self.assertIn("busy", self.result(self.model.calls[-1])["error"])
-        self.assertFalse(self.robot.move_end.done())
+        self.assertEqual(self.robot.moves[0]["steps"], steps)
+        self.assertEqual(self.robot.names(), ["cancel", "nav_cancel", "drive"])     # it takes the wheels, as a move does
         await self.robot.end_move()
-        await self.until(lambda: not self.wheels.working_for)
-        self.answer("How about now", called("dance", '{"kind": "wiggle"}'), [])
-        self.hear("commit", "How about now?")
-        await self.until(lambda: len(self.robot.moves) == 2)
-        self.assertEqual(self.robot.moves[1]["kind"], "wiggle")
+        await self.until(lambda: self.audio.heard == ["Round I went."])
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True, "result": "completed", "map_known": True})
 
-    async def test_a_dance_never_ends_a_trip_someone_else_started(self):
-        self.robot.goal = {"target": "office", "state": "navigating", "remaining_m": 2.0}     # from the dashboard
-        await self.ask("Are you happy?", called("dance", '{"kind": "wiggle"}'), said("Very."))
-        self.assertIn("busy", self.result(self.model.calls[-1])["error"])
-        self.robot.goal = None
-        with mock.patch.object(self.wheels, "ask_nav", mock.AsyncMock(return_value={"ok": False, "error": "no_reply"})):
-            await self.ask("Really?", called("dance", '{"kind": "wiggle"}'), said("Yes."))
-        self.assertIn("can't tell", self.result(self.model.calls[-1])["error"])
-        self.assertEqual(self.robot.names(), [])
+    async def test_a_drive_that_safety_ended_says_what_was_in_the_way(self):
+        self.answer("Forward", called("drive", json.dumps({"steps": [
+            {"forward_meters_per_second": 0.3, "turn_degrees_per_second": 0, "seconds": 2}]})), said("Something is in my way."))
+        self.hear("commit", "Forward, slowly.")
+        await self.until(lambda: self.robot.moves)
+        self.robot.move_end.set_result({"ok": False, "error": "safety_blocked", "blocked_by": "lidar_obstacle_ahead"})
+        await self.until(lambda: self.audio.heard)
+        self.assertEqual(self.result(self.model.calls[-1]),
+                         {"ok": False, "error": "safety_blocked", "blocked_by": "lidar_obstacle_ahead", "map_known": False})
+
+    async def test_a_trip_can_go_to_a_point_on_the_map(self):
+        point = {"place": None, "x": 2.5, "y": -1.0, "heading_degrees": 90}
+        await self.ask("Go a meter past the kitchen", called("navigate_to", json.dumps(point)), said("On my way."))
+        [trip] = [message for message in self.robot.sent if message.get("cmd") == "navigate_to"]
+        self.assertEqual((trip["place"], trip["x"], trip["y"]), (None, 2.5, -1.0))
+        self.assertAlmostEqual(trip["yaw"], math.pi / 2)
+
+    async def test_where_am_i_gives_positions_to_work_a_point_out_from(self):
+        self.robot.telemetry["nav"] = {
+            "mode": "localize", "state": "ok", "map": "home", "localized": True,
+            "pose": {"x": 1.234, "y": -0.5, "yaw": math.pi / 2},
+            "places": {"kitchen": {"map": "home", "x": 2.0, "y": 0.456, "yaw": 0.0}, "attic": {"map": "upstairs", "x": 0.0, "y": 0.0, "yaw": 0.0}},
+        }
+        await self.ask("Where are you?", called("where_am_i"), said("Near the kitchen."))
+        result = self.result(self.model.calls[-1])
+        self.assertEqual(result["position"], {"x": 1.23, "y": -0.5, "heading_degrees": 90})
+        self.assertEqual(result["places_on_map"], [{"name": "kitchen", "x": 2.0, "y": 0.46}])
+        self.assertEqual(result["at_place"], "kitchen")
 
     async def test_a_refused_move_is_not_said_to_have_happened(self):
         self.answer("Go forward", MOVE, said("I can't move just now."))
@@ -263,7 +286,7 @@ class SeeingAndFacingTest(ToolCase):
         [(caption, image)] = self.pictures(self.model.calls[1])
         self.assertIn("center 0.90 meters", caption)
         self.assertTrue(image.startswith("data:image/jpeg;base64,"))
-        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0]})])
+        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0], "for_seconds": None})])
 
     async def test_without_a_camera_or_telemetry_the_model_is_told_so(self):
         self.robot.telemetry = None
@@ -300,9 +323,69 @@ class FaceTest(ToolCase):
         return caption, base64.b64decode(image.partition(",")[2])
 
     async def test_an_expression_goes_to_the_eyes_and_the_head(self):
-        await self.ask("Are you happy?", called("set_expression", '{"name": "happy"}'), said("Very."))
+        await self.ask("Are you happy?", called("set_expression", '{"name": "happy", "seconds": 20}'), said("Very."))
         self.assertEqual(self.result(self.model.calls[-1]), {"ok": True})
-        self.assertEqual(self.robot.face, [("eyes", {"cmd": "happy"}), ("head", {"cmd": "happy"})])
+        happy = {"cmd": "happy", "for_seconds": 20}     # both go back to neutral by themselves
+        self.assertEqual(self.robot.face, [("eyes", happy), ("head", happy)])
+
+    async def test_the_eyes_move_by_themselves(self):
+        await self.ask("Look left.", called("move_eyes", '{"left": 0.5, "up": -0.2}'), said("Like so."))
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True})
+        self.assertEqual(self.robot.face, [("eyes", {"cmd": "look 0.5 0.2"})])     # the eyes count down as plus
+
+    async def test_a_wait_holds_up_what_is_called_after_it(self):
+        with mock.patch("voice2.tools.LONGEST_WAIT", 0.05):
+            pause = called("wait", '{"seconds": 600}') + called("set_expression", '{"name": "happy", "seconds": null}', "call_2")
+            started_at = time.monotonic()
+            await self.ask("Wait, then smile.", pause, said("There."))
+        self.assertGreaterEqual(time.monotonic() - started_at, 0.05)
+        self.assertEqual([which for which, _message in self.robot.face], ["eyes", "head"])
+
+    async def test_face_detection_is_switched_in_the_file_robot_vision_reads(self):
+        path = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "vision.json")
+        self.enterContext(mock.patch.multiple("voice2.tools", load_vision_config=lambda: load_vision_config(path),
+                                              save_vision_config=lambda config: save_vision_config(config, path)))
+        save_vision_config(VisionConfig(detection_rate_hz=5.0), path)
+        await self.ask("Stop looking for faces.", called("set_face_detection", '{"on": false}'), said("Done."))
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True, "on": False})
+        self.assertEqual(load_vision_config(path), VisionConfig(enabled=False, detection_rate_hz=5.0))
+        with open(path, "w") as file:
+            file.write("not json")
+        await self.ask("And again.", called("set_face_detection", '{"on": true}'), said("I can't."))
+        self.assertFalse(self.result(self.model.calls[-1])["ok"])
+
+    async def test_surroundings_say_where_each_face_is_and_where_the_head_points(self):
+        self.robot.telemetry["sources"]["head"] = {"stale": False}
+        self.robot.telemetry["head"] = {"pointing": [-30, 5, 10]}
+        self.robot.telemetry["vision"] = {"status": "detecting", "image_width": 640, "image_height": 480, "faces": [
+            {"x": 0.4, "y": 0.4, "width": 0.2, "height": 0.2},      # in the middle
+            {"x": 0.0, "y": 0.0, "width": 0.1, "height": 0.1},      # top left
+        ]}
+        await self.ask("Who is there?", called("check_surroundings"), said("Two of you."))
+        result = self.result(self.model.calls[-1])
+        self.assertEqual(result["face_detection"], {"available": True, "status": "detecting", "faces": [
+            {"left_degrees": 0, "up_degrees": 0, "width": 0.2},
+            {"left_degrees": 40, "up_degrees": 32, "width": 0.1},
+        ]})
+        self.assertEqual(result["head"], {"available": True, "left_degrees": 30, "up_degrees": 10, "roll_degrees": 5})
+        self.assertEqual(result["lidar"], {"available": False})
+
+    async def test_surroundings_give_the_lidars_scan_by_direction_while_it_scans(self):
+        self.robot.telemetry["sources"]["lidar"] = {"stale": False}
+        self.robot.telemetry["lidar"] = {"status": "ok", "nearest_meters": [0.8, 1.5, None] + [2.0] * 9}
+        await self.ask("What is around you?", called("check_surroundings"), said("A wall ahead."))
+        lidar = self.result(self.model.calls[-1])["lidar"]
+        self.assertEqual(lidar["nearest"][:3], [
+            {"left_degrees": 0, "meters": 0.8}, {"left_degrees": 30, "meters": 1.5}, {"left_degrees": 60, "meters": None}])
+        self.assertEqual([each["left_degrees"] for each in lidar["nearest"][5:8]], [150, -180, -150])
+
+        self.robot.telemetry["lidar"] = {"status": "off", "nearest_meters": None}
+        await self.ask("And now?", called("check_surroundings"), said("My lidar is off."))
+        self.assertEqual(self.result(self.model.calls[-1])["lidar"], {"available": True, "status": "off"})
+
+        self.robot.telemetry["head"] = {"pointing": None}    # the gamepad moved it
+        await self.ask("And now?", called("check_surroundings"), said("Still two."))
+        self.assertEqual(self.result(self.model.calls[-1])["head"], {"available": False})
 
     async def test_every_expression_the_model_may_ask_for_is_one_the_eyes_know(self):
         [name] = [tool["parameters"]["properties"]["name"] for tool in tools.TOOLS if tool.get("name") == "set_expression"]
@@ -314,25 +397,26 @@ class FaceTest(ToolCase):
     async def test_eyes_that_did_not_take_an_expression_are_an_error(self):
         for reply, error in ((None, "the eyes aren't answering"), ({"ok": False, "error": "eyes not connected"}, "eyes not connected")):
             with self.subTest(error), mock.patch("voice2.tools.send_voice_command", return_value=reply):
-                await self.ask(f"Are you happy, {error}?", called("set_expression", '{"name": "happy"}'), said("I can't show it."))
+                await self.ask(f"Are you happy, {error}?", called("set_expression", '{"name": "happy", "seconds": null}'), said("I can't show it."))
                 self.assertEqual(self.result(self.model.calls[-1]), {"ok": False, "error": error})
 
     async def test_tools_called_together_all_run_in_the_order_they_were_called(self):
-        together = called("set_expression", '{"name": "curious"}') + called("look", '{"left_degrees": 40, "up_degrees": 0}', "call_2")
+        together = called("set_expression", '{"name": "curious", "seconds": null}') + called("look", '{"left_degrees": 40, "up_degrees": 0}', "call_2")
         await self.ask("What's over there?", said("Let me see.") + together, said("A plant."))
+        curious = {"cmd": "curious", "for_seconds": None}
         outputs = {item["call_id"]: json.loads(item["output"]) for item in self.model.calls[-1]["input"]
                    if item.get("type") == "function_call_output"}
         self.assertEqual(outputs, {"call_1": {"ok": True}, "call_2": {"ok": True}})
-        self.assertEqual(self.robot.face, [("eyes", {"cmd": "curious"}), ("head", {"cmd": "curious"}), ("head", {"look": [40, 0, 0]})])
+        self.assertEqual(self.robot.face, [("eyes", curious), ("head", curious), ("head", {"look": [40, 0, 0], "for_seconds": None})])
         self.assertEqual(self.audio.heard, ["Let me see.", "A plant."])
 
     async def test_move_head_turns_tilts_and_rolls_it_and_takes_no_picture(self):
-        await self.ask("Tip your head.", called("move_head", '{"left_degrees": 30, "up_degrees": 10, "roll_degrees": -15}'), said("Like so."))
-        self.assertEqual(self.robot.face, [("head", {"look": [30, 10, -15]})])
+        await self.ask("Tip your head.", called("move_head", '{"left_degrees": 30, "up_degrees": 10, "roll_degrees": -15, "seconds": 5}'), said("Like so."))
+        self.assertEqual(self.robot.face, [("head", {"look": [30, 10, -15], "for_seconds": 5})])
         self.assertEqual(self.result(self.model.calls[-1]), {"ok": True, "left": 30, "up": 10, "roll": -15, "seconds": 0.0})
         self.assertEqual(self.pictures(self.model.calls[-1]), [])
         with mock.patch("voice2.tools.send_voice_command", return_value=None):
-            await self.ask("And back.", called("move_head", '{"left_degrees": 0, "up_degrees": 0, "roll_degrees": 0}'), said("I can't."))
+            await self.ask("And back.", called("move_head", '{"left_degrees": 0, "up_degrees": 0, "roll_degrees": 0, "seconds": null}'), said("I can't."))
         self.assertEqual(self.result(self.model.calls[-1]), {"ok": False, "error": "head_unavailable"})
 
     async def test_a_look_with_the_head_turned_has_no_marks_and_says_which_turn_would_face_it(self):
@@ -374,7 +458,7 @@ class FaceTest(ToolCase):
         self.answer("Move forward", MOVE, said("Done."))
         self.hear("commit", "Move forward.")
         await self.until(lambda: self.robot.moves)
-        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0]})])
+        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0], "for_seconds": None})])
         await self.robot.end_move(traveled_m=1.0)
         await self.until(lambda: self.audio.heard)
         self.assertEqual(self.seen(self.model.calls[-1])[1], b"marked the view after 1 moves")
@@ -384,11 +468,35 @@ def todos(*tasks):
     return json.dumps({"todos": [{"task": task, "status": status} for task, status in tasks]})
 
 
+class TimerTest(ToolCase):
+    async def test_a_timer_is_listed_for_the_model_until_it_is_cancelled(self):
+        with mock.patch("voice2.tools.time.time", return_value=1000.0):
+            await self.ask("Tell me in five minutes.", called("set_timer", '{"seconds": 300, "note": "tea is ready"}'), said("Will do."))
+        self.assertEqual(self.conversation.timers, [{"note": "tea is ready", "rings_at": 1300.0}])
+        self.assertIn(f"- {datetime.fromtimestamp(1300.0):%H:%M:%S}: tea is ready", self.model.calls[-1]["instructions"])
+
+        timers = self.conversation.timers       # the voice service's own list, so it is changed in place
+        await self.ask("Never mind.", called("cancel_timer", '{"note": "tea is ready"}'), said("Cancelled."))
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": True})
+        self.assertEqual(timers, [])
+        await self.ask("Cancel it again.", called("cancel_timer", '{"note": "tea is ready"}'), said("There is none."))
+        self.assertEqual(self.result(self.model.calls[-1]), {"ok": False, "error": "no timer has that note"})
+
+    async def test_a_timer_that_goes_off_is_news_with_a_request_of_its_own(self):
+        await self.ask("Tell me in five minutes.", called("set_timer", '{"seconds": 300, "note": "tea is ready"}'), said("Will do."))
+        self.answer("tea is ready", said("Your tea is ready."))
+        self.events.put_nowait(("timer", "tea is ready", 50.0))
+        await self.until(lambda: self.audio.heard[-1:] == ["Your tea is ready."])
+        news = self.model.calls[-1]["input"][-1]
+        self.assertEqual(news, {"role": "system", "content": "A timer you set has gone off. Its note: “tea is ready”"})
+        self.assertEqual(self.conversation.record[-2:], [TIMER_WENT_OFF.format("tea is ready"), "You: Your tea is ready."])
+
+
 class TodoTest(ToolCase):
     LIVING_ROOM_THEN_KITCHEN = todos(("go to the living room", "in_progress"), ("go to the kitchen", "pending"))
 
     async def go_to_the_living_room(self, *news):
-        await self.ask("Go to the living room", called("navigate_to", '{"place": "living room"}'), said("On my way."), *news)
+        await self.ask("Go to the living room", called("navigate_to", to_place("living room")), said("On my way."), *news)
 
     async def then_the_kitchen(self):
         await self.ask("When you get there, come back to the kitchen", called("update_todos", self.LIVING_ROOM_THEN_KITCHEN),
@@ -401,7 +509,7 @@ class TodoTest(ToolCase):
         await self.go_to_the_living_room(
             said("I'm here. Back to the kitchen.")
             + called("update_todos", todos(("go to the living room", "done"), ("go to the kitchen", "in_progress")))
-            + called("navigate_to", '{"place": "kitchen"}', "call_2"),
+            + called("navigate_to", to_place("kitchen"), "call_2"),
             said("Rolling."),
             called("update_todos", todos(("go to the living room", "done"), ("go to the kitchen", "done"))),
             said("I'm in the kitchen."),
@@ -548,7 +656,7 @@ class TripTest(ToolCase):
 
     async def test_a_new_destination_replaces_the_trip_and_only_it_reports(self):
         await self.go_to_the_kitchen()
-        self.answer("office", called("navigate_to", '{"place": "office"}'), said("The office, then."), said("I'm in the office."))
+        self.answer("office", called("navigate_to", to_place("office")), said("The office, then."), said("I'm in the office."))
         self.hear("commit", "Go to the office instead.")
         await self.until(lambda: "The office, then." in self.audio.heard)
         self.arrive()
@@ -602,7 +710,7 @@ class TripTest(ToolCase):
         self.answer("Go to the kitchen", [hold] + GO_TO_KITCHEN, called("stay_quiet"))
         self.hear("commit", "Go to the kitchen.")
         await self.until(lambda: self.model.calls)
-        await self.ask("No, the office.", called("navigate_to", '{"place": "office"}'), said("The office, then."))
+        await self.ask("No, the office.", called("navigate_to", to_place("office")), said("The office, then."))
         hold.set()
         await self.until(lambda: self.conversation.requests[0].task.done())
         refused = self.result(self.model.calls[-1])
@@ -614,7 +722,7 @@ class TripTest(ToolCase):
         self.assertEqual(self.robot.names().count("navigate_to"), 1)
 
     async def test_a_trip_that_could_not_be_cancelled_is_still_followed(self):
-        self.answer("kitchen", called("navigate_to", '{"place": "kitchen"}'), said("On my way."), said("I'm in the kitchen."))
+        self.answer("kitchen", called("navigate_to", to_place("kitchen")), said("On my way."), said("I'm in the kitchen."))
         self.hear("commit", "Go to the kitchen.")
         await self.until(lambda: self.audio.heard == ["On my way."])
         with mock.patch.object(self.wheels, "ask_nav", mock.AsyncMock(return_value={"ok": False, "error": "no_reply"})):

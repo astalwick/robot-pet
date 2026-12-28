@@ -3,6 +3,7 @@
 Send one line of JSON to /run/robot-pet/eyes.sock and get one back:
 
     {"cmd": "happy"}  ->  {"ok": true, "expression": "happy", "talking": false, "awake": true}
+    {"cmd": "happy", "for_seconds": 20}    happy for 20 seconds, then neutral again
 
 The commands are the ESP32's own, listed in docs/eyes.md. This only passes them on. It doesn't
 know their names or decide when to use them, so a new expression needs no change here.
@@ -18,6 +19,7 @@ import signal
 import socket
 import sys
 import termios
+import time
 
 from lib.log import setup_logging
 from telemetry.messages import encode_json_line
@@ -49,6 +51,7 @@ class Eyes:
         self.port = None
         self.state = None
         self.last_error = None
+        self.neutral_at = None  # when the expression it was given for a while is over
 
     def connect(self) -> None:
         """Does nothing if already connected. If it fails, just call it again later."""
@@ -109,12 +112,23 @@ class Eyes:
 
 def answer(eyes: Eyes, line: bytes) -> dict:
     try:
-        command = json.loads(line)["cmd"].strip()
+        message = json.loads(line)
+        command = message["cmd"].strip()
+        neutral_at = time.monotonic() + float(message["for_seconds"]) if message.get("for_seconds") else None
     except (ValueError, KeyError, TypeError, AttributeError):
         return {"ok": False, "error": 'expected a line like {"cmd": "happy"}'}
     if "\n" in command:
         return {"ok": False, "error": "one command at a time"}
-    return eyes.send(command)
+    reply = eyes.send(command)
+    if reply["ok"] and reply["expression"] == command:  # a new expression, which stays unless it came with seconds
+        eyes.neutral_at = neutral_at
+    return reply
+
+
+def rest(eyes: Eyes) -> None:
+    """Go back to neutral once an expression's seconds are up."""
+    if eyes.neutral_at and time.monotonic() >= eyes.neutral_at and eyes.send("neutral")["ok"]:
+        eyes.neutral_at = None
 
 
 def serve(eyes: Eyes, server: socket.socket) -> None:
@@ -122,6 +136,7 @@ def serve(eyes: Eyes, server: socket.socket) -> None:
     server.settimeout(RECONNECT_SECONDS)
     while True:
         eyes.connect()
+        rest(eyes)
         try:
             client, _ = server.accept()
         except TimeoutError:

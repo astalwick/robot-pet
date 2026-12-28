@@ -81,6 +81,9 @@ async def respond(conversation, client, model: str, prose: str, usage, request, 
     if conversation.todos:
         instructions += "\n\nThe to-do list right now:\n"
         instructions += "\n".join(f"- {todo['task']} ({todo['status']})" for todo in conversation.todos)
+    if conversation.timers:
+        instructions += "\n\nThe timers you have set, and when each goes off:\n"
+        instructions += "\n".join(f"- {datetime.fromtimestamp(timer['rings_at']):%H:%M:%S}: {timer['note']}" for timer in conversation.timers)
     instructions += f"\n\nYour request: “{request.text}”"
     calls = []
     text = ""

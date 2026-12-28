@@ -16,13 +16,15 @@ import math
 import os
 import time
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 
+from config.vision import VisionConfigError, load_vision_config, save_vision_config
 from lib.log import setup_logging
 from robot_nav import nearest_place, places_on_map
 from telemetry.paths import DEFAULT_CAMERA_PORT, DEFAULT_EYES_SOCKET, DEFAULT_HEAD_SOCKET, DEFAULT_SUBSCRIBE_SOCKET
 from telemetry.socket_client import publish_message, read_telemetry_snapshot, send_voice_command
-from voice.camera_overlay import annotate_snapshot
+from voice.camera_overlay import HALF_FOV_H_DEGREES, annotate_snapshot
 from voice.doa import STABLE_CACHE_MAX_AGE_SECONDS, to_relative_degrees
 from voice.model_frames import save_model_frame
 from voice2.wheels import TRIP_NOTES, with_trip_note
@@ -34,6 +36,7 @@ CAMERA_SECS = 5.0
 AT_PLACE_METERS = 2.0       # closer than this to a saved place is being there
 HEAD_SECS = 5.0             # robot-head may wait three seconds for its servos to be powered before it answers
 STRAIGHT_DEGREES = 5        # a head within this of straight ahead and level gets the marks on its picture
+LONGEST_WAIT = 60.0         # seconds. A request that waits keeps the session open, so `wait` is for short pauses
 NOTES_PATH = "/home/pi/.config/robot-pet/voice2-notes.txt"    # one note to a line. Delete a line, or the file, to forget
 NOTES_ROOM = 2000           # characters. The notes go to the model with every call, so they have to stay few
 
@@ -111,15 +114,42 @@ TOOLS = [
         "set_expression",
         "Show a feeling on your face. Your eyes take the expression and your head moves with it: it nods for 'yes', "
         "shakes for 'no', cocks to one side for 'curious', hangs for 'sad'. 'yes', 'no', 'celebrate' and 'dizzy' play "
-        "once. Any other stays until you set another. It returns at once, so call it along with whatever else you do.",
+        "once. Any other stays until you set another, or for the seconds you give it. It returns at once, so call it "
+        "along with whatever else you do.",
         name={"type": "string", "enum": EXPRESSIONS, "description": "Which expression to show."},
+        seconds={"type": ["number", "null"], "description": "After this many seconds your face goes back to neutral. null keeps it until you set another."},
     ),
     tool(
-        "dance",
-        "Move your whole body on the spot with your wheels: 'wiggle' is a small playful left-right sway, "
-        "'spin' is an excited full turn, and 'shake' is a quick back-and-forth. "
-        "It does nothing while the robot is busy moving.",
-        kind={"type": "string", "enum": ["wiggle", "spin", "shake"], "description": "Which move to make."},
+        "move_eyes",
+        "Look to one side, up or down with your eyes alone, without moving your head. They stay that way, under "
+        "whatever expression you show, until you move them again. The camera is in your head, so this changes "
+        "nothing about what you see.",
+        left={"type": "number", "description": "From -1, all the way to your right, to 1, all the way to your left. 0 is straight ahead."},
+        up={"type": "number", "description": "From -1, all the way down, to 1, all the way up. 0 is straight ahead."},
+    ),
+    tool(
+        "drive",
+        "Drive your wheels freely: a list of steps done one after another without a pause, each a forward speed "
+        "and a turn rate held for some seconds. The two together make a curve, and a turn rate alone turns you on "
+        "the spot. Speeds are held to 0.4 meters a second and 120 degrees a second, and a drive is at most 10 "
+        "seconds in all. Returns when the drive is over, and ends a trip under way. A drop in the floor or "
+        "something in the way ends the drive, and the result says which. The barriers drawn on your map end it "
+        "only while you know where you are on the map, which the result's map_known says. A drive that goes "
+        "forward or back first waits for the lidar to start scanning, which can take several seconds.",
+        steps={
+            "type": "array",
+            "description": "The steps, in the order they are driven.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "forward_meters_per_second": {"type": "number", "description": "Positive forward, negative backward, 0 to stay on the spot."},
+                    "turn_degrees_per_second": {"type": "number", "description": "Positive to the left, negative to the right, 0 to go straight."},
+                    "seconds": {"type": "number", "description": "How long this step lasts."},
+                },
+                "required": ["forward_meters_per_second", "turn_degrees_per_second", "seconds"],
+                "additionalProperties": False,
+            },
+        },
     ),
     tool(
         "look",
@@ -135,11 +165,17 @@ TOOLS = [
         "move_head",
         "Move your head without taking a picture: turn it to a side, tilt it up or down, and roll it, which tips it "
         "toward a shoulder as a person cocks their head. Your wheels stay still. It returns once the head is there. "
-        "The head stays that way until you move it again or drive, or a minute passes. A look levels its roll, "
+        "The head stays that way until you move it again or drive, or its seconds are up. A look levels its roll, "
         "and an expression sets its own.",
         left_degrees={"type": "number", "description": "How far to turn the head: positive for left, negative for right, up to 120 either way."},
         up_degrees={"type": "number", "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40."},
         roll_degrees={"type": "number", "description": "How far to tip the head: positive toward your left shoulder, negative toward your right, up to 25 either way."},
+        seconds={"type": ["number", "null"], "description": "After this many seconds your head goes level and straight again, up to 600. null is a minute."},
+    ),
+    tool(
+        "wait",
+        "Do nothing for a while. Whatever you call after it begins when the wait is over.",
+        seconds={"type": "number", "description": "How long to wait, up to 60."},
     ),
     tool(
         "check_health",
@@ -148,13 +184,24 @@ TOOLS = [
     ),
     tool(
         "check_surroundings",
-        "Check what is around the robot right now: distance sensor readings and how many faces are in view. "
-        "Use it to tell whether something is close or whether anyone is nearby.",
+        "Check what is around the robot right now: distance sensor readings, the lidar's scan, the faces the camera "
+        "sees, and where your head points. The lidar gives the nearest thing in each of twelve directions all the "
+        "way around, in meters from the middle of your body, with null where nothing came back. It only scans while "
+        "your wheels are in use or were in the last minute. A face's left_degrees and up_degrees are counted from the middle of the picture, so from "
+        "where your head points, and its width is its share of the picture's width.",
+    ),
+    tool(
+        "set_face_detection",
+        "Turn the camera's face detection on or off. While it is off, `check_surroundings` has no faces to report. "
+        "`look` gives you a picture either way.",
+        on={"type": "boolean", "description": "true to turn it on, false to turn it off."},
     ),
     tool(
         "where_am_i",
-        "Where the robot is: the map it is on, whether it has localized, the nearest saved place and how far away "
-        "it is, and the names of all places on this map. Does not move the robot.",
+        "Where the robot is: the map it is on, whether it has localized, its position on that map, the nearest "
+        "saved place and how far away it is, and every saved place on this map with its position. Positions are x "
+        "and y in meters on the map. heading_degrees is the way the robot faces: 0 along the map's x axis, 90 along "
+        "its y axis. Does not move the robot.",
     ),
     tool(
         "inspect_speaker_direction",
@@ -173,11 +220,18 @@ TOOLS = [
     ),
     tool(
         "navigate_to",
-        "Drive to a saved place by name, planning around obstacles. Returns once the trip is accepted or refused, "
-        "and you are told when it ends. A trip can be held, waiting for the lidar, the robot's position or the "
-        "planner: it leaves by itself. An unknown place returns the places that exist. A new trip replaces the one "
-        "under way. Follow the note in the result.",
-        place={"type": "string", "description": "A saved place name, exactly as where_am_i or an earlier error listed it."},
+        "Drive to a saved place by name, or to any point on the map by its x and y, planning around obstacles. "
+        "Returns once the trip is accepted or refused, and you are told when it ends. A trip can be held, waiting "
+        "for the lidar, the robot's position or the planner: it leaves by itself. An unknown place returns the "
+        "places that exist. A point the robot cannot reach, such as one inside a wall, fails the trip. A new trip "
+        "replaces the one under way. Follow the note in the result.",
+        place={"type": ["string", "null"], "description": "A saved place name, exactly as where_am_i or an earlier error listed it. null to go to a point."},
+        x={"type": ["number", "null"], "description": "The point's x on the map in meters, as where_am_i gives positions. null with a place."},
+        y={"type": ["number", "null"], "description": "The point's y on the map in meters. null with a place."},
+        heading_degrees={
+            "type": ["number", "null"],
+            "description": "The way to face on arriving at a point, as where_am_i gives headings. null to keep the way it arrives. A saved place has its own.",
+        },
     ),
     tool(
         "check_navigation",
@@ -195,6 +249,19 @@ TOOLS = [
         "remove_note",
         "Take out a note that is wrong or no longer matters. To correct a note, remove it and add the right one.",
         note={"type": "string", "description": "The note, word for word as it is in your instructions."},
+    ),
+    tool(
+        "set_timer",
+        "Set a timer. When it goes off you are told so, with its note, as a request of its own. It goes off whether "
+        "or not anyone is talking with you then: if you are asleep, it wakes you. Your instructions list the timers "
+        "that are running. A restart of your voice program loses them.",
+        seconds={"type": "number", "description": "How long from now until it goes off."},
+        note={"type": "string", "description": "What you are told when it goes off. You may remember nothing else of this conversation by then."},
+    ),
+    tool(
+        "cancel_timer",
+        "Cancel a timer that is running.",
+        note={"type": "string", "description": "The timer's note, word for word as it is in your instructions."},
     ),
     tool("stay_quiet", "Say nothing this time. Use it when there is nothing the person would want to hear."),
     tool(
@@ -224,7 +291,11 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
         case "move" | "turn":
             return await drive(wheels, request, name, **arguments)
         case "navigate_to":
-            result = await wheels.take(request, "navigate_to", **arguments)
+            heading = arguments["heading_degrees"]
+            result = await wheels.take(
+                request, "navigate_to", place=arguments["place"], x=arguments["x"], y=arguments["y"],
+                yaw=None if heading is None else math.radians(heading),
+            )
             if result.get("accepted"):  # so a question asked on the way doesn't set off again
                 conversation.record.append(f"[trip under way, for “{request.text}”]")
             return result
@@ -233,9 +304,19 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
         case "cancel_navigation":
             return await wheels.cancel(request)
         case "set_expression":
-            return await set_expression(arguments["name"])
-        case "dance":
-            return await wheels.express(request, **arguments)
+            return await set_expression(**arguments)
+        case "move_eyes":
+            eyes = await asyncio.to_thread(send_voice_command, DEFAULT_EYES_SOCKET, {"cmd": f"look {arguments['left']} {-arguments['up']}"})
+            return eyes_reply(eyes)
+        case "wait":
+            await asyncio.sleep(min(arguments["seconds"], LONGEST_WAIT))
+            return {"ok": True}
+        case "set_face_detection":
+            return set_face_detection(arguments["on"])
+        case "drive":
+            result = await wheels.take(request, "drive", **arguments)
+            result["map_known"] = where_am_i(await snapshot()).get("localized") is True
+            return result
         case "look":
             head = await point_head(arguments["left_degrees"], arguments["up_degrees"])
             views = await see("Here is the current camera snapshot from the robot.", "look", await snapshot(), head)
@@ -254,6 +335,15 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
             return await wheels.ask_nav("create_place", **arguments)
         case "add_note" | "remove_note":
             return change_notes(name, arguments["note"])
+        case "set_timer":
+            conversation.timers.append({"note": arguments["note"], "rings_at": time.time() + arguments["seconds"]})
+            return {"ok": True}
+        case "cancel_timer":
+            timer = next((timer for timer in conversation.timers if timer["note"] == arguments["note"]), None)
+            if not timer:
+                return {"ok": False, "error": "no timer has that note"}
+            conversation.timers.remove(timer)   # in place: the list is the voice service's
+            return {"ok": True}
         case "stay_quiet":
             return {"ok": True}
         case "end_session":
@@ -343,18 +433,36 @@ def trouble_hint(result: dict, parameters: dict) -> str | None:
 # The face
 
 
-async def set_expression(name: str) -> dict:
-    """The eyes take the expression, and the head is told of it. The head's part isn't waited for: it is only for show."""
-    eyes = await asyncio.to_thread(send_voice_command, DEFAULT_EYES_SOCKET, {"cmd": name})
-    publish_message(DEFAULT_HEAD_SOCKET, {"cmd": name})
+async def set_expression(name: str, seconds: float | None) -> dict:
+    """The eyes take the expression, and the head is told of it. The head's part isn't waited for: it is only for show.
+
+    Both go back to neutral by themselves after `seconds`, if there are any.
+    """
+    eyes = await asyncio.to_thread(send_voice_command, DEFAULT_EYES_SOCKET, {"cmd": name, "for_seconds": seconds})
+    publish_message(DEFAULT_HEAD_SOCKET, {"cmd": name, "for_seconds": seconds})
+    return eyes_reply(eyes)
+
+
+def eyes_reply(eyes: dict | None) -> dict:
     if eyes is None:
         return {"ok": False, "error": "the eyes aren't answering"}
     return {"ok": True} if eyes["ok"] else {"ok": False, "error": eyes["error"]}
 
 
-async def point_head(left_degrees: float, up_degrees: float, roll_degrees: float = 0) -> dict | None:
+def set_face_detection(on: bool) -> dict:
+    """robot-vision reads its config file again when it changes, as it does for the dashboard's switch."""
+    try:
+        save_vision_config(replace(load_vision_config(), enabled=on))
+    except (OSError, VisionConfigError) as error:
+        log.warning("face detection not switched: %r", error)
+        return {"ok": False, "error": "the vision settings could not be changed"}
+    return {"ok": True, "on": on}
+
+
+async def point_head(left_degrees: float, up_degrees: float, roll_degrees: float = 0, seconds: float | None = None) -> dict | None:
     """Point the head and wait until it is there. Returns robot-head's reply, or None on a robot without one."""
-    head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, {"look": [left_degrees, up_degrees, roll_degrees]}, HEAD_SECS)
+    message = {"look": [left_degrees, up_degrees, roll_degrees], "for_seconds": seconds}
+    head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, message, HEAD_SECS)
     if head and head["ok"]:
         await asyncio.sleep(head["seconds"])
     return head
@@ -530,11 +638,38 @@ def check_surroundings(around: dict | None) -> dict:
     sensors = part(around, "sensors", "sensors", "status", "readings")
     if sensors["available"]:
         sensors["readings"] = [sensor_reading(reading) for reading in sensors["readings"] or []]
-    faces = part(around, "vision", "vision", "status", "faces")
+    faces = part(around, "vision", "vision", "status", "faces", "image_width", "image_height")
     if faces["available"]:
-        faces["face_count"] = len(faces.pop("faces") or [])
-    # Not "vision", as in telemetry: when that was disabled, the model thought its camera was off.
-    return {"ok": True, "sensors": sensors, "face_detection": faces}
+        width, height = faces.pop("image_width"), faces.pop("image_height")
+        faces["faces"] = [face_direction(face, height / width) for face in faces["faces"] or []]
+    lidar = part(around, "lidar", "lidar", "status", "nearest_meters")
+    if lidar["available"]:
+        nearest = lidar.pop("nearest_meters")
+        if nearest:     # the first is straight ahead, and they go round to the left
+            lidar["nearest"] = [{"left_degrees": (place * 30 + 180) % 360 - 180, "meters": meters} for place, meters in enumerate(nearest)]
+    # "face_detection", not "vision" as in telemetry: when that was disabled, the model thought its camera was off.
+    return {"ok": True, "sensors": sensors, "lidar": lidar, "face_detection": faces, "head": head_pose(around)}
+
+
+def face_direction(face: dict, tall: float) -> dict:
+    """Where a face is from the middle of the picture, in the degrees `look` takes. `tall` is the picture's height over its width."""
+    reach = 2 * math.tan(math.radians(HALF_FOV_H_DEGREES))  # the picture's width, one meter in front of the lens
+    left = (0.5 - face["x"] - face["width"] / 2) * reach
+    up = (0.5 - face["y"] - face["height"] / 2) * reach * tall
+    return {
+        "left_degrees": round(math.degrees(math.atan(left))),
+        "up_degrees": round(math.degrees(math.atan(up))),
+        "width": round(face["width"], 2),
+    }
+
+
+def head_pose(around: dict) -> dict:
+    """Where the head points, as `move_head` takes it. robot-head doesn't know after the gamepad has moved it."""
+    pointing = part(around, "head", "head", "pointing").get("pointing")
+    if not pointing:
+        return {"available": False}
+    pan, roll, tilt = pointing
+    return {"available": True, "left_degrees": round(-pan), "up_degrees": round(tilt), "roll_degrees": round(roll)}
 
 
 def sensor_reading(reading: dict) -> dict:
@@ -560,8 +695,13 @@ def where_am_i(around: dict | None) -> dict:
         return {"ok": False, "error": "nav_unavailable"}
     places, pose = nav["places"] or {}, nav["pose"]
     output = {
-        "ok": True, "mode": nav["mode"], "map": nav["map"], "localized": nav["localized"] is True, "pose": pose,
-        "places_on_map": places_on_map(places, nav["map"]), "at_place": None, "nearest_place": None,
+        "ok": True, "mode": nav["mode"], "map": nav["map"], "localized": nav["localized"] is True,
+        "position": pose and {"x": round(pose["x"], 2), "y": round(pose["y"], 2), "heading_degrees": round(math.degrees(pose["yaw"]))},
+        "places_on_map": [
+            {"name": name, "x": round(places[name]["x"], 2), "y": round(places[name]["y"], 2)}
+            for name in places_on_map(places, nav["map"])
+        ],
+        "at_place": None, "nearest_place": None,
     }
     if nav["mode"] == "mapping":
         output["note"] = "building a new map; save it before saving places"

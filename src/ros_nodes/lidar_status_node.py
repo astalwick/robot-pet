@@ -42,6 +42,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 
+from control.safety_gate import scan_sectors
 from lib.log import setup_logging
 from telemetry.messages import lidar_update
 from telemetry.paths import DEFAULT_PUBLISH_SOCKET, DEFAULT_SUBSCRIBE_SOCKET
@@ -77,6 +78,7 @@ class LidarStatusNode(Node):
         self.scan_times: deque[float] = deque(maxlen=20)
         self.points: int | None = None
         self.valid_points: int | None = None
+        self.last_scan: LaserScan | None = None
         self.diagnostics: list[dict] = []
         self.diagnostics_time: float | None = None
         self.lidar_active = False
@@ -110,6 +112,7 @@ class LidarStatusNode(Node):
 
     def on_scan(self, scan: LaserScan) -> None:
         self.scan_times.append(time.monotonic())
+        self.last_scan = scan
         self.points = len(scan.ranges)
         self.valid_points = sum(1 for distance in scan.ranges if scan.range_min <= distance <= scan.range_max)
 
@@ -192,6 +195,7 @@ class LidarStatusNode(Node):
             self.driver_state = None
             self.lidar_active = False
         now = time.monotonic()
+        scan = self.last_scan
         scan_hz = None
         if len(self.scan_times) >= 2:
             scan_hz = (len(self.scan_times) - 1) / (self.scan_times[-1] - self.scan_times[0])
@@ -206,6 +210,7 @@ class LidarStatusNode(Node):
             valid_points=self.valid_points,
             diagnostics=self.diagnostics,
             diagnostics_age_seconds=now - self.diagnostics_time if self.diagnostics_time is not None else None,
+            nearest_meters=scan and scan_sectors(scan.ranges, scan.angle_min, scan.angle_increment, scan.range_min, scan.range_max),
         )
         publish_message(self.telemetry_socket, message)
 

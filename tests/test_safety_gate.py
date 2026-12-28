@@ -15,6 +15,7 @@ from control.safety_gate import (
     evaluate_safety,
     is_forward_motion,
     scan_clearances,
+    scan_sectors,
 )
 
 LIDAR_CONFIG = SensorsConfig(
@@ -131,6 +132,16 @@ class SafetyGateTest(unittest.TestCase):
         behind = one_return(1.0, math.pi)
         self.assertIsNone(behind.forward_m)
         self.assertAlmostEqual(behind.rear_m, 0.908)
+
+    def test_scan_sectors_give_the_nearest_thing_each_way_from_the_middle_of_the_axle(self):
+        # the laser sits 192 mm behind the axle. Four returns: ahead twice, to the left, and behind
+        ahead, left, behind = 0.0, math.pi / 2, math.pi
+        sectors = scan_sectors([2.0, 1.0, 1.0, 1.0], 0.0, 0.0, 0.15, 12.0)
+        self.assertEqual(sectors, [0.81] + [None] * 11)
+        self.assertEqual(scan_sectors([1.0], left, 0.0, 0.15, 12.0)[3], 1.02)     # the direction 90 degrees to the left
+        self.assertEqual(scan_sectors([1.0], behind, 0.0, 0.15, 12.0)[6], 1.19)
+        # inside the body, and out of range
+        self.assertEqual(scan_sectors([0.2, math.inf], ahead, 0.0, 0.15, 12.0), [None] * 12)
 
     def test_scan_clearances_ignores_points_beside_and_inside_the_body(self):
         self.assertEqual(one_return(0.5, math.pi / 2), Clearances(None, None))

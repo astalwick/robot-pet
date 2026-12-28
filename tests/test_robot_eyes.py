@@ -6,10 +6,11 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from robot_eyes import Eyes, answer, serve
+from robot_eyes import Eyes, answer, rest, serve
 from telemetry.socket_client import publish_message, send_voice_command
 
 
@@ -35,7 +36,7 @@ class FakePort:
         self.commands.append(command)
         if len(self.commands) == 1:
             return
-        if command in ("happy", "sad"):
+        if command in ("happy", "sad", "neutral"):
             self.state["expression"] = command
         elif command.startswith("talking"):
             self.state["talking"] = command == "talking on"
@@ -95,6 +96,26 @@ class RobotEyesTest(unittest.TestCase):
         for line in (b"", b"happy\n", b"[]\n", b"{}\n", b'{"cmd": 5}\n', b'{"cmd": "happy\\nsad"}\n'):
             self.assertFalse(answer(self.eyes, line)["ok"], line)
         self.assertEqual(self.port.commands, [])
+
+    def test_an_expression_given_some_seconds_goes_back_to_neutral_when_they_are_up(self):
+        with mock.patch("robot_eyes.time.monotonic", return_value=100.0) as clock:
+            self.assertEqual(answer(self.eyes, b'{"cmd": "happy", "for_seconds": 20}')["expression"], "happy")
+            answer(self.eyes, b'{"cmd": "talking on"}')     # not an expression, so the seconds still count
+            clock.return_value = 119.0
+            rest(self.eyes)
+            self.assertEqual(self.port.state["expression"], "happy")
+            clock.return_value = 120.0
+            rest(self.eyes)
+            self.assertEqual(self.port.state["expression"], "neutral")
+
+    def test_a_later_expression_without_seconds_stays(self):
+        with mock.patch("robot_eyes.time.monotonic", return_value=100.0) as clock:
+            answer(self.eyes, b'{"cmd": "happy", "for_seconds": 20}')
+            answer(self.eyes, b'{"cmd": "sad", "for_seconds": null}')
+            clock.return_value = 500.0
+            rest(self.eyes)
+        self.assertEqual(self.port.state["expression"], "sad")
+        self.assertFalse(answer(self.eyes, b'{"cmd": "happy", "for_seconds": "long"}')["ok"])
 
     def test_answers_over_the_socket(self):
         with tempfile.TemporaryDirectory() as folder:

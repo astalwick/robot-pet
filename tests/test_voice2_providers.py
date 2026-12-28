@@ -30,7 +30,7 @@ from voice2.conversation import CATCH_UP, HANDLED, Request
 from voice2.speaker import Speaker
 from voice2.usage import UsageTotals
 from voice2_sim import (
-    ENDS, FIXTURES, FakeFlash, FakeModel, FakeScribe, FakeSoundDevice, called, captured, mic, said, searched, tone,
+    ENDS, FIXTURES, FakeFlash, FakeModel, FakeScribe, FakeSoundDevice, called, captured, mic, said, searched, to_place, tone,
 )
 
 SECOND = 32000  # bytes of 16 kHz mono PCM
@@ -717,7 +717,7 @@ class JudgmentConversationTest(ChainCase):
     async def test_the_eight_steps(self):
         search_done = asyncio.Event()
         self.audio.finish.clear()
-        self.answer("kitchen", said("On my way.") + called("navigate_to", '{"place": "kitchen"}'), [],
+        self.answer("kitchen", said("On my way.") + called("navigate_to", to_place("kitchen")), [],
                     called("stay_quiet"))
         self.answer("weather", searched("Let me check the weather.", "Minus two and cloudy.", search_done))
         self.answer("Hang on", said("Sure, what is it?"))

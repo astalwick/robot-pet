@@ -76,6 +76,7 @@ TIMELINE_SECS = 30.0
 REMEMBER_SECS = 600.0       # a wake this soon after a session carries on the same conversation
 # Without it, something asked just before the end looks like a question still waiting for its answer.
 WOKEN_AGAIN = "[you went to sleep, and the person woke you again. Nothing asked before this is still being done]"
+WOKEN_BY_TIMER = "[you went to sleep, and a timer you set woke you. Nothing asked before this is still being done]"
 
 log = setup_logging("robot-voice2")
 
@@ -182,6 +183,7 @@ class RobotVoice2Service:
         self.conversation: Conversation | None = None       # the session under way
         self.record: list[str] = []                         # what was said and done, kept from one session to the next
         self.session_ended_at = 0.0
+        self.timers: list[dict] = []                        # set by the model, and kept here so they outlive its session
         self.talk_now = asyncio.Event()
         self.end_now = asyncio.Event()
 
@@ -276,7 +278,7 @@ class RobotVoice2Service:
             await audio.stop_io()
 
     async def wait_for_wake(self, audio) -> list[bytes]:
-        """Wait for the wake word or the dashboard's talk now. Returns the mic audio around the wake word, if that was it."""
+        """Wait for the wake word, the dashboard's talk now, or a timer. Returns the mic audio around the wake word, if that was it."""
         recent: deque[bytes] = deque(maxlen=WAKE_CLIP_FRAMES)
         self.talk_now.clear()
         self.armed = True
@@ -284,7 +286,7 @@ class RobotVoice2Service:
             async with aclosing(audio.mic_frames(queue_size=WAKE_MIC_QUEUE_SIZE, warn_on_drop=False)) as frames:
                 async for frame in frames:
                     recent.append(frame)
-                    if self.talk_now.is_set():
+                    if self.talk_now.is_set() or self.timer_went_off():
                         return []
                     if self.detector.check(frame):
                         speech = self.detector.speech_score(list(recent))
@@ -313,11 +315,12 @@ class RobotVoice2Service:
         if time.monotonic() - self.session_ended_at > REMEMBER_SECS:
             self.record = []
         if self.record:
-            self.record.append(WOKEN_AGAIN)
+            self.record.append(WOKEN_BY_TIMER if self.timer_went_off() else WOKEN_AGAIN)
         speaker = Speaker(audio, self.synthesize)
         speaker.record = self.record
         wheels = Wheels(events, self.motion_socket, self.nav_socket)
         conversation = Conversation(events, speaker, wheels, None)
+        conversation.timers = self.timers
         run_tool = functools.partial(tools.run, conversation, session_over, self.direction)
         conversation.think = functools.partial(self.think, conversation, client, run_tool)
         self.conversation = conversation
@@ -330,6 +333,7 @@ class RobotVoice2Service:
                                               self.config.vad_silence_threshold_secs, self.usage, wake_audio,
                                               scribe.UPLOAD_RMS_MIN * self.config.mic_board_gain / 10)),
             asyncio.create_task(self.pass_on(heard, events)),
+            asyncio.create_task(self.ring_timers(events)),
             asyncio.create_task(self.wait_for_end(conversation, session_over)),
         ]
         idle = False
@@ -381,6 +385,17 @@ class RobotVoice2Service:
             if self.config.record_conversations:
                 self.recording.note(*event)
             events.put_nowait(event)
+
+    def timer_went_off(self) -> bool:
+        return any(timer["rings_at"] <= time.time() for timer in self.timers)
+
+    async def ring_timers(self, events: asyncio.Queue) -> None:
+        """Tell the conversation of each timer as it goes off, and at its start of any that woke the robot for it."""
+        while True:
+            for timer in [timer for timer in self.timers if timer["rings_at"] <= time.time()]:
+                self.timers.remove(timer)
+                events.put_nowait(("timer", timer["note"], time.monotonic()))
+            await asyncio.sleep(LOOK_SECS)
 
     async def wait_for_end(self, conversation: Conversation, session_over: asyncio.Event) -> str:
         """Return why the session should end, once it should. It never goes idle while a request is still under way."""

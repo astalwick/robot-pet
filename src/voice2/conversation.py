@@ -33,6 +33,8 @@ MORE_TO_DO = (
     "changes the plan, update the list and begin the next task in this same reply."
 )
 ABOUT_TO_SAY = "You are saying this now, or are about to: “{}”"
+TIMER = "A timer you set has gone off. Its note: “{}”"
+TIMER_WENT_OFF = "[a timer you set went off, with the note “{}”. It has a request of its own, which answers it]"
 
 CATCH_UP = (
     "While you were working, this happened. Anything asked here is being handled by its own request: "
@@ -66,6 +68,7 @@ class Conversation:
         self.think = think      # think(request, model_input) runs the request's chain until the model is done
         self.record = speaker.record    # one record of the room: the person's words are written here, the robot's in the speaker
         self.todos: list[dict] = []                         # what is still to be done, in order. Every model call is shown it
+        self.timers: list[dict] = []                        # each a note and when it rings. The service's own list, kept past the session
         self.requests: list[Request] = []                   # oldest first: one conversation is one session
         self.news: list[tuple[Request, str]] = []           # work that ended while the person was speaking
 
@@ -83,6 +86,8 @@ class Conversation:
                     self.person_done()
                 case "work_ended":
                     self.on_work_ended(*details)
+                case "timer":
+                    self.on_timer(*details)
 
     def on_partial(self, text: str, heard_at: float, loud: bool) -> None:
         """The person is part-way through saying something. The robot stops talking for them."""
@@ -118,6 +123,16 @@ class Conversation:
             request.seen = len(self.record)     # its own words are not news to it
             self.requests.append(request)
         self.person_done()
+
+    def on_timer(self, note: str, rang_at: float) -> None:
+        """A timer the model set has gone off. Nobody asked for anything just now, so the news begins a request of its own."""
+        request = Request(rang_at, TIMER.format(note), place=len(self.record))
+        model_input = self.input_for(request)
+        model_input[-1]["role"] = "system"      # it is news, not something the person said
+        request.task = asyncio.create_task(self.think(request, model_input))
+        self.record.append(TIMER_WENT_OFF.format(note))
+        request.seen = len(self.record)
+        self.requests.append(request)
 
     def on_work_ended(self, request: Request, outcome: str, by_person: bool) -> None:
         """Work that ended by itself goes back to its chain. Work the person ended is only recorded."""
@@ -157,7 +172,7 @@ class Conversation:
         being_done = [earlier.place for earlier in self.requests if not earlier.task.done()]
         model_input = []
         for place, entry in list(enumerate(self.record))[-CONTEXT_ENTRIES:]:
-            if place in being_done:
+            if place in being_done and entry.startswith("Person: "):
                 model_input.append({"role": "system", "content": BEING_DONE.format(entry.removeprefix("Person: "))})
             elif entry.startswith("Person: "):
                 model_input.append({"role": "user", "content": entry.removeprefix("Person: ")})

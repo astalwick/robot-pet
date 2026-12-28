@@ -32,6 +32,7 @@ class FakeMotor:
         self.positions = deque()
         self.last_position = (0, 0)
         self.position_calls = 0
+        self.let_go_with = []
 
     def set_wheel_speeds(self, left_qpps, right_qpps):
         self.commands.append((left_qpps, right_qpps))
@@ -62,7 +63,10 @@ class FakeMotor:
         pass
 
     def cleanup(self):
-        pass
+        self.let_go_with.append("cleanup")
+
+    def close(self):
+        self.let_go_with.append("close")
 
 
 def drive_wheels(runner, left_qpps, right_qpps):
@@ -862,6 +866,40 @@ class RobotMotionTest(unittest.TestCase):
             runner._telemetry_subscribe_loop()
 
         self.assertTrue(runner._rail_on)
+
+    def test_a_board_whose_rail_went_off_is_let_go_without_another_word(self):
+        # Each command to a board without power blocks for two seconds.
+        motor = FakeMotor()
+        current_time = 0.0
+        sleeps = 0
+
+        def sleep(_seconds):
+            nonlocal current_time, sleeps
+            sleeps += 1
+            current_time += 0.1
+            if sleeps == 10:
+                runner._rail_on = False
+            if sleeps == 15:
+                runner.request_stop()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runner = MotionRunner(
+                MotionConfig(
+                    loop_interval=0.05,
+                    telemetry_subscribe_socket=os.path.join(tmpdir, "sub.sock"),
+                    motion_intent_socket=os.path.join(tmpdir, "intent.sock"),
+                ),
+                motor_factory=lambda: motor,
+                sleep=sleep,
+                clock=lambda: current_time,
+                telemetry_publisher=lambda *_args: True,
+            )
+            runner._rail_on = True
+
+            runner.run_forever()
+
+        self.assertEqual(motor.commands, [(0, 0)])  # only the check that the board answers, at the start
+        self.assertEqual(motor.let_go_with, ["close"])
 
     def test_idle_motor_loop_stays_open_while_the_rail_is_on(self):
         motor = FakeMotor()

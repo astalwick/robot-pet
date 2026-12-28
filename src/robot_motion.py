@@ -153,6 +153,10 @@ class MotionRunner:
         # RoboClaw open so the first stick move drives, and so the lidar (which
         # waits for roboclaw_ready) only spins when the board really has power.
         self._rail_on = False
+        # The motor loop let the board go because the rail went off. The wheels were
+        # already released, and each further word to a board without power is two
+        # seconds of waiting, so it is closed without one.
+        self._rail_went_off = False
 
         self._drive_lock = threading.Lock()
         # /cmd_vel, fed by motion_node.py; DRIVE_COMMAND_STALE_SECONDS is the deadman.
@@ -232,7 +236,10 @@ class MotionRunner:
                     intent_failure = "roboclaw_connection_lost"
                     log.warning("RoboClaw connection lost; reconnecting: %s", exc)
                 finally:
-                    motor.cleanup()
+                    if self._rail_went_off:
+                        motor.close()
+                    else:
+                        motor.cleanup()
                 # Leaving the motor loop invalidates a mid-flight intent's encoder
                 # baseline and yaw accumulation. Fail it with the actual cause
                 # instead of replaying it from scratch after reconnecting.
@@ -422,6 +429,7 @@ class MotionRunner:
         # A reconnect may hand back a RoboClaw that rebooted and reset its
         # encoder counters, so re-baseline odometry against the fresh counts.
         self._invalidate_odometry_baseline()
+        self._rail_went_off = False
         self._set_drive_state("driving")
 
         while not self.stop_requested:
@@ -474,6 +482,7 @@ class MotionRunner:
                     elif idle_released and not self._rail_on:
                         # the rail is off and nothing asks for the wheels: let the board go
                         # (the waiting loop reports roboclaw_ready False straight away)
+                        self._rail_went_off = True
                         break
                     elif idle_released and now >= next_telemetry:
                         # Idle with the rail on: keep the board open so the first stick
@@ -580,7 +589,8 @@ class MotionRunner:
 
             self._sleep_until_next_tick(cycle_started)
 
-        self._set_wheel_speeds(motor, 0, 0, record=False)
+        if not self._rail_went_off:
+            self._set_wheel_speeds(motor, 0, 0, record=False)
         self._reset_slew()
         self._odometry_twist = MotionCommand(0.0, 0.0)
         self._set_drive_state("stopped", stop_reason)

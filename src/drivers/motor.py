@@ -203,4 +203,8 @@ class MotorDriver:
     def cleanup(self):
         """Stop motors and release resources."""
         self.stop()
+        self.close()
+
+    def close(self):
+        """Release the serial port without a word to the board: for one that has lost its power."""
         self.controller.close()

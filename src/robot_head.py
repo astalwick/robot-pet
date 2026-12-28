@@ -160,16 +160,18 @@ class Head:
         self.poses = []
         self.holding = True
         self.rest_at = self.clock() + HOLD_SECONDS
-        give_up_at = self.clock() + POWER_SECONDS
+        asked_at = self.clock()
         while True:
             try:
                 angles = self.driver.angles()
                 break
             except OSError:
-                if self.clock() >= give_up_at:
+                if self.clock() >= asked_at + POWER_SECONDS:
                     raise
             self.report()   # this is what asks for the power
             self.sleep(TICK_SECONDS)
+        if self.clock() - asked_at >= TICK_SECONDS:     # they were off, so this is how long power-up takes
+            log.info("the servos answered %.2f s after their power was asked for", self.clock() - asked_at)
         if self.pointing is None:   # the gamepad left it here, so this is where it looks
             self.gaze = [angles[PAN], angles[TILT]]
         self.pointing = angles

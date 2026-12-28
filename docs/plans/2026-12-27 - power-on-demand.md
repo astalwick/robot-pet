@@ -15,7 +15,7 @@ it does today. Nothing is on because a controller happens to be connected.
   `gamepad_connected`, with the controller connected throughout. Probably the
   gamepad's hub message going stale for a moment. Not confirmed.
 
-## Measured on 2026-12-27 (robot logs)
+## Measured on 2026-12-27 (robot logs) and 2026-12-28 (live)
 
 | Step | Time | Note |
 |---|---|---|
@@ -23,7 +23,10 @@ it does today. Nothing is on because a controller happens to be connected.
 | Board answers → lidar told to start | 0.5–0.9 s | robot-lidar-status's 0.5 s timer |
 | Lidar started → scans arriving | 2–3 s | Inferred from when Nav2 resumes |
 | Voice move asked → rail on, from cold | 3.1 s | One sample. See phase 3 |
-| Rail on → head servos answer | not measured | `robot_head.py` allows 3 s |
+| Rail on → head servos answer | not measured | `robot_head.py` allows 3 s. It now logs the wait |
+| Lidar on, from the Pi battery | +2.6 W | 7.8 W off, 10.4 W on, 7.7 W off again. A third more |
+| Controller lying still | turn 0.31 deg/s, jolt 0.003 g | 20 s. At most 0.37 and 0.004 |
+| Controller's gyro at rest | reads 1.5 deg/s | So "moving" is judged by change, not by the reading |
 
 ## The rule
 
@@ -65,22 +68,30 @@ dashboard's manual lidar button stay as they are.
 
 ### Phase 1 - Measure
 
-Nothing changes on the robot.
+Nothing changes in how the robot behaves.
 
-- `scripts/diagnostics/controller-motion.py`: print what the DualSense motion
-  sensors report on a table, on a sofa someone sits down on, and in a hand
-  held still. Pick the "it's moving" threshold from that.
-- Log how long `Head.wake` waits for the servos, and read a few.
-- Pi current on the dashboard with the lidar on and off, and the same for the
-  LiPo with the rail on and idle. These say what the plan saves.
-
-Arlen verifies: the threshold separates "on the table" from "in my hand" with
-room to spare.
+- Done: `scripts/diagnostics/controller-motion.py` prints, each second, how
+  much the controller's turning speed and the pull on it changed. Lying still
+  is in the table above.
+- Done: the lidar's draw, in the table above.
+- Written, not yet on the robot: `Head.wake` logs how long the servos took to
+  answer when they had to be powered first.
+- Decided: the controller is moving when its turning speed changes by more
+  than 2 deg/s within a second. That is six times what it reads lying still.
+  A hand only has to cross it once a minute to keep things on. Phase 2's
+  "hold it for two minutes" check is the test.
+- Later: the head's wake time. Once phase 2 is on the robot the rail is off
+  when idle, so any nod writes the line.
+- Dropped: the LiPo's draw with the rail on and idle. The motor board reports
+  motor current only, so it needs a meter in the line.
+- Dropped: a sofa reading. A wake from sitting down beside the controller is
+  fine.
 
 ### Phase 2 - Rail and lidar follow demand
 
 - `drivers/controller.py`: keep the motion readings instead of throwing them
-  away, and say whether the controller is moving.
+  away, and say whether the controller is moving (the 2 deg/s rule from
+  phase 1).
 - `gamepad_teleop.py`: publish `in_use` in the gamepad message, at once when it
   changes and every 0.5 s as now. It stays true for 2 s after the last input.
 - `robot_battery.py`: `gamepad_connected` is no longer a reason; `in_use` is.
@@ -102,8 +113,10 @@ Arlen verifies:
 
 - `robot_motion.py` tries the motor board before it has asked for the rail,
   and cannot publish while it is trying. A failed try blocks about 2 s, then
-  sleeps 1 s. That matches the 3.1 s sample. Confirm it first. Then: publish
-  the request before trying, and don't try while the rail is off.
+  sleeps 1 s. That matches the 3.1 s sample. Seen live on 2026-12-28 with the
+  board unpowered: a try every 3.0 s, and the hub called robot-motion stale in
+  28 of 40 snapshots. So: publish the request before trying, and don't try
+  while the rail is off.
 - After the rail comes on, retry the board every 0.2 s for the first few
   seconds, not every 1 s.
 - `robot-lidar-status` acts when the hub message arrives, not on its 0.5 s
@@ -115,6 +128,9 @@ Arlen verifies: from idle, a stick push drives almost at once. With the pick-up
 wake it should already be awake.
 
 ### Phase 4 - A voice move waits for the lidar
+
+Only voice moves wait. A controller move never does: until scans arrive it is
+gated as if the lidar were unplugged, as today.
 
 - A voice move that drives forward or back does not start until scans are
   arriving. A turn in place starts at once: the safety gate never blocks turns.
@@ -145,9 +161,9 @@ and one press of the PS button reconnects it.
   still cover cliffs and low things ahead. Reversing has no cover for up to
   3 s. Accepted: a person is driving.
 - **Voice, first straight move after idle.** About 3 s of waiting.
-- **A controller that keeps moving keeps Bloop awake:** in a bag, or on a sofa
-  with someone on it. The threshold from phase 1 should handle the sofa. If it
-  doesn't, cap how long motion alone can hold things on.
+- **A controller that moves wakes Bloop,** whoever moved it: sitting down
+  beside it on the sofa, or carrying it in a bag. Accepted. It costs a minute
+  of rail and lidar each time.
 
 ## Not doing
 

@@ -38,20 +38,29 @@ bumper
 
 ---
 
-Forward ToF boards: Adafruit VL53L1X 3967, 25.5 wide x 17.5 tall per Adafruit, 4 thick with the sensor chip (measured), standing upright (measured 2026-10-26):
-- the two side boards stand on round posts 6.7 thick; their top edges are 60 above the platform top (133 off the floor), so the board centres, where the chips sit, are about 124 off the floor (`z = 0.124`)
-- the side posts are mirrored: each post centre is 24 in from its side of the frame (y = ±112) and 88 behind the frame front (x = -64), in line with the IMU post on the left
-- each side board is 2 thick and centred on its post; the sensor chip adds 2, so the chip face is 3 ahead of the post centre (x = -61); the two connectors stick out about 1 past the chip
-- the centre board is clipped to the camera post below the camera; its top edge is 46 above the platform top (119 off the floor), so its centre is about 110 off the floor (`z = 0.110`)
-- the back of the centre board is 16.5 behind the frame front (x = +7.5), so its chip face is 12.5 behind the frame front (x = +11.5)
+Forward ToF boards: Adafruit VL53L1X 3967 (2026-12-27, on their new printed mounts; from the mounts' CAD models and Adafruit's board file, not a ruler):
+- the board is 25.4 wide x 17.78 tall and 1.6 thick; the chip is 4.9 x 2.5 x 1.56, in the middle of the board, long side up and down
+- every position below is the middle of the chip's top face; the laser's window is 1.5 from that middle toward the board's row of pin holes and the receiving lens 1.5 the other way (which edge is up is not in the model)
+- the side boards stand on printed posts with the lower edge on a shelf 26.5 above the frame top: chip 108.4 off the floor (`z = 0.1084`), 24 in from each side of the frame (`y = ±0.112`)
+- a side board's back is 62.6 behind the axle, so the chip's face is 59.4 behind it (`x = -0.0594`), 110.4 behind the bumper face
+- the centre board hangs on the front of the head's base, on four rods through its holes: chip 99 off the floor (`z = 0.099`), on the centreline
+- the centre board's back is 29 ahead of the axle, so the chip's face is 32.2 ahead of it (`x = +0.0322`), 18.8 behind the bumper face
 
-Downward facing cliff ToF sensors (measured):
-Blue VL53L0X boards with a white JST plug, 20 x 20, 9 thick including the plug (measured 2026-10-26; not the Adafruit 3317 the doc used to guess; the size matches Seeed's Grove boards)
-67mm off the ground (`z = 0.067`); the top of the tilted board is 77 off the floor (measured 2026-10-26), which puts the board's centre at about 66, so the two agree
-128mm off center, left and right (`cliff_left y = +0.128`, `cliff_right y = -0.128`)
+Forward ToF boards before the rebuild (measured 2026-10-26), kept as history:
+- side boards on round posts: chip faces at x = -61, y = ±112, about 124 off the floor
+- centre board clipped to the camera post: chip face at x = +11.5, about 110 off the floor
+
+Downward facing cliff ToF sensors (2026-12-27, from the bumper's own model `Final Bumper.stl` and Seeed's board file; they did not move in the rebuild):
+Blue Seeed Grove VL53L0X boards with a white plug, 20 x 20, 9 thick including the plug; the chip is in the middle of the board, on the face away from the plug
+each board is screwed behind a slanted plate on the bumper's end and the chip looks out through a 6 x 3.5 window in it; the two screws are 10 either side of the chip
+the positions are the middle of the chip's top face; its two windows are 1.5 either side of that, along the line between the screws
+68.5mm off the ground (`z = 0.0685`): 21 above the middle of the bumper bar, which is 47.5 up
+121mm off center, left and right (`cliff_left y = +0.121`, `cliff_right y = -0.121`)
 angled 35 degrees downward (`pitch = +0.611 rad`; positive pitch is nose-down in a z-up frame)
-mounted at the leading edge — top edge sits ~9mm forward of the bumper (`x ≈ +0.060`)
+1mm ahead of the bumper face (`x = +0.052`)
 left and right only; there is no center cliff sensor
+the October ruler figures were x = +0.060, y = ±0.128, z = 0.067; the slanted plate's top edge is 76.4 off the floor in the model and was measured at 77
+when the new front bumper is fitted they move 6 forward and 8 down
 
 ---
 
@@ -128,10 +137,12 @@ Power switch (rocker switch zip-tied to the outside of the rear-left corner; mea
 - with its wire connectors, reaches 72 forward of the platform rear along the left side (x = -144)
 - runs the full height of the frame, 24.5 to 73 off the floor (the zip tie holds it a little crooked)
 
-IMU (Adafruit BNO085 board 4754, 25.6 x 22.7 x 4.6 per Adafruit, standing upright on a post; measured 2026-10-26, not modelled yet):
-- centre 88.2 forward of the platform rear (x = -127.8)
-- centre 24 in from the platform's left edge (y = +112)
-- top of the board 62.5 above the platform top, 135.5 off the floor, so the board centre is about 124 up (`z = 0.124`)
+IMU (Adafruit BNO085 board 4754; 2026-12-27, on its new printed post; from the post's CAD model and Adafruit's board file, not a ruler):
+- the board stands upright along the robot, 25.4 long x 22.86 tall, with its back against the post and the chip facing the robot's right
+- the chip's x points backward, y down and z right; the row of pin holes marked BT to CS is the lower one
+- chip middle 127.8 behind the axle (`x = -0.1278`), 112.2 left of the centreline (`y = +0.1122`)
+- the board's lower edge is 21.3 above the frame top and the chip is 0.8 below the board's middle: 104.9 off the floor (`z = 0.1049`)
+- before the rebuild (measured 2026-10-26) the board stood across the robot at x = -127.8, y = +112, about 124 off the floor
 
 Lidar: RPLidar A1M8, 98.5 x 70 footprint per the datasheet, 55 tall measured; top at 205 and scan plane at 196, as measured above. It sits on a
 3D-printed stand, top at 150, that will be replaced (model uses a 50 x 50 stand-in).

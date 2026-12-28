@@ -133,6 +133,25 @@ class ImuDriverReadTest(unittest.TestCase):
         self.assertFalse(reading.ok)
         self.assertIsNone(reading.yaw_degrees)
 
+    def test_read_reports_nose_up_and_left_side_up_as_positive(self):
+        # The chip's x points backward, y down and z right, and it reports gravity
+        # along up: nose up tips that toward -x, left side up toward -z.
+        class NoseUp:
+            game_quaternion = z_rotation(0)
+            gravity = (-math.sin(math.radians(10)), -math.cos(math.radians(10)), 0.0)
+
+        class LeftSideUp:
+            game_quaternion = z_rotation(0)
+            gravity = (0.0, -math.cos(math.radians(5)), -math.sin(math.radians(5)))
+
+        nose_up = self._make_driver(NoseUp()).read(timeout=0.0)
+        left_side_up = self._make_driver(LeftSideUp()).read(timeout=0.0)
+
+        self.assertAlmostEqual(nose_up.pitch_degrees, 10.0)
+        self.assertAlmostEqual(nose_up.roll_degrees, 0.0)
+        self.assertAlmostEqual(left_side_up.roll_degrees, 5.0)
+        self.assertAlmostEqual(left_side_up.pitch_degrees, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

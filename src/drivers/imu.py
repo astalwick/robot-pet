@@ -242,13 +242,14 @@ class ImuDriver:
             )
             # Yaw comes from the drift-free game rotation vector; pitch/roll come
             # from the gravity vector. This axis wiring is specific to how the
-            # BNO085 is currently mounted -- a different mounting means changing
-            # which components map to yaw/pitch/roll here (and recalibrating the
-            # zero_* references).
+            # BNO085 is mounted (since 2026-12-27: upright with the chip facing the
+            # robot's right, so its x points backward, y down and z right) -- a
+            # different mounting means changing which components map to
+            # yaw/pitch/roll here (and recalibrating the zero_* references).
             return ImuReading(
                 yaw_degrees=-sensor_y,
-                pitch_degrees=gravity_x,
-                roll_degrees=gravity_z,
+                pitch_degrees=-gravity_z,
+                roll_degrees=gravity_x,
                 ok=True,
             )
         except (RuntimeError, ValueError, OSError):

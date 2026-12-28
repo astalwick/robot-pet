@@ -73,16 +73,26 @@ class SensorMount:
 
 CLIFF_DOWN_PITCH = math.radians(35)
 
-# Forward VL53L1X ToFs look straight ahead; x is the sensor chip's face (measured
-# 2026-10-26). The side sensors stand on posts 24 mm in from the frame sides, 112 mm
-# behind the bumper (so they land behind the axle); the center one is 39.5 mm behind.
-# Cliff VL53L0X ToFs sit on the bumper ends, angled down toward the floor.
+# Each ToF's pose is the middle of its chip's top face, worked out on 2026-12-27
+# from the printed mounts' CAD models and the boards' design files, not a ruler.
+# The chip sits in the middle of its board, with its two windows (laser out,
+# light back in) 1.5 mm either side of that middle.
+#
+# Forward VL53L1X ToFs (Adafruit 3967) look straight ahead. The side boards stand
+# on printed posts, 24 mm in from the frame sides and 110.4 mm behind the bumper
+# face (so they land behind the axle). The center board hangs on the front of the
+# head's base, 18.8 mm behind the bumper face.
+#
+# Cliff VL53L0X ToFs (Seeed Grove) are screwed behind the slanted plates on the
+# bumper ends and look through a window in them, 35 degrees down. From the
+# bumper's own model; the October ruler said 8 mm further forward and 7 mm
+# further out.
 SENSOR_MOUNTS: tuple[SensorMount, ...] = (
-    SensorMount("forward_left", x=-0.061, y=0.112, z=0.124),
-    SensorMount("forward_center", x=0.0115, y=0.0, z=0.110),
-    SensorMount("forward_right", x=-0.061, y=-0.112, z=0.124),
-    SensorMount("cliff_left", x=0.060, y=0.128, z=0.067, pitch=CLIFF_DOWN_PITCH),
-    SensorMount("cliff_right", x=0.060, y=-0.128, z=0.067, pitch=CLIFF_DOWN_PITCH),
+    SensorMount("forward_left", x=-0.0594, y=0.112, z=0.1084),
+    SensorMount("forward_center", x=0.0322, y=0.0, z=0.099),
+    SensorMount("forward_right", x=-0.0594, y=-0.112, z=0.1084),
+    SensorMount("cliff_left", x=0.052, y=0.121, z=0.0685, pitch=CLIFF_DOWN_PITCH),
+    SensorMount("cliff_right", x=0.052, y=-0.121, z=0.0685, pitch=CLIFF_DOWN_PITCH),
 )
 
 # RPLidar A1 on its bridge over the rear channel, from the body's CAD model
@@ -94,8 +104,10 @@ SENSOR_MOUNTS: tuple[SensorMount, ...] = (
 # forward (yaw 0). It reads the neck at 2 degrees, not 0; why is not known yet.
 LIDAR_MOUNT = SensorMount("laser", x=-0.192, y=0.0, z=0.170)
 
-# BNO085 board (Adafruit 4754, 25.6 x 22.7 mm) standing upright on a post near the
-# rear-left of the deck, measured 2026-10-26: centre 88.2 mm forward of the
-# platform rear and 24 mm in from the left edge of the 272 mm frame, board top 135.5 mm above the
-# floor, so the board centre is about 124 mm up.
-IMU_MOUNT = SensorMount("imu_link", x=-0.1278, y=0.112, z=0.124)
+# BNO085 board (Adafruit 4754) standing upright on a printed post near the
+# rear-left of the deck, its chip facing the robot's right. The pose is the middle
+# of the chip, from the post's CAD model and the board's design file (2026-12-27):
+# 127.8 mm behind the axle, 112.2 mm left of the centreline and 104.9 mm above the
+# floor (the chip sits 0.8 mm below the board's middle). How the chip's axes map
+# to yaw, pitch and roll is in drivers/imu.py.
+IMU_MOUNT = SensorMount("imu_link", x=-0.1278, y=0.1122, z=0.1049)

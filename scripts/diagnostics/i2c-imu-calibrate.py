@@ -176,8 +176,8 @@ def main():
                 zero_gravity, read_bno085_gravity(sensor)
             )
             turn = -sensor_y
-            nose = gravity_x
-            side = gravity_z
+            nose = -gravity_z
+            side = gravity_x
             print(
                 f"turn={abs(turn):6.2f} deg "
                 f"{direction(turn, 'left ', 'right', 'still')}  "

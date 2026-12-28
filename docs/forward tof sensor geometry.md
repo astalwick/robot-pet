@@ -25,28 +25,31 @@ The VL53L1X field of view is treated as a 27 degree cone, or +/- 13.5 degrees.
 - `tan(13.5 degrees) = 0.240`
 - One straight-ahead sensor covers `y +/- 0.240D` at distance `D`.
 
-### Mounting (measured 2026-10-26, to the sensor chip's face)
+### Mounting (2026-12-27, from the CAD models, to the middle of the chip's top face)
 
 Left sensor (`forward_left`):
 
 - `y = +112 mm` (left of center)
-- `S = 112 mm` behind the front bumper  →  `x = -61 mm`
-- height `z = 124 mm`
+- `S = 110.4 mm` behind the front bumper  →  `x = -59.4 mm`
+- height `z = 108.4 mm`
 - yaw = `0 degrees`, facing straight forward
 
 Center sensor (`forward_center`):
 
 - `y = 0 mm`
-- `S = 39.5 mm` behind the front bumper  →  `x = +11.5 mm`
-- height `z = 110 mm` (lower than the side sensors)
+- `S = 18.8 mm` behind the front bumper  →  `x = +32.2 mm`
+- height `z = 99 mm` (lower than the side sensors)
 - yaw = `0 degrees`, facing straight forward
 
 Right sensor (`forward_right`):
 
 - `y = -112 mm` (right of center)
-- `S = 112 mm` behind the front bumper  →  `x = -61 mm`
-- height `z = 124 mm`
+- `S = 110.4 mm` behind the front bumper  →  `x = -59.4 mm`
+- height `z = 108.4 mm`
 - yaw = `0 degrees`, facing straight forward
+
+Before the rebuild (measured 2026-10-26) the side sensors were 124 mm up with
+`S = 112 mm`, and the center one 110 mm up with `S = 39.5 mm`.
 
 ### Horizontal coverage
 
@@ -86,9 +89,11 @@ At that range, walls should be detected cleanly. Chair legs around 2 inches wide
 
 ### Vertical clearance
 
-> Nominal-mounting analysis (side sensors at 120 mm height, 110 mm inset). The
-> measured mounting (124 mm height, 112 mm inset, bumper top now 65 mm) clears the bumper by
-> more, so the conclusion below is conservative.
+> Nominal-mounting analysis (side sensors at 120 mm height, 110 mm inset, bumper
+> top 85 mm). The side sensors are now 108.4 mm up and the bumper top is 65 mm, so
+> the cone's lower edge passes 82 mm up at the bumper, 17 mm over it. It passes
+> only 2 mm over the cliff sensors' slanted plates (76.4 mm up, 6 mm ahead of the
+> bumper face), so their plugs and wires can reach into the side sensors' view.
 
 The side sensors sit `110 mm` behind the bumper. At that inset, the cone spreads vertically by:
 

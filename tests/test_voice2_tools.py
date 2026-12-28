@@ -32,7 +32,7 @@ def marked(picture, _clearances):
 MOVE = called("move", '{"distance_meters": 1.0}')
 TURN = called("turn", '{"degrees": 90}')
 GO_TO_KITCHEN = called("navigate_to", to_place("kitchen"))
-LOOK = called("look", '{"left_degrees": 0, "up_degrees": 0}')
+LOOK = called("look")
 
 
 class ToolCase(ChainCase):
@@ -286,7 +286,7 @@ class SeeingAndFacingTest(ToolCase):
         [(caption, image)] = self.pictures(self.model.calls[1])
         self.assertIn("center 0.90 meters", caption)
         self.assertTrue(image.startswith("data:image/jpeg;base64,"))
-        self.assertEqual(self.robot.face, [("head", {"look": [0, 0, 0], "for_seconds": None})])
+        self.assertEqual(self.robot.face, [])   # the head is left alone
 
     async def test_without_a_camera_or_telemetry_the_model_is_told_so(self):
         self.robot.telemetry = None
@@ -401,12 +401,12 @@ class FaceTest(ToolCase):
                 self.assertEqual(self.result(self.model.calls[-1]), {"ok": False, "error": error})
 
     async def test_tools_called_together_all_run_in_the_order_they_were_called(self):
-        together = called("set_expression", '{"name": "curious", "seconds": null}') + called("look", '{"left_degrees": 40, "up_degrees": 0}', "call_2")
+        together = called("set_expression", '{"name": "curious", "seconds": null}') + called("move_head", '{"left_degrees": 40, "up_degrees": 0, "roll_degrees": 0, "seconds": null}', "call_2") + called("look", "{}", "call_3")
         await self.ask("What's over there?", said("Let me see.") + together, said("A plant."))
         curious = {"cmd": "curious", "for_seconds": None}
         outputs = {item["call_id"]: json.loads(item["output"]) for item in self.model.calls[-1]["input"]
                    if item.get("type") == "function_call_output"}
-        self.assertEqual(outputs, {"call_1": {"ok": True}, "call_2": {"ok": True}})
+        self.assertEqual(outputs, {"call_1": {"ok": True}, "call_2": {"ok": True, "left": 40, "up": 0, "roll": 0, "seconds": 0.0}, "call_3": {"ok": True}})
         self.assertEqual(self.robot.face, [("eyes", curious), ("head", curious), ("head", {"look": [40, 0, 0], "for_seconds": None})])
         self.assertEqual(self.audio.heard, ["Let me see.", "A plant."])
 
@@ -419,31 +419,42 @@ class FaceTest(ToolCase):
             await self.ask("And back.", called("move_head", '{"left_degrees": 0, "up_degrees": 0, "roll_degrees": 0, "seconds": null}'), said("I can't."))
         self.assertEqual(self.result(self.model.calls[-1]), {"ok": False, "error": "head_unavailable"})
 
-    async def test_a_look_with_the_head_turned_has_no_marks_and_says_which_turn_would_face_it(self):
+    async def test_a_look_takes_the_picture_where_the_head_points_and_moves_nothing(self):
         self.enterContext(mock.patch("voice2.tools.annotate_snapshot", marked))
-        await self.ask("What's on your left?", called("look", '{"left_degrees": 40, "up_degrees": -10}'), said("A plant."))
+        self.robot.telemetry["sources"]["head"] = {"stale": False}
+        self.robot.telemetry["head"] = {"pointing": [-25, 12, 40]}      # toward whoever is talking, and cocked
+        await self.ask("Do you see me?", LOOK, said("I do."))
+        self.assertEqual(self.robot.face, [])
         caption, picture = self.seen(self.model.calls[-1])
         self.assertTrue(caption.endswith(
-            " Your head is turned 40 degrees left and tilted 10 degrees down, so this picture has no marks."
-            " To face the middle of it with your wheels, call turn with degrees=40."
+            " Your head is turned 25 degrees left and tilted 40 degrees up and rolled 12 degrees toward your left"
+            " shoulder, so this picture has no marks. To face the middle of it with your wheels, call turn with degrees=25."
         ), caption)
         self.assertEqual(picture, b"the view after 0 moves")
 
-        await self.ask("And above you?", called("look", '{"left_degrees": 0, "up_degrees": 30}'), said("The ceiling."))
+        self.robot.telemetry["head"] = {"pointing": [0, 0, 30]}
+        await self.ask("And above you?", LOOK, said("The ceiling."))
         self.assertTrue(self.seen(self.model.calls[-1])[0].endswith(" Your head is tilted 30 degrees up, so this picture has no marks."))
 
-        await self.ask("And ahead?", called("look", '{"left_degrees": 3, "up_degrees": -2}'), said("A door."))
-        caption, picture = self.seen(self.model.calls[-1])
-        self.assertNotIn("head", caption)
-        self.assertEqual(picture, b"marked the view after 0 moves")
+        for pointing in ([-3, 0, -2], None):    # as good as straight ahead, and unknown after the gamepad moved it
+            self.robot.telemetry["head"] = {"pointing": pointing}
+            await self.ask("And ahead?", LOOK, said("A door."))
+            caption, picture = self.seen(self.model.calls[-1])
+            self.assertNotIn("head", caption)
+            self.assertEqual(picture, b"marked the view after 0 moves")
+        self.assertEqual(self.robot.face, [])
 
-    async def test_a_head_that_would_not_look_is_named_with_a_picture_that_has_no_marks(self):
+    async def test_a_head_that_would_not_go_straight_after_a_move_is_named_with_a_picture_that_has_no_marks(self):
         self.enterContext(mock.patch("voice2.tools.annotate_snapshot", marked))
         self.robot.head_trouble = "the gamepad is moving the head"
-        await self.ask("What do you see?", LOOK, said("A chair, I think."))
+        self.answer("Move forward", MOVE, said("Done."))
+        self.hear("commit", "Move forward.")
+        await self.until(lambda: self.robot.moves)
+        await self.robot.end_move(traveled_m=1.0)
+        await self.until(lambda: self.audio.heard)
         caption, picture = self.seen(self.model.calls[-1])
         self.assertIn("Your head didn't do as asked (the gamepad is moving the head)", caption)
-        self.assertEqual(picture, b"the view after 0 moves")
+        self.assertEqual(picture, b"the view after 1 moves")
 
     async def test_a_robot_without_a_head_service_sees_as_it_always_did(self):
         self.enterContext(mock.patch("voice2.tools.annotate_snapshot", marked))

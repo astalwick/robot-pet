@@ -122,8 +122,9 @@ five seconds: the wait for power comes before the reply.
 - The service doesn't know where the head is when it starts, or after the gamepad has moved it. It reads the servos
   the next time it has to move them.
 - A joint with less than 4 degrees to go is left alone. Tiny moves make these servos stick and hop.
-- Voice2's `look` tool points the head here before it takes a picture, its `move_head` tool points and rolls it
-  without one, for a number of seconds if it says so. Its wheel tools leave the head alone while the wheels move,
+- Voice2's `look` tool takes a picture wherever the head points and sends nothing here. It reads where that is
+  from the head's telemetry, which is why the head reports at once when it starts a move. Its `move_head` tool
+  points and rolls the head, for a number of seconds if it says so. Its wheel tools leave the head alone while the wheels move,
   and point it straight ahead for four seconds for the picture they take afterwards.
   `set_expression` sends its name here and to the eyes. In a conversation Voice2 also has the head follow whoever
   is talking, so a look holds the head only for a while.

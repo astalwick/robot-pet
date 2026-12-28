@@ -155,22 +155,19 @@ TOOLS = [
     ),
     tool(
         "look",
-        "Point your head, then see through the camera in it. Your head turns as far as 120 degrees to either side "
-        "and tilts up and down, without moving your wheels, and the camera sees about 85 degrees across. Pass 0 and "
-        "0 for what is straight ahead of your wheels. Your head stays where you point it for about six seconds, then "
-        "turns back toward whoever you are talking with. A look levels any roll. " + PICTURE_MARKS + " A picture taken with the head turned or tilted has "
-        "none of these.",
-        left_degrees={"type": "number", "description": "How far to turn the head: positive for left, negative for right, up to 120 either way."},
-        up_degrees={"type": "number", "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40."},
+        "See through the camera in your head: one picture of what your head faces right now, about 85 degrees "
+        "across. It moves nothing. " + PICTURE_MARKS + " A picture taken with the head turned, tilted or rolled "
+        "has none of these.",
     ),
     tool(
         "move_head",
-        "Move your head without taking a picture: turn it to a side, tilt it up or down, and roll it, which tips it "
-        "toward a shoulder as a person cocks their head. Your wheels stay still. It returns once the head is there. "
+        "Move your head, and the camera in it: turn it as far as 120 degrees to a side, tilt it up or down, and "
+        "roll it, which tips it toward a shoulder as a person cocks their head. 0 and 0 is straight ahead of your "
+        "wheels, which stay still. It takes no picture, and returns once the head is there. "
         "The head stays that way until its seconds are up or you move it again. Then it turns back toward whoever "
         "you are talking with. With null for both left_degrees and up_degrees it only rolls, and goes on facing "
-        "them. A look levels its roll, an expression sets its own, and the picture after a move or a turn of your "
-        "wheels is taken with the head straight ahead.",
+        "them. An expression sets its own roll, and the picture after a move or a turn of your wheels is taken "
+        "with the head straight ahead.",
         left_degrees={"type": ["number", "null"], "description": "How far to turn the head: positive for left, negative for right, up to 120 either way. null leaves it as it is."},
         up_degrees={"type": ["number", "null"], "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40. null leaves it as it is."},
         roll_degrees={"type": "number", "description": "How far to tip the head: positive toward your left shoulder, negative toward your right, up to 25 either way."},
@@ -323,8 +320,8 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
             result["map_known"] = where_am_i(await snapshot()).get("localized") is True
             return result
         case "look":
-            head = await point_head(arguments["left_degrees"], arguments["up_degrees"])
-            views = await see("Here is the current camera snapshot from the robot.", "look", await snapshot(), head)
+            around = await snapshot()
+            views = await see("Here is the current camera snapshot from the robot.", "look", around, head_now(around))
             return {"ok": True, "views": views} if views else {"ok": False, "error": "camera_unavailable"}
         case "move_head":
             return await point_head(**arguments) or {"ok": False, "error": "head_unavailable"}
@@ -480,14 +477,14 @@ async def point_head(left_degrees: float | None, up_degrees: float | None, roll_
 async def see(caption: str, label: str, around: dict | None, head: dict | None) -> list[dict]:
     """What the camera sees, as the parts of a model input. Nothing if the camera does not answer.
 
-    `head` is what `point_head` returned. The marks are drawn for a camera that looks straight ahead, so a
-    picture taken any other way goes without them and says where the head points. With no robot-head, the
-    head is taken to be straight.
+    `head` is what `point_head` or `head_now` returned. The marks are drawn for a camera that looks straight
+    ahead, so a picture taken any other way goes without them and says where the head points. With no
+    robot-head, the head is taken to be straight.
     """
     clearances = forward_clearances(check_surroundings(around))
     caption += clearances_sentence(clearances)
     straight = head is None or (
-        head["ok"] and abs(head["left"]) <= STRAIGHT_DEGREES and abs(head["up"]) <= STRAIGHT_DEGREES
+        head["ok"] and all(abs(head[joint]) <= STRAIGHT_DEGREES for joint in ("left", "up", "roll"))
     )
     if not straight:
         caption += head_sentence(head)
@@ -539,10 +536,11 @@ def head_sentence(head: dict) -> str:
     """Why a picture has no marks, and how to face what it shows."""
     if not head["ok"]:
         return f" Your head didn't do as asked ({head['error']}), so it may not point straight ahead. This picture has no marks."
-    left, up = head["left"], head["up"]
+    left, up, roll = head["left"], head["up"], head["roll"]
     turned = f"turned {abs(left)} degrees {'left' if left > 0 else 'right'}" if left else ""
     tilted = f"tilted {abs(up)} degrees {'up' if up > 0 else 'down'}" if up else ""
-    sentence = f" Your head is {' and '.join(filter(None, (turned, tilted)))}, so this picture has no marks."
+    rolled = f"rolled {abs(roll)} degrees toward your {'left' if roll > 0 else 'right'} shoulder" if roll else ""
+    sentence = f" Your head is {' and '.join(filter(None, (turned, tilted, rolled)))}, so this picture has no marks."
     if abs(left) > STRAIGHT_DEGREES:
         sentence += f" To face the middle of it with your wheels, call turn with degrees={left}."
     return sentence
@@ -676,6 +674,15 @@ def head_pose(around: dict) -> dict:
         return {"available": False}
     pan, roll, tilt = pointing
     return {"available": True, "left_degrees": round(-pan), "up_degrees": round(tilt), "roll_degrees": round(roll)}
+
+
+def head_now(around: dict | None) -> dict | None:
+    """Where the head points now, as `point_head` replies, for a picture taken without moving it. None when
+    robot-head doesn't say: on a robot without one, or after the gamepad has moved the head."""
+    pose = head_pose(around) if around else {"available": False}
+    if not pose["available"]:
+        return None
+    return {"ok": True, "left": pose["left_degrees"], "up": pose["up_degrees"], "roll": pose["roll_degrees"]}
 
 
 def sensor_reading(reading: dict) -> dict:

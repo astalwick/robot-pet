@@ -253,6 +253,7 @@ class Head:
         self.pointing = [now if angle is None else angle for angle, now in zip(sent, was)]
         farthest = max(abs(angle - now) for angle, now in zip(self.pointing, was))
         self.move_ends_at = self.clock() + farthest / DEGREES_PER_SECOND + SETTLE_SECONDS
+        self.next_report_at = 0.0   # at once: a picture taken when the head is there needs to know where that is
 
     def lose(self, error: OSError) -> None:
         """The servos don't answer, so there is no telling where the head is."""

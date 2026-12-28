@@ -95,7 +95,7 @@ costmap_filter_info_server:
 
 # --- navigation ----------------------------------------------------------
 # Speeds: gamepad normal is ~0.36 m/s, we navigate at 0.25 m/s and turn at
-# 0.8 rad/s. The footprint is the chassis from robot_model.py: 0.060 m ahead
+# 0.8 rad/s. The footprint is the body from robot_model.py: 0.110 m ahead
 # of the axle, 0.284 m behind it, 0.166 m to each side (tests check the text).
 #
 # Both halves of Nav2 see the robot as its real rectangle, exactly (no
@@ -282,7 +282,7 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.05
-      footprint: "[[0.06, 0.166], [0.06, -0.166], [-0.284, -0.166], [-0.284, 0.166]]"
+      footprint: "[[0.11, 0.166], [0.11, -0.166], [-0.284, -0.166], [-0.284, 0.166]]"
       footprint_padding: 0.0
       plugins: ["obstacle_layer", "inflation_layer"]
       filters: ["keepout_filter"]
@@ -320,7 +320,7 @@ global_costmap:
       robot_base_frame: base_link
       resolution: 0.05
       track_unknown_space: true
-      footprint: "[[0.06, 0.166], [0.06, -0.166], [-0.284, -0.166], [-0.284, 0.166]]"
+      footprint: "[[0.11, 0.166], [0.11, -0.166], [-0.284, -0.166], [-0.284, 0.166]]"
       footprint_padding: 0.0
       # the static layer reads the planning map's greys as cost, not as free
       # (in Nav2 1.5 this is the costmap's setting, not the layer's)

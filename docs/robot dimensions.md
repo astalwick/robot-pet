@@ -19,6 +19,12 @@
   335mm from the bumper face to the caster wheel's rearmost point, wheel swung fully back
 - (caster rearmost at x = -284; 2026-10-26, replaces the earlier 330; the speaker is flush with the bumper face)
 
+Head (2026-12-27, from its CAD model, not a ruler):
+- the neck tube stands on the drive axle (x = 0), on the centreline
+- looking straight ahead and level, the face is 88 ahead of the axle, 37 past the bumper face
+- turned, tilted and rolled as far as its servos go (120 each way, 40 down to 65 up, 25 each way), the shell reaches 110 from the neck; that is the front of the outline navigation and the safety stop use (`FOOTPRINT_FRONT_X_METERS = 0.110`)
+- the shell is 108 wide and 58 tall around the eyes' height, 233 off the floor, so level it spans about 204 to 262 off the floor
+
 Ground clearance
 15.5mm to screws
 24.5mm to the platform underside (measured 2026-10-26, replaces 23)

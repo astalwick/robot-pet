@@ -43,11 +43,14 @@ TRACK_WIDTH_METERS = 0.320
 # --- Body footprint (for the nav costmap; loose tolerance) ---------------
 
 # Measured 2026-10-26 (docs/robot dimensions.md). The bumper front face sits 51 mm
-# ahead of the drive axle (the base_link origin). The front edge is the cliff-sensor
-# tips, 9 mm past the bumper. The rear edge is the caster wheel swung fully back,
-# 335 mm behind the bumper face. The wheels make it 332 mm wide.
+# ahead of the drive axle (the base_link origin). The front edge is the head: its
+# neck stands on the axle, and turned, tilted and rolled as far as its servos go,
+# its shell reaches 110 mm from the neck (from the head's CAD model, 2026-12-27;
+# looking straight ahead and level its face is 88 mm ahead). The rear edge is the
+# caster wheel swung fully back, 335 mm behind the bumper face. The wheels make
+# it 332 mm wide.
 BUMPER_FRONT_X_METERS = 0.051
-FOOTPRINT_FRONT_X_METERS = 0.060
+FOOTPRINT_FRONT_X_METERS = 0.110
 FOOTPRINT_REAR_X_METERS = -0.284
 FOOTPRINT_HALF_WIDTH_METERS = 0.166
 

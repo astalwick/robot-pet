@@ -122,9 +122,9 @@ class SafetyGateTest(unittest.TestCase):
         self.assertIsNone(blocking_reason(0, 0, both))
 
     def test_scan_clearances_measures_from_the_body_edges(self):
-        # the laser sits 192 mm behind the axle; the front edge is 60 mm ahead of it
+        # the laser sits 192 mm behind the axle; the front edge is 110 mm ahead of it
         ahead = one_return(1.0, 0.0)
-        self.assertAlmostEqual(ahead.forward_m, 0.748)
+        self.assertAlmostEqual(ahead.forward_m, 0.698)
         self.assertIsNone(ahead.rear_m)
 
         # the rear edge is 284 mm behind the axle, so 92 mm behind the laser
@@ -145,12 +145,12 @@ class SafetyGateTest(unittest.TestCase):
         # 0, 90, 180 and 270 degrees; a nearer return straight ahead comes later
         ranges = [2.0, 0.3, 1.5, 0.3]
         clearances = scan_clearances(ranges, 0.0, math.pi / 2, 0.15, 12.0)
-        self.assertAlmostEqual(clearances.forward_m, 2.0 - 0.192 - 0.060)
+        self.assertAlmostEqual(clearances.forward_m, 2.0 - 0.192 - 0.110)
         self.assertAlmostEqual(clearances.rear_m, 1.5 - (0.284 - 0.192))
 
         ranges = [2.0, 0.3, 1.5, 0.3, 0.6]
         clearances = scan_clearances(ranges, 0.0, math.pi / 2, 0.15, 12.0)
-        self.assertAlmostEqual(clearances.forward_m, 0.6 - 0.192 - 0.060)
+        self.assertAlmostEqual(clearances.forward_m, 0.6 - 0.192 - 0.110)
 
     def test_lidar_forward_clearance_blocks_forward_only(self):
         state = evaluate_safety(

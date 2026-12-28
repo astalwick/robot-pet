@@ -139,6 +139,8 @@ wake it should already be awake.
 
 ### Phase 4 - A voice move waits for the lidar
 
+Built 2026-12-28, not yet on the robot.
+
 Only voice moves wait. A controller move never does: until scans arrive it is
 gated as if the lidar were unplugged, as today.
 
@@ -147,6 +149,8 @@ gated as if the lidar were unplugged, as today.
 - The wait shares the existing 8 s limit (`intent_wait_timeout`). Past it the
   move fails as `lidar_unavailable`, and the voice is told why.
 - With the lidar unplugged there is no wait, and the move runs as today.
+  `robot-motion` reads "plugged in" from the hub's `lidar` message, so there is
+  no wait either while `robot-lidar-status` is not running.
 - The wait happens before the move starts. A move the gate blocks midway fails
   as `safety_blocked`, so the gate is the wrong place for it.
 
@@ -171,6 +175,9 @@ and one press of the PS button reconnects it.
   still cover cliffs and low things ahead. Reversing has no cover for up to
   3 s. Accepted: a person is driving.
 - **Voice, first straight move after idle.** About 3 s of waiting.
+- **Voice, with the lidar switched off by hand.** The dashboard button holds
+  until the wheels are next wanted afresh. Until then a voice move forward or
+  back is refused as `lidar_unavailable`. Turns still work.
 - **A controller that moves wakes Bloop,** whoever moved it: sitting down
   beside it on the sofa, or carrying it in a bag. Accepted. It costs a minute
   of rail and lidar each time.

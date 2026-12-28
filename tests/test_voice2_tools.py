@@ -142,6 +142,14 @@ class HeldMoveTest(ToolCase):
                          "Camera view after moving 0.10 meters forward (stalled). "
                          "Forward sensors: left unavailable, center 0.90 meters, right unavailable.")
 
+    async def test_a_move_refused_because_the_lidar_never_scanned_tells_the_model_why(self):
+        self.answer("Go forward", MOVE, said("My lidar isn't working."))
+        self.hear("commit", "Go forward.")
+        await self.until(lambda: self.robot.moves)
+        self.robot.move_end.set_result({"ok": False, "error": "lidar_unavailable"})
+        await self.until(lambda: self.audio.heard)
+        self.assertIn("lidar did not start scanning", self.result(self.model.calls[-1])["hint"])
+
     async def test_turn_and_tell_me_what_you_see_answers_from_the_view_after_the_turn(self):
         self.robot.camera.clear()
         self.answer("Turn left", TURN, said("A red chair."))

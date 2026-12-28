@@ -605,6 +605,63 @@ class RobotMotionTest(unittest.TestCase):
         self.assertEqual(command.linear_x, 0.0)
         self.assertLess(command.angular_z, 0.0)
 
+    def _asked_by_voice(self, request, completed, lidar_plugged_in=True):
+        """A runner with one voice request just taken, at time 0."""
+        runner = self._runner(FakeMotor())
+        runner._lidar_plugged_in = lidar_plugged_in
+
+        class FakeIntentBridge:
+            def take_pending(self):
+                return request, completed.append
+
+        runner.intent_bridge = FakeIntentBridge()
+        runner._service_intent_requests(now=0.0)
+        return runner
+
+    def test_a_voice_move_holds_still_until_the_lidar_scans(self):
+        completed = []
+        runner = self._asked_by_voice({"tool": "move", "distance_meters": 0.5}, completed)
+
+        self.assertIsNone(runner._tick_intent(now=0.5, gamepad_active=False))
+        self.assertTrue(runner._motion_power_requested())  # which is what wakes the lidar
+        self.assertEqual(completed, [])
+
+        runner.on_scan_clearances(Clearances(None, None))  # stamped by the test clock, 0.0
+        self.assertGreater(runner._tick_intent(now=0.6, gamepad_active=False).linear_x, 0.0)
+        # once it has started, scans going quiet are the safety gate's business
+        self.assertGreater(runner._tick_intent(now=5.0, gamepad_active=False).linear_x, 0.0)
+
+    def test_a_voice_move_fails_when_the_lidar_never_scans(self):
+        completed = []
+        runner = self._asked_by_voice({"tool": "move", "distance_meters": 0.5}, completed)
+
+        self.assertIsNone(runner._tick_intent(now=7.9, gamepad_active=False))
+        self.assertEqual(completed, [])
+        self.assertIsNone(runner._tick_intent(now=8.0, gamepad_active=False))
+
+        self.assertEqual(completed, [{"ok": False, "error": "lidar_unavailable"}])
+        self.assertFalse(runner.intent_executor.is_active())
+
+    def test_a_voice_turn_does_not_wait_for_the_lidar(self):
+        turn = {"tool": "diagnostic_turn", "direction": "toward_left_wheel", "duration_seconds": 0.5}
+        runner = self._asked_by_voice(turn, [])
+
+        self.assertLess(runner._tick_intent(now=0.1, gamepad_active=False).angular_z, 0.0)
+
+    def test_a_voice_move_does_not_wait_for_a_lidar_that_is_unplugged(self):
+        runner = self._asked_by_voice({"tool": "move", "distance_meters": 0.5}, [], lidar_plugged_in=False)
+
+        self.assertGreater(runner._tick_intent(now=0.1, gamepad_active=False).linear_x, 0.0)
+
+    def test_the_hub_says_whether_the_lidar_is_plugged_in(self):
+        runner = MotionRunner(MotionConfig(), telemetry_publisher=lambda *_args: True)
+
+        for lidar_stale, device_present, plugged_in in ((False, True, True), (False, False, False), (True, True, False)):
+            snapshot = {"sources": {"lidar": {"stale": lidar_stale}}, "lidar": {"device_present": device_present}}
+            with mock.patch("robot_motion.subscribe", return_value=[snapshot]):
+                runner._telemetry_subscribe_loop()
+            self.assertEqual(runner._lidar_plugged_in, plugged_in)
+
     def test_intent_start_and_finish_are_logged(self):
         logging.getLogger("robot-motion").disabled = False
         self.addCleanup(setattr, logging.getLogger("robot-motion"), "disabled", True)

@@ -372,6 +372,11 @@ def trouble_hint(result: dict, parameters: dict) -> str | None:
             "body at wheel height, like a doorframe edge or a furniture leg. "
             f"{way_out} straight to free yourself. Do not turn in place while snagged."
         )
+    if result.get("error") == "lidar_unavailable":
+        return (
+            "Your lidar did not start scanning, so you did not drive: you do not drive forward or back without it. "
+            "You can still turn. Say that your lidar is not working."
+        )
     if result.get("error") != "safety_blocked":
         return None
     blocked_by = str(result.get("blocked_by")).lower()

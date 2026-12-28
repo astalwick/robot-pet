@@ -917,6 +917,11 @@ async def attach_motion_observation(
     elif enriched.get("error") == "encoder_no_progress":
         distance = call.arguments.get("distance_meters") if call.name == MOVE_TOOL_NAME else None
         enriched["hint"] = encoder_stall_hint(distance)
+    elif enriched.get("error") == "lidar_unavailable":
+        enriched["hint"] = (
+            "Your lidar did not start scanning, so you did not drive: you do not drive forward or back without it. "
+            "You can still turn. Say that your lidar is not working."
+        )
 
     image_parts = None
     clearances = forward_clearances(surroundings)

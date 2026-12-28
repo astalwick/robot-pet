@@ -118,7 +118,11 @@ way (`lidar_forward_obstacle`, `lidar_rear_obstacle`). Turning in place is
 never blocked, and a scan older than 1 s switches the lidar rule off, so while
 the lidar is off or still spinning up only the ToFs gate. Voice motion intents arrive on
 `/run/robot-pet/motion-intent.sock` and are interrupted by any non-zero
-`/cmd_vel`, which today means gamepad activity.
+`/cmd_vel`, which today means gamepad activity. A voice move forward or back
+holds still until scans arrive (the move asking for the wheels is what wakes
+the lidar), and fails as `lidar_unavailable` if none have come 8 s after it
+was asked for. Turns start at once, and nothing waits for a lidar that is
+unplugged. Gamepad driving never waits.
 
 `robot-battery` owns the high-side MOSFET on the LiPo motor rail and stays
 running when the rail is off. The rail is on while something wants the wheels:

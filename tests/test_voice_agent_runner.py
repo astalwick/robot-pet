@@ -900,6 +900,30 @@ class MotionObservationTest(unittest.TestCase):
         pose.record_motion("move", {"distance_meters": 0.5}, tool_output)
         self.assertIn("stalled at 0.10", pose.recent_actions[0])
 
+    def test_a_move_refused_because_the_lidar_never_scanned_tells_the_model_why(self):
+        steps = {"n": 0}
+
+        def responder(_input_items):
+            steps["n"] += 1
+            if steps["n"] >= 2:
+                return final("My lidar isn't working.")
+            return call("move", arguments={"distance_meters": 0.5})
+
+        openai = FakeOpenAI(responder)
+        run(
+            run_agent_goal(
+                goal="Move forward.",
+                stop_event=asyncio.Event(),
+                openai_client=openai,
+                openai_model="test-model",
+                voice_state=VoiceState("voice"),
+                motion_intent_caller=lambda _name, **_: {"ok": False, "error": "lidar_unavailable"},
+            )
+        )
+
+        tool_output = json.loads(openai.responses.calls[1]["input"][0]["output"])
+        self.assertIn("lidar did not start scanning", tool_output["hint"])
+
     def test_backward_encoder_stall_hint_advises_forward(self):
         from voice.tools import encoder_stall_hint
 

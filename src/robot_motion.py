@@ -29,7 +29,7 @@ from control.commands import MotionCommand, WheelSpeedCommand
 from control.differential_drive import DifferentialDriveMixer, body_twist_to_wheel_qpps, clamp, wheel_qpps_to_body_twist
 from control.motion_intent import MotionIntentBridge, MotionIntentExecutor
 from control.odometry import DiffDriveOdometry, Pose
-from control.safety_gate import Clearances, SafetyState, blocking_reason, cancel_blocked_qpps, evaluate_safety
+from control.safety_gate import LIDAR_STALE_SECONDS, Clearances, SafetyState, blocking_reason, cancel_blocked_qpps, evaluate_safety
 from drivers.motor import MotorDriver, is_recoverable_roboclaw_error
 from lib.log import setup_logging
 from robot_model import ENCODER_COUNTS_PER_METER, TRACK_WIDTH_METERS
@@ -141,6 +141,10 @@ class MotionRunner:
         # /scan reduced by motion_node.py; the lidar idles with the rail, so age matters.
         self._lidar_clearances: Clearances | None = None
         self._lidar_clearances_time: float | None = None
+        # From the hub: the lidar is on its USB port, so its scans are worth waiting for.
+        self._lidar_plugged_in = False
+        # A voice move forward or back waits for scans until this time, then fails.
+        self._lidar_wait_until: float | None = None
         # /barrier_clearance from the nav bridge; it only arrives while the map pose is known.
         self._barrier_clearances: Clearances | None = None
         self._barrier_clearances_time: float | None = None
@@ -301,6 +305,9 @@ class MotionRunner:
             # "recovering" is the battery service powering the rail to re-read the pack:
             # the board must stay open and read so a fresh (or swapped) battery is seen.
             self._rail_on = rail_source.get("stale") is False and motor_rail.get("state") in ("on", "warning", "recovering")
+            lidar_source = sources.get("lidar") or {}
+            lidar = snapshot.get("lidar") or {}
+            self._lidar_plugged_in = lidar_source.get("stale") is False and lidar.get("device_present") is True
             with self._sensors_lock:
                 self._sensor_readings = readings
                 self._sensors_live = sensors_live
@@ -801,6 +808,7 @@ class MotionRunner:
             return
         tool = request["tool"]
         log.info("intent %s started: %s", tool, {key: value for key, value in request.items() if key != "tool" and value is not None})
+        self._lidar_wait_until = now + self.config.intent_wait_timeout if tool == "move" else None
 
         def complete_and_log(payload: dict[str, Any]) -> None:
             log.info("intent %s %s after %.1fs: %s", tool, "completed" if payload.get("ok") else "failed", self.clock() - now, payload)
@@ -844,8 +852,33 @@ class MotionRunner:
     def _hold_nav_lock(self) -> None:
         self.nav_lock_until = self.clock() + NAV_LOCK_HOLD_SECONDS
 
+    def _move_is_waiting_for_lidar(self, now: float) -> bool:
+        """A voice move forward or back holds still until the lidar's scans arrive.
+
+        The lidar sleeps while nothing wants the wheels, and the move asking for
+        them is what wakes it. Turns never wait: the safety gate does not block
+        them. Nothing waits for a lidar that is unplugged. Scans lost once the
+        move is under way are the safety gate's business, as before.
+        """
+        if self._lidar_wait_until is None:
+            return False
+        with self._sensors_lock:
+            scan_time = self._lidar_clearances_time
+        if not self._lidar_plugged_in or (scan_time is not None and now - scan_time <= LIDAR_STALE_SECONDS):
+            self._lidar_wait_until = None
+            return False
+        if now >= self._lidar_wait_until:
+            log.warning("no lidar scans %.1fs after a move was asked for; failing it", self.config.intent_wait_timeout)
+            self._lidar_wait_until = None
+            self.intent_executor.cancel()
+            self._fail_pending_intent("lidar_unavailable")
+            return True
+        # the move's own clock starts when it does
+        self.intent_executor.reset_active_start(now)
+        return True
+
     def _tick_intent(self, now: float, gamepad_active: bool) -> MotionCommand | None:
-        if not self.intent_executor.is_active():
+        if not self.intent_executor.is_active() or self._move_is_waiting_for_lidar(now):
             return None
         with self._sensors_lock:
             yaw = self._imu_yaw if self._sensors_live else None

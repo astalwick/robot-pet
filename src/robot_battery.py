@@ -102,7 +102,9 @@ class BatteryRunner:
         # A snapshot without a fresh voltage leaves low_voltage_seen_at alone:
         # telemetry flapping stale/fresh must not keep restarting the cutoff
         # debounce while the pack sits below the cutoff line.
-        if voltage is not None:
+        # With the rail off, the motor board goes on answering for a couple of seconds as its
+        # power runs down. Those readings are the board dying, not the pack, so they are left out.
+        if voltage is not None and self.state in ("on", "warning", "recovering"):
             self._handle_voltage(voltage, now)
             self._remember_motor_battery(snapshot)
         self._sync_power(snapshot, now)
@@ -122,23 +124,20 @@ class BatteryRunner:
         if self.state == "recovering":
             self._decide_recovery(voltage, now)
             return
-        if self.state == "low_battery_cutoff":
-            return
 
         if voltage > self.config.low_voltage_cutoff:
             self.low_voltage_seen_at = None
-            if self.state != "off" and voltage < self.config.warning_voltage:
+            if voltage < self.config.warning_voltage:
                 self.state = "warning"
                 self.reason = "low_battery_warning"
-            elif self.state != "off":
+            else:
                 self.state = "on"
                 self.reason = None
             return
 
         if self.low_voltage_seen_at is None:
             self.low_voltage_seen_at = now
-            if self.state != "off":
-                self.state = "warning"
+            self.state = "warning"
             self.reason = "low_battery_pending_cutoff"
             return
 

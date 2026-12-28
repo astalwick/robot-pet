@@ -144,6 +144,7 @@ class RobotBatteryTest(unittest.TestCase):
                 clock=lambda: next(times),
             )
             runner.mosfet = mosfet
+            runner._rail_on("test")
             runner._handle_snapshot(
                 {
                     **snapshot(11.7, gamepad_in_use=True),
@@ -421,6 +422,27 @@ class RobotBatteryTest(unittest.TestCase):
         self.assertEqual(mosfet.on_count, 0)
         self.assertEqual(runner.state, "low_battery_cutoff")
 
+    def test_readings_from_a_motor_board_running_down_do_not_lock_the_rail(self):
+        mosfet = FakeMosfet()
+        times = iter([0.0, 61.0, 62.0, 200.0])
+        runner = BatteryRunner(
+            BatteryConfig(low_voltage_cutoff=10.5),
+            telemetry_subscriber=lambda _socket: [],
+            telemetry_publisher=lambda *_args: True,
+            clock=lambda: next(times),
+        )
+        runner.mosfet = mosfet
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(11.7))     # the pack, and then the rail goes off for want of use
+        self.assertEqual(runner.state, "off")
+
+        runner._handle_snapshot(snapshot(10.1))     # the board, with its power cut and running down
+        runner._handle_snapshot(snapshot(None, head_power_requested=True))
+
+        self.assertEqual(runner.state, "on")
+        self.assertEqual(runner.last_pack_voltage, 11.7)
+        self.assertEqual(mosfet.on_count, 2)
+
     def test_fresh_low_voltage_cuts_motor_rail_after_debounce(self):
         mosfet = FakeMosfet()
         times = iter([0.0, 1.0, 3.1])
@@ -569,6 +591,7 @@ class RobotBatteryTest(unittest.TestCase):
             telemetry_publisher=lambda *_args: True,
             clock=lambda: 0.0,
         )
+        runner._rail_on("test")
 
         runner._handle_snapshot(snapshot(10.6, gamepad_in_use=True))
 

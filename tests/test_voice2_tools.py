@@ -667,7 +667,7 @@ class TripTest(ToolCase):
         for refusal, reason, note in (
             ({"ok": False, "error": "unknown_place", "places": ["office"]}, "unknown_place", None),
             ({"ok": True, "accepted": False, "reason": "off_map"}, "off_map", "does not know where it is"),
-            ({"ok": True, "accepted": False, "reason": "wheels_busy"}, "wheels_busy", "asking again"),
+            ({"ok": True, "accepted": False, "reason": "wheels_busy"}, "wheels_busy", "try again"),
         ):
             with self.subTest(reason):
                 self.robot.refusal = refusal
@@ -713,7 +713,7 @@ class TripTest(ToolCase):
         await self.until(lambda: self.conversation.requests[0].task.done())
         refused = self.result(self.model.calls[-1])
         self.assertEqual(refused["error"], "replaced")
-        self.assertIn("newer request is handling it", refused["note"])
+        self.assertIn("newer request has taken over", refused["note"])
         self.assertTrue(self.model.calls[-1]["instructions"].endswith("Your request: “Go to the kitchen.”"))
         self.assertEqual(self.robot.goal["target"], "office")
         self.assertEqual(self.robot.goal["state"], "navigating")

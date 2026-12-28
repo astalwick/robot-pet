@@ -204,7 +204,7 @@ class StopTest(Voice2Test):
                 "You (not said aloud): It lived in a kitchen.",
                 "[stopped by the person, for “Go to the kitchen.”]",
                 "Person: Stop moving!",
-                "[done]",
+                "[you stopped]",
             ],
         )
         self.assertEqual(len(self.told), 2)     # the stopped trip went back to no chain

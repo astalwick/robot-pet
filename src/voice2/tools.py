@@ -63,16 +63,14 @@ TOOLS = [
     {"type": "web_search"},
     tool(
         "start_job",
-        "Begin a job: something you'll have to look, decide and act more than once to do, such as finding a thing. "
-        "It says your opening words aloud and gives you time to think before each step. Call it first, by itself.",
+        "Begin a job: something that takes 3 or more steps, such as finding a thing. It says your opening words "
+        "aloud. Call it first, by itself.",
         say={"type": "string", "description": "What you tell the person as you begin, in one short sentence."},
     ),
     tool(
         "update_todos",
-        "Change the to-do list, which all requests share. Tasks are done one at a time, from the top. Use it to plan a "
-        "job, and to put off what the person wants done after something else: add it as pending, and it is begun when "
-        "the work under way ends. Send the whole list each time, with what is already on it. An empty list drops "
-        "everything. The list is not spoken aloud.",
+        "Replace the to-do list with the list you send. Put the tasks in the order to do them. Mark each one "
+        "pending, in_progress or done. Send an empty list to clear it. The person does not hear the list.",
         todos={
             "type": "array",
             "description": "Every task, in the order they are to be done.",
@@ -118,13 +116,11 @@ TOOLS = [
     ),
     tool(
         "drive",
-        "Drive your wheels freely: a list of steps done one after another without a pause, each a forward speed "
-        "and a turn rate held for some seconds. The two together make a curve, and a turn rate alone turns you on "
-        "the spot. Speeds are held to 0.4 meters a second and 120 degrees a second, and a drive is at most 10 "
-        "seconds in all. Returns when the drive is over, and ends a trip under way. A drop in the floor or "
-        "something in the way ends the drive, and the result says which. The barriers drawn on your map end it "
-        "only while you know where you are on the map, which the result's map_known says. A drive that goes "
-        "forward or back first waits for the lidar to start scanning, which can take several seconds.",
+        "Drive the wheels through a list of steps, one after another. Each step is a forward speed and a turn "
+        "rate, held for some seconds. A speed and a turn rate together make a curve. The top speed is 0.4 meters "
+        "a second, the top turn rate is 120 degrees a second, and the whole drive can last 10 seconds. It returns "
+        "when the drive is over. If the drive ends early, the result says why. Starting a drive ends a trip "
+        "under way.",
         steps={
             "type": "array",
             "description": "The steps, in the order they are driven.",
@@ -196,11 +192,11 @@ TOOLS = [
     ),
     tool(
         "navigate_to",
-        "Drive to a saved place by name, or to any point on the map by its x and y, planning around obstacles. "
-        "Returns once the trip is accepted or refused, and you are told when it ends. A trip can be held, waiting "
-        "for the lidar, the robot's position or the planner: it leaves by itself. An unknown place returns the "
-        "places that exist. A point the robot cannot reach, such as one inside a wall, fails the trip. A new trip "
-        "replaces the one under way. Follow the note in the result.",
+        "Drive to a saved place by name, or to a point on the map by its x and y. The robot plans its own way "
+        "around obstacles. It returns as soon as the trip is accepted or refused, not when you arrive. You are "
+        "told when the trip ends. An accepted trip may wait before it leaves: it then leaves by itself. If you "
+        "name a place that does not exist, the result lists the places that do. A new trip ends the one under "
+        "way. If the result has a note, do what it says.",
         place={"type": ["string", "null"], "description": "A saved place name, exactly as where_am_i or an earlier error listed it. null to go to a point."},
         x={"type": ["number", "null"], "description": "The point's x on the map in meters, as where_am_i gives positions. null with a place."},
         y={"type": ["number", "null"], "description": "The point's y on the map in meters. null with a place."},
@@ -228,9 +224,8 @@ TOOLS = [
     ),
     tool(
         "set_timer",
-        "Set a timer. When it goes off you are told so, with its note, as a request of its own. It goes off whether "
-        "or not anyone is talking with you then: if you are asleep, it wakes you. Your instructions list the timers "
-        "that are running. A restart of your voice program loses them.",
+        "Set a timer. When it goes off, you are told and given its note. It goes off even if the conversation "
+        "has ended.",
         seconds={"type": "number", "description": "How long from now until it goes off."},
         note={"type": "string", "description": "What you are told when it goes off. You may remember nothing else of this conversation by then."},
     ),

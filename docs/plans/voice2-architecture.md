@@ -165,7 +165,7 @@ You (not said aloud): It should take a minute.
 [trip {"target": "kitchen", "state": "arrived"}, for “Go to the kitchen.”]
 ```
 
-The person's words go in when they are committed. After a stop or a quiet comes `[done]`: the code has already carried it out, and without that note the model sometimes stopped again on the next request and lost it. A line goes in when it finishes playing, is cut off, fails, or is left unsaid. Work that ends goes in when the wheels say so. Nothing else writes to it.
+The person's words go in when they are committed. After a stop comes `[you stopped]` and after a quiet `[you went quiet]`: the code has already carried it out, and without that note the model sometimes stopped again on the next request and lost it. A line goes in when it finishes playing, is cut off, fails, or is left unsaid. Work that ends goes in when the wheels say so. Nothing else writes to it.
 
 The record and the list of requests last as long as the conversation, which is one run of the voice service. They are short and simply kept. Only the last forty entries go into a new request.
 

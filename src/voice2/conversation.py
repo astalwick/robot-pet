@@ -24,22 +24,17 @@ log = setup_logging("robot-voice2")
 
 CONTEXT_ENTRIES = 40   # how much of the record a new request is told
 
-# Follows a stop or a quiet, so that the model doesn't stop again and lose what is asked next.
-DONE = "[done]"
+# One follows a stop or a quiet, so that the model doesn't stop again and lose what is asked next.
+STOPPED = "[you stopped]"
+WENT_QUIET = "[you went quiet]"
 BEING_DONE = "The person asked: “{}” Another request is doing that right now. Don't start it again."
-HANDLED = "The person said: “{}” That has a request of its own, which answers it. Don't answer it as well."
-MORE_TO_DO = (
-    " The to-do list has more on it, and it is yours to carry on with, whoever asked for it. Unless what happened "
-    "changes the plan, update the list and begin the next task in this same reply."
-)
+HANDLED = "The person said: “{}” Another request is answering this. Don't answer it."
+MORE_TO_DO = " The to-do list has more on it. Mark this task done and begin the next one now."
 ABOUT_TO_SAY = "You are saying this now, or are about to: “{}”"
 TIMER = "A timer you set has gone off. Its note: “{}”"
-TIMER_WENT_OFF = "[a timer you set went off, with the note “{}”. It has a request of its own, which answers it]"
+TIMER_WENT_OFF = "[a timer you set went off, with the note “{}”. Another request is answering this. Don't answer it.]"
 
-CATCH_UP = (
-    "While you were working, this happened. Anything asked here is being handled by its own request: "
-    "use it only to decide what you say."
-)
+CATCH_UP = "This happened while you were working."
 
 
 @dataclass(eq=False)
@@ -114,10 +109,10 @@ class Conversation:
         self.speaker.person_started()   # words can arrive as a commit alone
         if words.is_stop(text):
             self.halt(heard_at)
-            self.record += [f"Person: {text}", DONE]
+            self.record += [f"Person: {text}", STOPPED]
         elif words.is_quiet(text):
             self.quiet()
-            self.record += [f"Person: {text}", DONE]
+            self.record += [f"Person: {text}", WENT_QUIET]
         else:
             if self.speaker.playing and words.talks_over(text):
                 self.cut_off()

@@ -34,8 +34,8 @@ TRIP_NOTES = {
     "off_map": "the robot does not know where it is: this spot is on none of its saved maps. It needs putting somewhere it knows, or this area mapping",
     "place_on_other_map": "that place is on another saved map (another floor, named in the result); the robot has to be carried there first",
     "no_reply": "the part that drives trips has stopped answering, so nobody knows whether this one is still going",
-    "replaced": "the person has asked for something else since, and that newer request is handling it and will tell them",
-    "wheels_busy": "the wheels have not been let go of yet; asking again in a moment may help",
+    "replaced": "a newer request has taken over the wheels; leave it alone",
+    "wheels_busy": "the wheels are busy; try again in a moment",
 }
 
 

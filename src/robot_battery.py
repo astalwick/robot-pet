@@ -32,7 +32,11 @@ class BatteryConfig:
     # reader (robot-motion keeps the board open while the rail is on) sees the
     # rail flicker stale once a second.
     telemetry_interval: float = 0.5
-    motion_power_hold_seconds: float = 5.0
+    # How long the rail (and so the lidar) stays up after the last thing that wanted
+    # the wheels: long enough that pauses in play don't spin the lidar down and up.
+    motion_power_hold_seconds: float = 60.0
+    # The head asks for as long as it holds a pose; this only rides out a hub hiccup.
+    head_power_hold_seconds: float = 5.0
     recovery_probe_seconds: float = 3.0
     recovery_retry_seconds: float = 30.0
     telemetry_socket: str = DEFAULT_PUBLISH_SOCKET
@@ -62,7 +66,10 @@ class BatteryRunner:
         self.low_voltage_seen_at: float | None = None
         self.next_cutoff_log_at = 0.0
         self.next_telemetry_at = 0.0
-        self.motion_power_hold_until = 0.0
+        self.wheels_wanted_until = 0.0
+        self.head_wanted_until = 0.0
+        # published for robot-lidar-status: the lidar is on while this is true and the motor board answers
+        self.wheels_wanted = False
         self.recovery_probe_until = 0.0
         self.next_recovery_probe_at = 0.0
         self.mosfet = None
@@ -181,10 +188,15 @@ class BatteryRunner:
 
     def _sync_power(self, snapshot: dict[str, Any], now: float) -> None:
         wants_motion = (
-            self._gamepad_connected(snapshot)
+            self._gamepad_in_use(snapshot)
             or self._motion_power_requested(snapshot)
             or self._nav_power_requested(snapshot)
         )
+        if wants_motion:
+            self.wheels_wanted_until = now + self.config.motion_power_hold_seconds
+        if self._head_power_requested(snapshot):
+            self.head_wanted_until = now + self.config.head_power_hold_seconds
+        self.wheels_wanted = now < self.wheels_wanted_until
 
         if self.state == "recovering":
             # Hold the rail on until a fresh reading decides recover-or-cutoff; give up
@@ -201,26 +213,20 @@ class BatteryRunner:
                 self._start_recovery_probe(now)
             return
 
-        if self._gamepad_connected(snapshot):
-            self._rail_on("gamepad_connected")
-        elif (
-            self._motion_power_requested(snapshot)
-            or self._nav_power_requested(snapshot)
-            or self._head_power_requested(snapshot)
-        ):
-            self.motion_power_hold_until = now + self.config.motion_power_hold_seconds
-            self._rail_on("motion_power_requested")
-        elif now < self.motion_power_hold_until:
-            self._rail_on("motion_power_hold")
+        if self.wheels_wanted:
+            self._rail_on("wheels_wanted")
+        elif now < self.head_wanted_until:
+            self._rail_on("head_wanted")
         elif self.state != "off":
-            self._rail_off("idle_no_gamepad")
+            self._rail_off("idle")
 
-    def _gamepad_connected(self, snapshot: dict[str, Any]) -> bool:
+    def _gamepad_in_use(self, snapshot: dict[str, Any]) -> bool:
+        # A gamepad that is only connected powers nothing: the PS5 one stays connected for hours.
         source = (snapshot.get("sources") or {}).get("gamepad") or {}
         if source.get("stale") is not False:
             return False
         gamepad = snapshot.get("gamepad")
-        return isinstance(gamepad, dict) and gamepad.get("connected") is True
+        return isinstance(gamepad, dict) and gamepad.get("in_use") is True
 
     def _motion_power_requested(self, snapshot: dict[str, Any]) -> bool:
         source = (snapshot.get("sources") or {}).get("robot_motion") or {}
@@ -318,6 +324,7 @@ class BatteryRunner:
                 reason=self.reason,
                 low_voltage_cutoff=self.config.low_voltage_cutoff,
                 warning_voltage=self.config.warning_voltage,
+                wheels_wanted=self.wheels_wanted,
             ),
         )
 
@@ -338,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--low-voltage-seconds", type=float, default=2.0)
     parser.add_argument("--cutoff-log-interval", type=float, default=30.0)
     parser.add_argument("--telemetry-interval", type=float, default=BatteryConfig.telemetry_interval)
-    parser.add_argument("--motion-power-hold-seconds", type=float, default=5.0)
+    parser.add_argument("--motion-power-hold-seconds", type=float, default=BatteryConfig.motion_power_hold_seconds)
     parser.add_argument("--recovery-probe-seconds", type=float, default=3.0)
     parser.add_argument("--recovery-retry-seconds", type=float, default=30.0)
     parser.add_argument("--telemetry-socket", default=DEFAULT_PUBLISH_SOCKET)

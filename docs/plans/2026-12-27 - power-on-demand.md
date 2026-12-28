@@ -40,10 +40,10 @@ Two things can be awake, and each has its own reasons.
 | Head look or expression | yes | no |
 | Controller only connected | no | no |
 
-- **In use** means a stick past its deadzone, a button, a trigger, the d-pad,
-  or (PS5) the controller itself moving: it has been picked up or is in
-  someone's hands. The Xbox controller has no motion sensors, so for it only
-  sticks and buttons count.
+- **In use** means the controller asks the robot for something (driving,
+  steering the head, an expression button), RB is held, or (PS5) the controller
+  itself is moving: it has been picked up or is in someone's hands. The Xbox
+  controller has no motion sensors, so for it holding RB is the wake.
 - **The linger is 60 s.** Rail and lidar stay on for 60 s after the last
   reason in the first three rows. Holding the controller keeps resetting it.
 - The head keeps its own 60 s pose hold, as now. It holds the rail, never the
@@ -89,13 +89,16 @@ Nothing changes in how the robot behaves.
 
 ### Phase 2 - Rail and lidar follow demand
 
+Built 2026-12-28, not yet on the robot.
+
 - `drivers/controller.py`: keep the motion readings instead of throwing them
   away, and say whether the controller is moving (the 2 deg/s rule from
   phase 1).
 - `gamepad_teleop.py`: publish `in_use` in the gamepad message, at once when it
   changes and every 0.5 s as now. It stays true for 2 s after the last input.
 - `robot_battery.py`: `gamepad_connected` is no longer a reason; `in_use` is.
-  `motion_power_hold_seconds` goes from 5 to 60. Publish `wheels_wanted`.
+  `motion_power_hold_seconds` goes from 5 to 60. Publish `wheels_wanted`. The
+  head keeps a 5 s hold of its own, so a hub hiccup doesn't cut the servos.
 - `lidar_status_node.py`: follow `wheels_wanted` and the board, not the board
   alone.
 

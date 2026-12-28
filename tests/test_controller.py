@@ -41,7 +41,7 @@ class FakeDualSensePart:
         return self.events
 
     def absinfo(self, _axis):
-        return SimpleNamespace(min=0, max=255)
+        return SimpleNamespace(min=0, max=255, resolution=1024)
 
     def close(self):
         pass
@@ -102,6 +102,28 @@ class DualSenseTest(unittest.TestCase):
         self.assertTrue(driver.state.rb)  # still held when the link dropped
         self.assertEqual(disconnected, [True])
         self.assertIn("nothing from the controller", driver.disconnect_reason)
+
+    def test_a_controller_being_turned_is_moving_until_a_second_passes_without_it(self):
+        def turning_at(degrees_per_second):
+            return [SimpleNamespace(type=ecodes.EV_ABS, code=ecodes.ABS_RX, value=int(degrees_per_second * 1024))]
+
+        self.motion_sensors.report()
+        driver = ControllerDriver()
+        driver.connect()
+
+        driver._note_motion(turning_at(-0.5))  # a gyro reads a little off zero at rest
+        driver._note_motion(turning_at(-0.2))
+        self.assertFalse(driver.state.moving)
+
+        driver._note_motion(turning_at(4.0))
+        self.assertTrue(driver.state.moving)
+
+        driver.gyro_second_ends_at = 0.0  # that second is over
+        driver._note_motion(turning_at(4.1))
+        self.assertTrue(driver.state.moving)
+        driver.gyro_second_ends_at = 0.0
+        driver._note_motion(turning_at(4.0))
+        self.assertFalse(driver.state.moving)  # a steady reading is not movement
 
 
 class ControllerDriverTest(unittest.TestCase):

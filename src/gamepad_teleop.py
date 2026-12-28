@@ -38,6 +38,9 @@ log = setup_logging("gamepad-teleop")
 COMMAND_LOOP_STALL_SECONDS = 0.25
 COMMAND_LOOP_STALL_LOG_INTERVAL_SECONDS = 5.0
 STATUS_PUBLISH_INTERVAL = 0.5
+# The gamepad stays "in use" this long after its last input, so a quick tap
+# can't fall between two hub snapshots (the hub sends five a second).
+IN_USE_HOLD_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,9 @@ class GamepadTeleopRunner:
         self.drive_state = "stopped"
         self.stop_reason: str | None = None
         self.stop_requested = False
+        # someone is holding the controller or asking the robot for something with it;
+        # robot-battery powers the motor rail (and so the lidar) for this
+        self.in_use = False
         self.telemetry_publish_failures = 0
         self.last_telemetry_publish_ok: bool | None = None
 
@@ -134,6 +140,7 @@ class GamepadTeleopRunner:
         last_target_was_zero = False
         head_steered = (0, 0, 0)  # what robot-head last took from here
         expression_buttons = ExpressionButtons()
+        last_used_at = self.clock()
         self._set_drive_state("driving")
 
         while not self.stop_requested and not disconnected.is_set():
@@ -173,6 +180,23 @@ class GamepadTeleopRunner:
             if eyes_command and not self.telemetry_publisher(DEFAULT_EYES_SOCKET, {"cmd": eyes_command}):
                 log.warning("robot-eyes didn't take %s", eyes_command)
 
+            # Holding the deadman, or only moving the controller, counts as use:
+            # the rail and the lidar wake before the first push of a stick.
+            used = (
+                not target_is_zero
+                or any(head)
+                or bool(eyes_command)
+                or controller.state.rb
+                or controller.state.moving
+            )
+            if used:
+                last_used_at = now
+            in_use = used or (self.in_use and now - last_used_at < IN_USE_HOLD_SECONDS)
+            if in_use != self.in_use:
+                self.in_use = in_use
+                log.info("controller %s", "in use" if in_use else "idle")
+                self._publish_gamepad_update(True)  # at once: the rail takes its cue from this
+
             cycle_elapsed = self.clock() - cycle_started
             if (
                 cycle_elapsed > COMMAND_LOOP_STALL_SECONDS
@@ -186,6 +210,7 @@ class GamepadTeleopRunner:
 
         # One zero twist, then silence: robot-motion's deadman is the backstop.
         self.twist_publisher(MotionCommand(linear_x=0.0, angular_z=0.0))
+        self.in_use = False
         if disconnected.is_set():
             reason = controller.disconnect_reason or "controller disconnected"
             self._set_drive_state("controller_lost", reason)
@@ -233,7 +258,7 @@ class GamepadTeleopRunner:
         )
 
     def _publish_gamepad_update(self, connected: bool):
-        self._publish_message(gamepad_update(connected=connected, state=self.drive_state))
+        self._publish_message(gamepad_update(connected=connected, in_use=self.in_use, state=self.drive_state))
 
     def _publish_status_update(self, controller=None, controller_reader_alive: bool | None = None):
         controller_payload = controller_message(controller.state) if controller is not None else {"connected": False}

@@ -58,6 +58,7 @@ def controller_state(**overrides):
         guide=False,
         left_stick_click=False,
         right_stick_click=False,
+        moving=False,
     )
     for name, value in overrides.items():
         setattr(state, name, value)
@@ -385,6 +386,54 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
             any(message.get("source") == "gamepad_teleop" and message["controller"]["connected"] for message in published)
         )
 
+    def in_use_over_time(self, state, changes):
+        """Run a connected controller on a fake clock. changes maps a time to what the controller does then.
+        Returns (time, in_use) for each gamepad message sent."""
+        current_time = 0.0
+        sent = []
+
+        def sleep(seconds):
+            nonlocal current_time
+            current_time = round(current_time + seconds, 2)
+            for name, value in changes.get(current_time, {}).items():
+                setattr(state, name, value)
+            if current_time >= 5.0:
+                runner.request_stop()
+
+        def publish(_socket_path, message):
+            if message.get("source") == "gamepad":
+                sent.append((current_time, message["in_use"]))
+            return True
+
+        runner = GamepadTeleopRunner(
+            fast_config(),
+            twist_publisher=lambda _twist: None,
+            sleep=sleep,
+            clock=lambda: current_time,
+            telemetry_publisher=publish,
+        )
+        runner._run_connected(FakeController(state))
+        return sent
+
+    def test_a_connected_controller_nobody_touches_is_not_in_use(self):
+        sent = self.in_use_over_time(controller_state(), {})
+
+        self.assertGreater(len(sent), 5)
+        self.assertFalse(any(in_use for _sent_at, in_use in sent))
+
+    def test_holding_the_deadman_is_use_said_at_once_and_for_two_seconds_after(self):
+        sent = self.in_use_over_time(controller_state(), {0.7: {"rb": True}, 0.8: {"rb": False}})
+
+        self.assertEqual(sent[:3], [(0.0, False), (0.5, False), (0.7, True)])  # not held back for the next heartbeat
+        self.assertIn((2.5, True), sent)
+        self.assertIn((2.75, False), sent)  # the deadman was last seen held at 0.75
+
+    def test_moving_the_controller_is_use(self):
+        sent = self.in_use_over_time(controller_state(), {1.0: {"moving": True}})
+
+        self.assertIn((1.0, True), sent)
+        self.assertTrue(sent[-1][1])
+
     def test_sleep_with_status_updates_publishes_during_retry_sleep(self):
         published = []
         current_time = 0.0
@@ -409,6 +458,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertEqual(len(published), 2)
         self.assertEqual(published[0]["source"], "gamepad")
         self.assertFalse(published[0]["connected"])
+        self.assertFalse(published[0]["in_use"])
         self.assertEqual(published[1]["drive_status"]["state"], "stopped")
 
     def test_status_update_carries_controller_and_drive_tuning_to_hub(self):

@@ -207,13 +207,16 @@ def motor_rail_update(
     reason: str | None = None,
     low_voltage_cutoff: float | None = None,
     warning_voltage: float | None = None,
+    wheels_wanted: bool = False,
     now: float | None = None,
 ) -> dict[str, Any]:
+    """wheels_wanted: something asked for the wheels in the last minute, so the lidar should be on too."""
     return {
         "type": "source_update",
         "source": "motor_rail",
         "time": now if now is not None else time.time(),
         "state": state,
+        "wheels_wanted": wheels_wanted,
         "mosfet_gpio": mosfet_gpio,
         "last_pack_voltage": last_pack_voltage,
         "reason": reason,
@@ -272,12 +275,14 @@ def controller_message(state: Any, connected: bool = True) -> dict[str, Any]:
     }
 
 
-def gamepad_update(connected: bool, state: str, now: float | None = None) -> dict[str, Any]:
+def gamepad_update(connected: bool, in_use: bool, state: str, now: float | None = None) -> dict[str, Any]:
+    """in_use: someone is holding the controller or asking the robot for something with it."""
     return {
         "type": "source_update",
         "source": "gamepad",
         "time": now if now is not None else time.time(),
         "connected": connected,
+        "in_use": in_use,
         "state": state,
     }
 

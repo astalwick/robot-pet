@@ -128,7 +128,7 @@ class TelemetryHubTest(unittest.IsolatedAsyncioTestCase):
         reader, writer = await asyncio.open_unix_connection(self.subscribe_socket)
         await reader.readline()
 
-        self.assertTrue(publish_message(self.publish_socket, gamepad_update(connected=True, state="driving")))
+        self.assertTrue(publish_message(self.publish_socket, gamepad_update(connected=True, in_use=False, state="driving")))
         snapshot = await self._read_until(reader, lambda item: item.get("gamepad") is not None)
 
         writer.close()

@@ -71,7 +71,7 @@ scripts/ros-node.sh       # ROS env + venv python wrapper used by every node uni
 | `robot-twist-mux` | ROS (apt) | `twist_mux`: `/cmd_vel_teleop` (priority 100) and `/cmd_vel_nav` (priority 10, Nav2), muted by `/nav_lock` while an intent runs -> `/cmd_vel` |
 | `robot-lidar` | ROS (apt) | `rplidar_driver` via `config/rplidar.launch.py`: RPLidar A1 on `/dev/rplidar` -> `/scan_raw`, only the readings the lidar really took; `lidar_scan_node.py`, launched beside it, puts them on a fixed 720-slot grid and drops the neck -> `/scan` in the `laser` frame; udev starts/stops it with the device; starts configured but inactive, lifecycle `activate`/`deactivate` turns the lidar on/off |
 | `robot-nav` | ROS (apt) | `config/nav.launch.py`, mode from `~/.config/robot-pet/nav.json`: **mapping** runs `slam_toolbox` (`config/slam_toolbox.yaml`) building `/map`; **localize** runs nav2 `map_server` + `amcl` (`config/nav2.yaml`) on a saved map. Both modes also run Nav2's navigation servers and its keepout filter servers (the barriers for the map, or an empty mask). Either way: `/scan` + `odom` -> TF `map -> odom` |
-| `robot-lidar-status` | ROS node | `lidar_status_node.py`: watches `/scan`, `/diagnostics` and the lidar/nav units; publishes lidar health to the hub for the dashboard; activates the lidar when the hub's `motor_rail` comes on and deactivates it 3 s after it drops; a driver that starts with the board off is activated and deactivated once, as the A1's motor spins from the moment its port opens |
+| `robot-lidar-status` | ROS node | `lidar_status_node.py`: watches `/scan`, `/diagnostics` and the lidar/nav units; publishes lidar health to the hub for the dashboard; activates the lidar when something wants the wheels and the motor board answers (the hub's `motor_rail.wheels_wanted` and `drive_status.roboclaw_ready`) and deactivates it 3 s after that stops; a driver that starts while the lidar is not wanted is activated and deactivated once, as the A1's motor spins from the moment its port opens |
 | `robot-nav-bridge` | ROS node | `nav_node.py` + `robot_nav.py`: owns `nav.json`, `places.json`, `barriers.json`, `maps/` and `keepout/`; serves `/run/robot-pet/nav.sock` (save map, switch mode, localize, create or delete a place, draw or delete a barrier, navigate, cancel) for the dashboard and voice; judges each lidar scan against the map and drops a pose the scans contradict, unless the scan matches the last good one carried by the wheels (the self-check); notices the robot picked up or pushed (cliff sensors, IMU) and checks the pose afresh once it is put down; searches every saved map for the robot's place (on a background thread) when lost, and every few seconds while held to catch a slip; publishes the `nav` hub message and `/run/robot-pet/map.png` |
 | `gamepad-teleop` | ROS node | `gamepad_teleop_node.py`: PS5 or Xbox controller -> `/cmd_vel_teleop` |
 | `robot-camera` | service | Owns the Waveshare OV4689 USB camera; serves MJPEG stream and JPEG snapshots over HTTP |
@@ -97,9 +97,10 @@ message fields so they stay testable without rclpy.
 The apt lidar driver only speaks ROS, so `robot-lidar-status` goes the other
 way: it summarizes `/scan` and `/diagnostics` into a `lidar` hub message, and
 the dashboard's Lidar panel reads that like any other panel. It is also the
-only thing that turns the lidar on and off by itself: the lidar follows the
-motor rail, so it spins only while the robot can move. The dashboard button is
-a manual override that holds until the rail next switches.
+only thing that turns the lidar on and off by itself: the lidar is on while
+something wants the wheels and the motor board answers, so it spins only while
+the robot is driving or about to. The dashboard button is a manual override
+that holds until that next changes.
 
 ### Motion and safety
 
@@ -114,15 +115,22 @@ cliffs and low obstacles ahead, and `/scan` covers the rest. `motion_node.py`
 reduces each scan to the nearest return in the body's width past the front and
 rear edges, and a return closer than `lidar_stop_below_mm` blocks driving that
 way (`lidar_forward_obstacle`, `lidar_rear_obstacle`). Turning in place is
-never blocked, and a scan older than 1 s switches the lidar rule off, so with
-the rail off (lidar idle) only the ToFs gate. Voice motion intents arrive on
+never blocked, and a scan older than 1 s switches the lidar rule off, so while
+the lidar is off or still spinning up only the ToFs gate. Voice motion intents arrive on
 `/run/robot-pet/motion-intent.sock` and are interrupted by any non-zero
 `/cmd_vel`, which today means gamepad activity.
 
-`robot-battery` owns the high-side MOSFET on the LiPo motor rail. It stays
-running when the rail is off and applies the power policy from
-[body-phase-2.md](phases/body-phase-2.md#robot-battery--motor-rail-power). It
-does not open RoboClaw serial; that stays `robot-motion`.
+`robot-battery` owns the high-side MOSFET on the LiPo motor rail and stays
+running when the rail is off. The rail is on while something wants the wheels:
+the gamepad is in use (someone holds it, or asks for something with it), a
+voice move is waiting or running, or a nav trip is open. It stays on for a
+minute after the last of those, so a pause in play does not spin the lidar down
+and up. A gamepad that is only connected powers nothing. `robot-battery` reports
+this as `wheels_wanted` in its `motor_rail` hub message, and `robot-lidar-status`
+turns the lidar on for it. The head asking (a look, an expression, a held pose)
+powers the rail too, but not the lidar. A LiPo at or below 10.5 V cuts the rail
+whatever asks. `robot-battery` does not open RoboClaw serial; that stays
+`robot-motion`.
 
 ### Frames
 
@@ -238,7 +246,7 @@ for a point; see the comment in the yaml), and the lidar as the costmap
 obstacle source. Their
 `/cmd_vel_nav` is the lowest `twist_mux` input, below the gamepad. The servers
 are launched but not activated: their costmaps need the `map` frame, which
-only exists once the lidar is scanning, and the lidar follows the motor rail.
+only exists once the lidar is scanning, and the lidar is only on while something wants the wheels.
 The nav bridge activates them once the robot is scanning and has a map pose,
 and pauses them again five seconds after the scans stop (without scans the
 `map -> odom` transform stops advancing, and once it falls out of TF's 10 s

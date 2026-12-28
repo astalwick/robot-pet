@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
 """ROS lidar status node: watches the apt rplidar driver for the dashboard, and
-turns the lidar on and off with the motor board.
+turns the lidar on while something wants the wheels.
 
 The driver (robot-lidar.service) only speaks ROS, so this node listens to
 /scan and the driver's /diagnostics, asks for its lifecycle state (active means
 the lidar is on), and twice a second sends a lidar_update to the hub, alongside
 whether the lidar and nav services are running.
 
-It also reads robot-motion's drive status from the hub: when the RoboClaw
-starts answering (so the rail and the wall switch are on) the lidar is
-activated, and a few seconds after it stops answering the lidar is
-deactivated. The lidar is USB powered, so following the rail flag alone would
-spin it up with the wall switch off. Only the edges matter, so the dashboard's
-manual on/off holds until the board next changes.
+It also reads the hub. The lidar is wanted while robot-battery says something
+wants the wheels (the gamepad is in use, or a voice move or a nav trip asked in
+the last minute) and the RoboClaw answers robot-motion, which shows the rail
+and the wall switch are on. The head moving powers the rail too, but not the
+lidar. When the lidar becomes wanted it is activated, and a few seconds after
+it stops being wanted it is deactivated. Only the edges matter, so the
+dashboard's manual on/off holds until the next change.
 
 The A1's motor spins from the moment the driver opens its serial port (on
-configure), and only a deactivate stops it. So a driver that starts with the
-board off (a redeploy, a reboot, the lidar plugged back in) is turned on and
-straight back off, once.
+configure), and only a deactivate stops it. So a driver that starts while the
+lidar is not wanted (a redeploy, a reboot, the lidar plugged back in) is turned
+on and straight back off, once.
 
-A driver that restarts with the board on has to be turned on again. ROS can
+A driver that restarts while the lidar is wanted has to be turned on again. ROS can
 keep answering for the old driver for a few seconds, long enough to miss a
 quick restart, so the restart is read from systemd: robot-lidar has a new
 process id.
@@ -51,17 +52,20 @@ log = setup_logging("robot-lidar-status")
 # The udev rule symlinks the A1 here when it is plugged in.
 LIDAR_DEVICE = "/dev/rplidar"
 
-# robot-battery already holds the rail 5 s after motion stops; this keeps a
-# bouncing board from spinning the lidar up and down with it.
-BOARD_OFF_DEBOUNCE_SECONDS = 3.0
+# robot-battery already keeps wanting the wheels for a minute after they were last
+# used; this keeps a bouncing board from spinning the lidar up and down with it.
+UNWANTED_DEBOUNCE_SECONDS = 3.0
 
 
-def board_is_answering(snapshot: dict) -> bool:
-    source = (snapshot.get("sources") or {}).get("robot_motion") or {}
-    if source.get("stale") is not False:
+def lidar_is_wanted(snapshot: dict) -> bool:
+    """Something wants the wheels, and the motor board answers."""
+    sources = snapshot.get("sources") or {}
+    if (sources.get("motor_rail") or {}).get("stale") is not False:
         return False
-    drive_status = snapshot.get("drive_status") or {}
-    return drive_status.get("roboclaw_ready") is True
+    if (sources.get("robot_motion") or {}).get("stale") is not False:
+        return False
+    wheels_wanted = (snapshot.get("motor_rail") or {}).get("wheels_wanted") is True
+    return wheels_wanted and (snapshot.get("drive_status") or {}).get("roboclaw_ready") is True
 
 
 class LidarStatusNode(Node):
@@ -79,10 +83,10 @@ class LidarStatusNode(Node):
         # the driver's lifecycle state ("unconfigured", "inactive", "active"), or None
         self.driver_state: str | None = None
         # written by the hub thread, read by the timer
-        self.board_on = False
-        # the board state the timer last acted on; None until the first tick
-        self.board_seen_on: bool | None = None
-        self.board_off_since: float | None = None
+        self.wanted = False
+        # what the timer last acted on; None until the first tick
+        self.wanted_seen: bool | None = None
+        self.unwanted_since: float | None = None
         self.driver_ready = False
         # robot-lidar's process id; a new one means the driver restarted
         self.driver_pid: str | None = None
@@ -93,11 +97,11 @@ class LidarStatusNode(Node):
         self.create_subscription(LaserScan, "/scan", self.on_scan, qos_profile_sensor_data)
         self.create_subscription(DiagnosticArray, "/diagnostics", self.on_diagnostics, 10)
         self.create_timer(0.5, self.publish_status)
-        threading.Thread(target=self.watch_board, daemon=True).start()
+        threading.Thread(target=self.watch_hub, daemon=True).start()
 
-    def watch_board(self) -> None:
+    def watch_hub(self) -> None:
         for snapshot in subscribe(self.subscribe_socket):
-            self.board_on = board_is_answering(snapshot)
+            self.wanted = lidar_is_wanted(snapshot)
 
     def on_scan(self, scan: LaserScan) -> None:
         self.scan_times.append(time.monotonic())
@@ -124,39 +128,39 @@ class LidarStatusNode(Node):
         self.driver_state = future.result().current_state.label
         self.lidar_active = self.driver_state == "active"
 
-    def follow_board(self) -> None:
+    def follow_wanted(self) -> None:
         # a driver still configuring cannot be turned on yet
         if not self.state_client.service_is_ready() or self.driver_state not in ("inactive", "active"):
             self.driver_ready = False
             return
-        # A driver that just (re)started comes up inactive, so apply the board state once.
+        # A driver that just (re)started comes up inactive, so apply what is wanted once.
         driver_appeared = not self.driver_ready
         self.driver_ready = True
-        board_on = self.board_on
+        wanted = self.wanted
         now = time.monotonic()
-        if board_on:
-            self.board_off_since = None
+        if wanted:
+            self.unwanted_since = None
             self.spinning_down = False
-            if driver_appeared or self.board_seen_on is not True:
+            if driver_appeared or self.wanted_seen is not True:
                 self.set_lidar(True)
         elif driver_appeared:
-            log.info("lidar driver started with the motor board off: turning it on and off to stop the motor")
+            log.info("lidar driver started with nothing wanting the wheels: turning it on and off to stop the motor")
             self.spinning_down = True
             self.set_lidar(True)
         elif self.spinning_down and self.lidar_active:
             self.spinning_down = False
             self.set_lidar(False)
-        elif self.board_seen_on is True:
-            self.board_off_since = now
-        elif self.board_off_since is not None and now - self.board_off_since >= BOARD_OFF_DEBOUNCE_SECONDS:
-            self.board_off_since = None
+        elif self.wanted_seen is True:
+            self.unwanted_since = now
+        elif self.unwanted_since is not None and now - self.unwanted_since >= UNWANTED_DEBOUNCE_SECONDS:
+            self.unwanted_since = None
             self.set_lidar(False)
-        self.board_seen_on = board_on
+        self.wanted_seen = wanted
 
     def set_lidar(self, on: bool) -> None:
         if self.lidar_active == on:
             return
-        log.info("motor board %s: turning lidar %s", "answering" if on else "gone", "on" if on else "off")
+        log.info("turning lidar %s", "on" if on else "off")
         request = ChangeState.Request()
         request.transition.id = Transition.TRANSITION_ACTIVATE if on else Transition.TRANSITION_DEACTIVATE
         self.change_state_client.call_async(request).add_done_callback(self.on_lidar_changed)
@@ -166,13 +170,13 @@ class LidarStatusNode(Node):
             log.warning("lidar lifecycle transition refused")
 
     def publish_status(self) -> None:
-        # What we knew was about the old driver; follow_board() waits for the new one to answer.
+        # What we knew was about the old driver; follow_wanted() waits for the new one to answer.
         driver_pid = service_pid("robot-lidar.service")
         if driver_pid is not None and driver_pid != self.driver_pid:
             self.driver_pid = driver_pid
             self.driver_state = None
             self.lidar_active = False
-        self.follow_board()
+        self.follow_wanted()
         # The answer lands in on_driver_state, in time for the next update.
         if self.state_client.service_is_ready():
             self.state_client.call_async(GetState.Request()).add_done_callback(self.on_driver_state)

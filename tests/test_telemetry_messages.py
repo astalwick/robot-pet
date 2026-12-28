@@ -215,12 +215,13 @@ class TelemetryMessagesTest(unittest.TestCase):
         self.assertEqual(message["right_trigger"], 0.6)
 
     def test_gamepad_update_carries_connection_state(self):
-        message = gamepad_update(connected=True, state="driving", now=1000.0)
+        message = gamepad_update(connected=True, in_use=True, state="driving", now=1000.0)
 
         self.assertEqual(message["type"], "source_update")
         self.assertEqual(message["source"], "gamepad")
         self.assertEqual(message["time"], 1000.0)
         self.assertTrue(message["connected"])
+        self.assertTrue(message["in_use"])
         self.assertEqual(message["state"], "driving")
 
     def test_wheel_message_calculates_errors(self):

@@ -34,7 +34,7 @@ def snapshot(
     voltage,
     stale=False,
     gamepad_stale=None,
-    controller_connected=False,
+    gamepad_in_use=False,
     motion_power_requested=False,
     motion_stale=None,
     nav_power_requested=False,
@@ -50,8 +50,8 @@ def snapshot(
             "nav": {"stale": nav_stale},
             "head": {"stale": head_stale},
         },
-        "gamepad": {"connected": controller_connected},
-        "controller": {"connected": controller_connected},
+        "gamepad": {"connected": True, "in_use": gamepad_in_use},
+        "controller": {"connected": True},
         "motor_battery": {"pack_voltage": voltage},
         "drive_status": {"motion_power_requested": motion_power_requested},
         "nav": {"motor_power_requested": nav_power_requested},
@@ -81,7 +81,7 @@ class RobotBatteryTest(unittest.TestCase):
         self.assertEqual(mosfet.on_count, 0)
         self.assertEqual(published[0]["state"], "off")
 
-    def test_gamepad_connected_turns_motor_rail_on(self):
+    def test_gamepad_in_use_turns_motor_rail_on(self):
         mosfet = FakeMosfet()
         runner = BatteryRunner(
             BatteryConfig(),
@@ -90,13 +90,13 @@ class RobotBatteryTest(unittest.TestCase):
         )
         runner.mosfet = mosfet
 
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
 
         self.assertEqual(mosfet.on_count, 1)
         self.assertEqual(runner.state, "on")
-        self.assertEqual(runner.reason, "gamepad_connected")
+        self.assertEqual(runner.reason, "wheels_wanted")
 
-    def test_gamepad_disconnected_turns_motor_rail_off(self):
+    def test_a_gamepad_that_is_only_connected_leaves_the_motor_rail_off(self):
         mosfet = FakeMosfet()
         runner = BatteryRunner(
             BatteryConfig(),
@@ -104,27 +104,49 @@ class RobotBatteryTest(unittest.TestCase):
             telemetry_publisher=lambda *_args: True,
         )
         runner.mosfet = mosfet
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
 
-        runner._handle_snapshot(snapshot(None, controller_connected=False))
+        runner._handle_snapshot(snapshot(None))
 
-        self.assertEqual(mosfet.off_count, 1)
+        self.assertEqual(mosfet.on_count, 0)
         self.assertEqual(runner.state, "off")
-        self.assertEqual(runner.reason, "idle_no_gamepad")
+
+    def test_the_rail_and_the_wish_for_wheels_outlast_the_gamepad_by_a_minute(self):
+        mosfet = FakeMosfet()
+        times = iter([0.0, 59.0, 61.0])
+        published = []
+        runner = BatteryRunner(
+            BatteryConfig(),
+            telemetry_subscriber=lambda _socket: [],
+            telemetry_publisher=lambda _socket, message: published.append(message) or True,
+            clock=lambda: next(times),
+        )
+        runner.mosfet = mosfet
+
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(None))
+        self.assertEqual(runner.state, "on")
+        self.assertTrue(published[-1]["wheels_wanted"])
+
+        runner._handle_snapshot(snapshot(None))
+        self.assertEqual(runner.state, "off")
+        self.assertEqual(runner.reason, "idle")
+        self.assertFalse(published[-1]["wheels_wanted"])
 
     def test_turning_motor_rail_off_caches_last_fresh_battery(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             cache_path = os.path.join(tmpdir, "motor-battery.json")
             mosfet = FakeMosfet()
+            times = iter([0.0, 61.0])
             runner = BatteryRunner(
                 BatteryConfig(motor_battery_cache_path=cache_path),
                 telemetry_subscriber=lambda _socket: [],
                 telemetry_publisher=lambda *_args: True,
+                clock=lambda: next(times),
             )
             runner.mosfet = mosfet
             runner._handle_snapshot(
                 {
-                    **snapshot(11.7, controller_connected=True),
+                    **snapshot(11.7, gamepad_in_use=True),
                     "motor_battery": {
                         "pack_voltage": 11.7,
                         "cell_voltage": 3.9,
@@ -134,12 +156,12 @@ class RobotBatteryTest(unittest.TestCase):
                 }
             )
 
-            runner._handle_snapshot(snapshot(None, controller_connected=False))
+            runner._handle_snapshot(snapshot(None))
 
             with open(cache_path) as file_obj:
                 cached = json.load(file_obj)
 
-        self.assertEqual(cached["reason"], "idle_no_gamepad")
+        self.assertEqual(cached["reason"], "idle")
         self.assertEqual(cached["motor_battery"]["pack_voltage"], 11.7)
         self.assertEqual(cached["motor_battery"]["percent_estimate"], 60)
 
@@ -152,7 +174,7 @@ class RobotBatteryTest(unittest.TestCase):
         )
         runner.mosfet = mosfet
 
-        runner._handle_snapshot(snapshot(None, stale=True, gamepad_stale=False, controller_connected=True))
+        runner._handle_snapshot(snapshot(None, stale=True, gamepad_stale=False, gamepad_in_use=True))
 
         self.assertEqual(mosfet.off_count, 0)
         self.assertEqual(runner.state, "on")
@@ -170,7 +192,7 @@ class RobotBatteryTest(unittest.TestCase):
 
         self.assertEqual(mosfet.on_count, 1)
         self.assertEqual(runner.state, "on")
-        self.assertEqual(runner.reason, "motion_power_requested")
+        self.assertEqual(runner.reason, "wheels_wanted")
 
     def test_nav_power_request_turns_motor_rail_on_without_gamepad(self):
         mosfet = FakeMosfet()
@@ -185,7 +207,7 @@ class RobotBatteryTest(unittest.TestCase):
 
         self.assertEqual(mosfet.on_count, 1)
         self.assertEqual(runner.state, "on")
-        self.assertEqual(runner.reason, "motion_power_requested")
+        self.assertEqual(runner.reason, "wheels_wanted")
 
     def test_stale_nav_source_does_not_turn_motor_rail_on(self):
         mosfet = FakeMosfet()
@@ -216,7 +238,8 @@ class RobotBatteryTest(unittest.TestCase):
         runner._handle_snapshot(snapshot(None, head_power_requested=True))
         self.assertEqual(mosfet.on_count, 1)
         self.assertEqual(runner.state, "on")
-        self.assertEqual(runner.reason, "motion_power_requested")
+        self.assertEqual(runner.reason, "head_wanted")
+        self.assertFalse(runner.wheels_wanted)  # so the lidar stays off for a nod
 
     def test_a_pack_in_cutoff_is_not_powered_up_again_for_the_head(self):
         mosfet = FakeMosfet()
@@ -260,12 +283,12 @@ class RobotBatteryTest(unittest.TestCase):
 
         runner._handle_snapshot(
             {
-                **snapshot(10.0, controller_connected=True),
+                **snapshot(10.0, gamepad_in_use=True),
                 "motor_battery": {
                     "pack_voltage": 10.0,
                     "status": "critical",
                     "stale": True,
-                    "stale_reason": "idle_no_gamepad",
+                    "stale_reason": "idle",
                 },
             }
         )
@@ -288,7 +311,7 @@ class RobotBatteryTest(unittest.TestCase):
 
         for _index in range(3):
             runner._handle_snapshot(
-                snapshot(10.4, motion_stale=True, gamepad_stale=False, controller_connected=True)
+                snapshot(10.4, motion_stale=True, gamepad_stale=False, gamepad_in_use=True)
             )
 
         self.assertNotEqual(runner.state, "low_battery_cutoff")
@@ -305,7 +328,7 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner.state = "low_battery_cutoff"
 
-        runner._handle_snapshot(snapshot(None, controller_connected=True, motion_power_requested=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True, motion_power_requested=True))
 
         self.assertEqual(mosfet.on_count, 1)
         self.assertEqual(runner.state, "recovering")
@@ -322,8 +345,8 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner.state = "low_battery_cutoff"
 
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
-        runner._handle_snapshot(snapshot(11.0, controller_connected=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(11.0, gamepad_in_use=True))
 
         self.assertEqual(runner.state, "on")
         self.assertEqual(mosfet.off_count, 0)
@@ -340,8 +363,8 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner.state = "low_battery_cutoff"
 
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
-        runner._handle_snapshot(snapshot(10.6, controller_connected=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(10.6, gamepad_in_use=True))
 
         self.assertEqual(runner.state, "low_battery_cutoff")
         self.assertEqual(mosfet.off_count, 1)
@@ -358,8 +381,8 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner.state = "low_battery_cutoff"
 
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
 
         self.assertEqual(runner.state, "low_battery_cutoff")
         self.assertEqual(mosfet.off_count, 1)
@@ -376,9 +399,9 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner.state = "low_battery_cutoff"
 
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
-        runner._handle_snapshot(snapshot(10.6, controller_connected=True))
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(10.6, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
 
         self.assertEqual(runner.state, "low_battery_cutoff")
         self.assertEqual(mosfet.on_count, 1)
@@ -393,7 +416,7 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner.last_pack_voltage = 10.4
 
-        runner._handle_snapshot(snapshot(None, controller_connected=True))
+        runner._handle_snapshot(snapshot(None, gamepad_in_use=True))
 
         self.assertEqual(mosfet.on_count, 0)
         self.assertEqual(runner.state, "low_battery_cutoff")
@@ -411,13 +434,13 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner._rail_on("test")
 
-        runner._handle_snapshot(snapshot(10.4, controller_connected=True))
+        runner._handle_snapshot(snapshot(10.4, gamepad_in_use=True))
         self.assertEqual(runner.state, "warning")
 
-        runner._handle_snapshot(snapshot(10.4, controller_connected=True))
+        runner._handle_snapshot(snapshot(10.4, gamepad_in_use=True))
         self.assertEqual(runner.state, "warning")
 
-        runner._handle_snapshot(snapshot(10.4, controller_connected=True))
+        runner._handle_snapshot(snapshot(10.4, gamepad_in_use=True))
         self.assertEqual(runner.state, "low_battery_cutoff")
         self.assertEqual(mosfet.off_count, 1)
 
@@ -433,7 +456,7 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner._rail_on("test")
 
-        runner._handle_snapshot(snapshot(10.0, stale=True, gamepad_stale=False, controller_connected=True))
+        runner._handle_snapshot(snapshot(10.0, stale=True, gamepad_stale=False, gamepad_in_use=True))
 
         self.assertEqual(runner.state, "on")
         self.assertEqual(mosfet.off_count, 0)
@@ -453,9 +476,9 @@ class RobotBatteryTest(unittest.TestCase):
         runner.mosfet = mosfet
         runner._rail_on("test")
 
-        runner._handle_snapshot(snapshot(10.4, controller_connected=True))
-        runner._handle_snapshot(snapshot(10.4, stale=True, gamepad_stale=False, controller_connected=True))
-        runner._handle_snapshot(snapshot(10.4, controller_connected=True))
+        runner._handle_snapshot(snapshot(10.4, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(10.4, stale=True, gamepad_stale=False, gamepad_in_use=True))
+        runner._handle_snapshot(snapshot(10.4, gamepad_in_use=True))
 
         self.assertEqual(runner.state, "low_battery_cutoff")
         self.assertEqual(mosfet.off_count, 1)
@@ -517,7 +540,7 @@ class RobotBatteryTest(unittest.TestCase):
         runner._handle_snapshot(snapshot(None, motion_power_requested=False))
 
         self.assertEqual(runner.state, "off")
-        self.assertEqual(runner.reason, "idle_no_gamepad")
+        self.assertEqual(runner.reason, "idle")
         self.assertEqual(mosfet.off_count, 1)
 
     def test_low_battery_cutoff_overrides_motion_power_hold(self):
@@ -547,7 +570,7 @@ class RobotBatteryTest(unittest.TestCase):
             clock=lambda: 0.0,
         )
 
-        runner._handle_snapshot(snapshot(10.6, controller_connected=True))
+        runner._handle_snapshot(snapshot(10.6, gamepad_in_use=True))
 
         self.assertEqual(runner.state, "warning")
         self.assertEqual(runner.reason, "low_battery_warning")

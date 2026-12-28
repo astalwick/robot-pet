@@ -66,8 +66,8 @@ Afterwards the head stays where the gamepad left it, and the next expression lea
 
 The servos run off the motor rail, which is off most of the time. So a look or an expression first asks
 `robot-battery` for the rail, by reporting `power_requested` to the telemetry hub as the source `head`, and waits
-up to three seconds for the servos to answer. That takes about a second when the rail was off, and the lidar spins
-up with it.
+up to three seconds for the servos to answer. That takes about a second when the rail was off. The lidar stays off:
+it only spins when something wants the wheels.
 
 The pose is held for a minute after the last look or expression. Then the head goes level and the rail is let go.
 A servo without power is limp, so the head may sag then.

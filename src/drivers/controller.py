@@ -8,7 +8,6 @@ The controller shows up as /dev/input/eventX - this driver finds it automaticall
 Buttons use their Xbox names: on the PS5 controller lb is L1 and rb is R1.
 """
 
-import os
 import threading
 import time
 from dataclasses import dataclass
@@ -48,6 +47,11 @@ except ModuleNotFoundError:
 # motion sensors report constantly, so this much silence means the link is gone.
 LINK_TIMEOUT_SECONDS = 0.5
 
+# The DualSense is being moved when its turning speed changes by more than this
+# within a second. Lying still it changes by 0.3 (scripts/diagnostics/controller-motion.py).
+MOVING_DEGREES_PER_SECOND = 2.0
+GYRO_AXES = (ecodes.ABS_RX, ecodes.ABS_RY, ecodes.ABS_RZ)
+
 
 @dataclass
 class ControllerState:
@@ -79,6 +83,9 @@ class ControllerState:
     guide: bool = False
     left_stick_click: bool = False
     right_stick_click: bool = False
+
+    # True while the controller itself is being moved (PS5 only)
+    moving: bool = False
 
 
 class ControllerDriver:
@@ -132,6 +139,10 @@ class ControllerDriver:
         self.state = ControllerState()
         self.device: InputDevice | None = None
         self.motion_sensors: InputDevice | None = None  # DualSense only
+        self.gyro_steps_per_degree = 1024  # per degree a second; read from the controller on connect
+        # each gyro axis's lowest and highest reading in the second being watched
+        self.gyro_range: dict[int, tuple[int, int]] = {}
+        self.gyro_second_ends_at = 0.0
         self.stick_min = -32768
         self.stick_max = 32767
         self._running = False
@@ -182,6 +193,7 @@ class ControllerDriver:
             stick = self.device.absinfo(self.AXIS_LEFT_X)
             if self.device.name.lower().endswith(self.DUALSENSE_NAME):
                 self.motion_sensors = self._open_motion_sensors()
+                self.gyro_steps_per_degree = self.motion_sensors.absinfo(ecodes.ABS_RX).resolution
         except PermissionError as exc:
             raise RuntimeError(f"Permission denied reading {path}; run setup.sh and log back in.") from exc
         except OSError:
@@ -262,9 +274,24 @@ class ControllerDriver:
             if not ready:
                 raise OSError(f"nothing from the controller for {LINK_TIMEOUT_SECONDS} s")
             if self.motion_sensors in ready:
-                os.read(self.motion_sensors.fileno(), 65536)  # only their arrival matters
+                self._note_motion(self.motion_sensors.read())
             if self.device in ready:
                 yield from self.device.read()
+
+    def _note_motion(self, events):
+        """Work out from the gyro whether the controller is being moved."""
+        for event in events:
+            if event.type == ecodes.EV_ABS and event.code in GYRO_AXES:
+                lowest, highest = self.gyro_range.get(event.code, (event.value, event.value))
+                self.gyro_range[event.code] = (min(lowest, event.value), max(highest, event.value))
+        widest = max((highest - lowest for lowest, highest in self.gyro_range.values()), default=0)
+        moved = widest > MOVING_DEGREES_PER_SECOND * self.gyro_steps_per_degree
+        if moved:
+            self.state.moving = True
+        if time.monotonic() >= self.gyro_second_ends_at:
+            self.state.moving = moved
+            self.gyro_range = {}
+            self.gyro_second_ends_at = time.monotonic() + 1.0
 
     def _read_loop(self):
         """Background thread that reads controller events."""

@@ -337,7 +337,7 @@ Everything else under `src/voice`, and `robot_voice`, is off limits. A test read
 
 **Recording.** With "Record conversations" on (it is off by default), the service keeps the last 10 minutes of conversation in memory: the mic audio as Voice2 heard it, Scribe's words, when the robot was talking and what was cut off. Waiting for the wake word is not recorded. This recording is not written on the robot, and a restart wipes it. `scripts/grab_voice_recording.py` copies it to `data/voice-recordings`, so bad behaviour can become a test. Clips are committed only with Arlen's yes.
 
-**Wake clips.** Every wake word detection writes the 2 s of mic audio up to it to `/home/pi/.config/robot-pet/wake-clips`, whatever the "Record conversations" switch says, to learn what wakes the robot by mistake. The file name is the time and the score. They are kept until someone deletes them, at about 64 KB each. Fetch them with `rsync -a pi@robot-pi.local:.config/robot-pet/wake-clips/ data/wake-clips/`.
+**Wake clips.** Every wake word detection writes the 2 s of mic audio up to it to `/home/pi/.config/robot-pet/wake-clips`, whatever the "Record conversations" switch says, to learn what wakes the robot by mistake. The file name is the time, the wake score, the speech score and the verdict. A wake whose speech score is under 0.5, such as music, is `rejected`: it is saved, but the robot stays asleep. They are kept until someone deletes them, at about 64 KB each. Fetch them with `rsync -a pi@robot-pi.local:.config/robot-pet/wake-clips/ data/wake-clips/`.
 
 **Sessions.** A session does not go idle while any request is still under way.
 

@@ -133,6 +133,7 @@ class FakeDetector:
         self.resets = 0
         self.frames_checked = 0
         self.wake = False
+        self.speech = 0.9
 
     def load(self):
         return "hey_bloop"
@@ -142,6 +143,9 @@ class FakeDetector:
         fired, self.wake = self.wake, False
         self.fire_count += fired
         return fired
+
+    def speech_score(self, frames):
+        return self.speech
 
     def reset(self):
         self.resets += 1
@@ -285,6 +289,17 @@ class WakeAndSessionTest(ServiceTest):
         clip, = Path(robot_voice2.WAKE_CLIPS_DIR).iterdir()
         with wave.open(str(clip)) as wav:
             self.assertEqual((wav.getframerate(), wav.getnframes()), (16000, 32000))
+
+    async def test_a_wake_that_is_not_speech_is_saved_but_does_not_wake_the_robot(self):
+        await self.armed()
+        self.service.detector.speech = 0.2
+        self.service.detector.wake = True
+        clips = Path(robot_voice2.WAKE_CLIPS_DIR)
+        await self.until(lambda: clips.is_dir() and list(clips.glob("*-0.20-rejected.wav")))
+        checked = self.service.detector.frames_checked
+        await self.until(lambda: self.service.detector.frames_checked > checked + 5)
+        self.assertTrue(self.service.armed)
+        self.assertEqual((self.scribes, self.audio.chimes), ([], []))
 
     async def test_a_wake_clip_that_cannot_be_saved_does_not_stop_the_wake(self):
         Path(robot_voice2.WAKE_CLIPS_DIR).touch()     # a file where the folder should be

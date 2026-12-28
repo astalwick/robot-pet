@@ -40,7 +40,11 @@ class WakeModelTest(unittest.TestCase):
         opened.clear()
 
     def test_loading_the_wake_model_again_frees_the_last_one(self):
-        modules = {"openwakeword": types.ModuleType("openwakeword"), "openwakeword.model": mock.Mock(Model=SelfReferring)}
+        modules = {
+            "openwakeword": types.ModuleType("openwakeword"),
+            "openwakeword.model": mock.Mock(Model=SelfReferring),
+            "openwakeword.vad": mock.Mock(),
+        }
         with (
             tempfile.NamedTemporaryFile(suffix=".onnx") as model_file,
             mock.patch.dict(sys.modules, modules),

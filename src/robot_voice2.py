@@ -68,6 +68,8 @@ ENDING_SECS = 2.0           # the longest a session waits for its stops to be se
 # The wake fires a little after "Hey Bloop" ends, and any more than this has the end of "Bloop" in it.
 WAKE_HANDOFF_FRAMES = 2
 # Every wake is written to disk with the 2 s of mic before it, to learn what wakes the robot by mistake.
+# One that doesn't sound like speech, such as music, is only written: the robot stays asleep.
+WAKE_SPEECH_MIN = 0.5
 WAKE_CLIP_FRAMES = 25
 WAKE_CLIPS_DIR = "/home/pi/.config/robot-pet/wake-clips"
 TIMELINE_SECS = 30.0
@@ -279,9 +281,12 @@ class RobotVoice2Service:
                     if self.talk_now.is_set():
                         return []
                     if self.detector.check(frame):
-                        log.info("wake detected score=%.4f", self.detector.last_score)
-                        save_wake_clip(b"".join(recent), self.detector.last_score)
-                        return list(recent)[-WAKE_HANDOFF_FRAMES:]
+                        speech = self.detector.speech_score(list(recent))
+                        verdict = "detected" if speech >= WAKE_SPEECH_MIN else "rejected"
+                        log.info("wake %s score=%.4f speech=%.2f", verdict, self.detector.last_score, speech)
+                        save_wake_clip(b"".join(recent), self.detector.last_score, speech, verdict)
+                        if verdict == "detected":
+                            return list(recent)[-WAKE_HANDOFF_FRAMES:]
         finally:
             self.armed = False
         raise RuntimeError("the mic stopped")
@@ -537,9 +542,9 @@ async def play_chime(audio, path: str | None) -> None:
         log.warning("chime failed: %s", exc)
 
 
-def save_wake_clip(audio: bytes, score: float) -> None:
-    """Named by when it was heard and its score, such as 2026-12-22-073610-0.52.wav."""
-    path = Path(WAKE_CLIPS_DIR) / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{score:.2f}.wav"
+def save_wake_clip(audio: bytes, score: float, speech: float, verdict: str) -> None:
+    """Named by when it was heard, its wake and speech scores, and the verdict: 2026-12-22-073610-0.52-0.09-rejected.wav."""
+    path = Path(WAKE_CLIPS_DIR) / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{score:.2f}-{speech:.2f}-{verdict}.wav"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with wave.open(str(path), "wb") as wav:

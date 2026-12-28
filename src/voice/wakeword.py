@@ -16,6 +16,7 @@ FRAME_SAMPLES = MIC_BLOCKSIZE
 RMS_GATE_PREROLL_FRAMES = 6
 RMS_GATE_HANGOVER_FRAMES = 9
 MODEL_PRIME_FRAMES = 5
+SPEECH_FRAMES = 12           # the wake word is somewhere in the last second before it fires
 
 def ensure_feature_models() -> None:
     import openwakeword
@@ -40,6 +41,7 @@ class WakeWordDetector:
         self.debounce_secs = debounce_secs
         self.rms_gate_min = rms_gate_min
         self._model = None
+        self._speech_model = None
         self._wake_name: str | None = None
         self.last_score = 0.0
         self.last_rms = 0
@@ -51,6 +53,7 @@ class WakeWordDetector:
 
     def load(self) -> str:
         from openwakeword.model import Model
+        from openwakeword.vad import VAD
 
         model_path = Path(self.model_path)
         if not model_path.is_file():
@@ -64,6 +67,7 @@ class WakeWordDetector:
         if len(names) != 1:
             raise RuntimeError(f"Expected one wake model, got {names}")
         self._wake_name = names[0]
+        self._speech_model = VAD()
         self._prime_model()
         return self._wake_name
 
@@ -99,6 +103,12 @@ class WakeWordDetector:
         self.last_predict_seconds = time.perf_counter() - started
         self.last_score = score
         return score
+
+    def speech_score(self, frames: list[bytes]) -> float:
+        """How much the last second sounds like a person speaking, from 0 to 1. Music scores low, though singing may not."""
+        self._speech_model.reset_states()
+        scores = [self._speech_model.predict(np.frombuffer(frame, dtype=np.int16), 640) for frame in frames]
+        return float(max(scores[-SPEECH_FRAMES:]))
 
     def check(self, frame: bytes, *, now: float | None = None) -> bool:
         self.last_rms = pcm16_rms(frame)

@@ -73,10 +73,13 @@ class Speaker:
         try:
             playback = await self.audio.begin_playback()
             while (pcm := await line.audio.get()) is not None:
+                if not self.sounding:
+                    log.info("speech starts %r", line.text)
                 self.sounding = True
                 await self.audio.write_output(pcm)
             await line.synthesis    # raises if the voice failed
             await self.audio.end_playback(playback)
+            log.info("speech ends %r", line.text)
             self.record.append(f"You: {line.text}")
         except Exception:
             log.exception("could not speak a line")

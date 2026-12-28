@@ -87,6 +87,7 @@ async def respond(conversation, client, model: str, prose: str, usage, request, 
     instructions += f"\n\nYour request: “{request.text}”"
     calls = []
     text = ""
+    log.info("model asked for %r", request.text)    # with "model said" and the speaker's lines, where an answer's wait went
     async with asyncio.timeout(STALL_SECS) as deadline:
         stream = await client.responses.create(
             model=model,
@@ -114,6 +115,7 @@ async def respond(conversation, client, model: str, prose: str, usage, request, 
                 case "response.output_item.done" if event.item.type == "function_call":
                     calls.append(event.item)
                 case "response.completed":
+                    log.info("model done for %r", request.text)
                     request.chain_id = event.response.id
                     if usage:
                         record_openai_usage(usage, event.response.usage, model)
@@ -125,4 +127,5 @@ def say(speaker, request, text: str) -> None:
     """Hand one sentence to the speaker, without the markup and citations the model sometimes writes."""
     text = MARKUP.sub("", LINK.sub(r"\1", CITATION.sub("", text))).strip()
     if text:
+        log.info("model said %r", text)
         speaker.say(request, text)

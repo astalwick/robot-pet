@@ -21,6 +21,7 @@ ALL_SERVICES = {
     "robot-nav-bridge.service",
     "robot-lidar-status.service",
     "robot-eyes.service",
+    "robot-head.service",
     "robot-camera.service",
     "gamepad-teleop.service",
     "robot-vision.service",
@@ -54,6 +55,8 @@ def planned_services(paths: list[str]) -> set[str]:
             want_all()
         elif path == "src/robot_eyes.py":
             want("robot-eyes.service")
+        elif path == "src/robot_head.py":
+            want("robot-head.service")
         elif path == "src/robot_camera.py":
             want("robot-camera.service")
         elif path in ("src/robot_motion.py", "src/ros_nodes/motion_node.py"):
@@ -110,7 +113,7 @@ def planned_services(paths: list[str]) -> set[str]:
         elif path == "src/drivers/range.py":
             want("robot-sensors.service")
         elif path == "src/drivers/head.py":
-            want("gamepad-teleop.service")
+            want("robot-head.service")
         elif path == "src/drivers/respeaker.py":
             want("robot-voice.service")
         elif path == "src/drivers/imu.py":
@@ -243,8 +246,9 @@ class TestRedeployRobot(unittest.TestCase):
             {"gamepad-teleop.service", "robot-motion.service", "robot-web-dashboard.service"},
         )
 
-    def test_head_driver_restarts_only_teleop(self):
-        self.assertEqual(planned_services(["src/drivers/head.py"]), {"gamepad-teleop.service"})
+    def test_head_driver_restarts_only_the_head(self):
+        self.assertEqual(planned_services(["src/drivers/head.py"]), {"robot-head.service"})
+        self.assertEqual(planned_services(["src/robot_head.py"]), {"robot-head.service"})
 
     def test_localization_config_restarts_the_nav_bridge(self):
         # the nav bridge reads its bars at startup; the dashboard serves the form

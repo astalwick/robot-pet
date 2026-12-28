@@ -3,6 +3,7 @@ Head driver: three Waveshare SC09 servos through the Bus Servo Adapter (A), over
 
 The servos stick and hop when they are fed slow or tiny moves. So a joint gets one
 command to glide all the way to its limit, and another to stop just ahead of where it is.
+`point` glides the joints to given angles instead, and `angles` reads where they are.
 """
 
 from lib.log import setup_logging
@@ -11,7 +12,7 @@ from lib.log import setup_logging
 log = setup_logging("head")
 
 PORT = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14113391-if00"
-REPLY_TIMEOUT_SECONDS = 0.01  # short, because the gamepad loop waits for it
+REPLY_TIMEOUT_SECONDS = 0.01  # short, because robot-head waits for it between everything else it does
 
 # Servo ID, lowest and highest angle. Every limit was reached on the real head.
 JOINTS = (
@@ -29,7 +30,8 @@ POSITION = 56
 
 MIDDLE = 511
 STEPS_PER_DEGREE = 1024 / 300
-SPEED = round(60 * STEPS_PER_DEGREE)  # 60 degrees a second. Below 45 the servos start to stick.
+DEGREES_PER_SECOND = 60  # below 45 the servos start to stick
+SPEED = round(DEGREES_PER_SECOND * STEPS_PER_DEGREE)
 COAST = round(3 * STEPS_PER_DEGREE)  # stop this far ahead: a moving joint told to stop right here jerks back
 
 
@@ -76,6 +78,29 @@ class HeadDriver:
             target = highest if direction > 0 else lowest
         self._send(servo_id, WRITE, TARGET, *target.to_bytes(2, "big"), 0, 0, *SPEED.to_bytes(2, "big"))
         self._send(servo_id, WRITE, TORQUE, 1)
+
+    def point(self, angles):
+        """Glide pan, roll and tilt to these angles in degrees, each kept within its joint's limits.
+        None leaves a joint alone. Returns the angles that were sent.
+
+        Raises OSError when a servo doesn't answer, as when the servos have no power.
+        """
+        sent = []
+        for (servo_id, lowest, highest), angle in zip(JOINTS, angles, strict=True):
+            if angle is not None:
+                angle = max(lowest, min(highest, angle))
+                target = round(MIDDLE + angle * STEPS_PER_DEGREE)
+                self._send(servo_id, WRITE, TARGET, *target.to_bytes(2, "big"), 0, 0, *SPEED.to_bytes(2, "big"))
+                self._send(servo_id, WRITE, TORQUE, 1)
+            sent.append(angle)
+        return sent
+
+    def angles(self):
+        """Where pan, roll and tilt are now, in degrees. Raises OSError when a servo doesn't answer."""
+        return [
+            (int.from_bytes(self._send(servo_id, READ, POSITION, 2), "big") - MIDDLE) / STEPS_PER_DEGREE
+            for servo_id, _lowest, _highest in JOINTS
+        ]
 
     def _send(self, servo_id, instruction, *values):
         """Send one command and return the data in the servo's reply."""

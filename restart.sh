@@ -14,6 +14,7 @@ ALL_SERVICES=(
   robot-lidar-status.service
   robot-nav-bridge.service
   robot-eyes.service
+  robot-head.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -34,6 +35,7 @@ STOP_ORDER=(
   robot-camera.service
   robot-voice.service
   robot-eyes.service
+  robot-head.service
   robot-sensors.service
   robot-motion.service
   robot-pi-battery.service
@@ -57,6 +59,7 @@ START_ORDER=(
   robot-lidar-status.service
   robot-nav-bridge.service
   robot-eyes.service
+  robot-head.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -91,6 +94,7 @@ normalize_service() {
     pi-battery|ups) echo robot-pi-battery.service; return ;;
     motion) echo robot-motion.service; return ;;
     eyes) echo robot-eyes.service; return ;;
+    head) echo robot-head.service; return ;;
     camera) echo robot-camera.service; return ;;
     gamepad-teleop|gamepad|teleop) echo gamepad-teleop.service; return ;;
     twist-mux|mux) echo robot-twist-mux.service; return ;;

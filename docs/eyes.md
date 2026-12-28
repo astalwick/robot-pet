@@ -92,6 +92,7 @@ If something is wrong, `ok` is false and `error` says why:
 ## Good to know
 
 - The last command wins. The service has no priorities and never picks an expression itself.
+- The head can move with an expression. That is `robot-head`'s job, see [head.md](head.md): send it the same name.
 - If the eyes are unplugged and come back, they get their last expression, talking and sleep back.
 - Nothing sets `talking` yet. The voice should turn it on when it starts to speak and off when it stops.
 - A new expression goes in `firmware/eyes/src/expressions.cpp` and in the table above, and on a

@@ -28,6 +28,10 @@ CONTEXT_ENTRIES = 40   # how much of the record a new request is told
 DONE = "[done]"
 BEING_DONE = "The person asked: “{}” Another request is doing that right now. Don't start it again."
 HANDLED = "The person said: “{}” That has a request of its own, which answers it. Don't answer it as well."
+MORE_TO_DO = (
+    " The to-do list has more on it, and it is yours to carry on with, whoever asked for it. Unless what happened "
+    "changes the plan, update the list and begin the next task in this same reply."
+)
 ABOUT_TO_SAY = "You are saying this now, or are about to: “{}”"
 
 CATCH_UP = (
@@ -47,6 +51,8 @@ class Request:
                                     # and so does a hosted search finishing part-way through a call
     speaks_from: float = 0          # pieces before this one are left unsaid
     seen: int = 0                   # how much of the record its chain has been told
+    steps: int = 0                  # how many rounds of tools it has used
+    is_job: bool = False            # the model called start_job, so it thinks before every step from then on
     chain_id: str | None = None     # where its next model call picks up
     unsent: list[dict] = field(default_factory=list)    # tool results that call still has to be given
     task: asyncio.Task | None = field(default=None, repr=False)  # its chain, thinking
@@ -59,6 +65,7 @@ class Conversation:
         self.wheels = wheels
         self.think = think      # think(request, model_input) runs the request's chain until the model is done
         self.record = speaker.record    # one record of the room: the person's words are written here, the robot's in the speaker
+        self.todos: list[dict] = []                         # what is still to be done, in order. Every model call is shown it
         self.requests: list[Request] = []                   # oldest first: one conversation is one session
         self.news: list[tuple[Request, str]] = []           # work that ended while the person was speaking
 
@@ -130,6 +137,8 @@ class Conversation:
         """Take news back to the chain that started the work. The model decides whether to say anything."""
         await asyncio.wait([earlier])
         news = f"Your work ended: {outcome}. Tell the person in a few words. If they asked not to be told, call stay_quiet instead."
+        if any(todo["status"] == "pending" for todo in self.todos):
+            news += MORE_TO_DO
         await self.think(request, self.catch_up(request) + [{"role": "system", "content": news}])
 
     def input_for(self, request: Request) -> list[dict]:
@@ -201,8 +210,9 @@ class Conversation:
             self.speaker.hush(request, math.inf)
 
     def halt(self, heard_at: float) -> None:
-        """A stop word always halts: the wheels stop and nothing more is said."""
+        """A stop word always halts: the wheels stop, nothing more is said, and what was still to be done is dropped."""
         self.wheels.halt(heard_at)
+        self.todos = []
         self.quiet()
 
     def goodbye(self, request: Request) -> None:

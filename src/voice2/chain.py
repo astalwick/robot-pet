@@ -3,7 +3,8 @@
 It streams the model's answer to the speaker a sentence at a time, runs the
 function calls the model asks for, and calls the model again with their
 results and whatever the request missed meanwhile. It ends when a response
-asks for no function call, or chooses to stay quiet or end the session. It keeps nothing of its
+asks for no function call, or chooses to stay quiet or end the session, or when
+the request has used up its steps or its time. It keeps nothing of its
 own: where the chain picks up next is kept on the request.
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -24,6 +26,7 @@ log = setup_logging("robot-voice2")
 PROMPT = (Path(__file__).resolve().parents[2] / "config" / "voice2_system_prompt.md").read_text()
 # Takes the place of the person's words. As a question nobody had answered, the next request answered it instead of its own.
 FAILED = "[model failed: the person asked “{}” and the answer failed. Nobody is working on it any more.]"
+OUT_OF_STEPS = "You have worked on this for as long as you are allowed to, and can start nothing more. Tell the person how far you got."
 STALL_SECS = 20.0   # the model sending nothing for this long is a failure; a hosted search can take about 8 s
 
 SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)]*\s+")
@@ -32,16 +35,22 @@ LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MARKUP = re.compile(r"[*#`]+")
 
 
-async def think(conversation, client, model: str, prose: str, run_tool, usage, request, model_input: list[dict]) -> None:
+async def think(conversation, client, model: str, prose: str, run_tool, usage, max_steps: int, max_minutes: float,
+                request, model_input: list[dict]) -> None:
     """Run a request's chain until the model asks for nothing more. A failure is recorded, never spoken.
 
     run_tool(request, name, arguments) is `tools.run`, for this session.
     """
     model_input = request.unsent + model_input
     request.unsent = []
+    started_at = time.monotonic()
     try:
         while True:
-            calls = await respond(conversation, client, model, prose, usage, request, model_input)
+            spent = request.steps >= max_steps or time.monotonic() - started_at >= max_minutes * 60
+            if spent:   # one last call, without tools
+                log.info("out of steps or time after %d steps: %r", request.steps, request.text)
+                model_input.append({"role": "system", "content": OUT_OF_STEPS})
+            calls = await respond(conversation, client, model, prose, usage, request, model_input, "none" if spent else "auto")
             if not calls:
                 return
             results, views = [], []
@@ -57,14 +66,21 @@ async def think(conversation, client, model: str, prose: str, run_tool, usage, r
                 request.unsent = results    # silence is a whole answer: asked what comes next, the model tends to hang up
                 return
             model_input = conversation.catch_up(request) + results
+            request.steps += 1
     except Exception:
         log.exception("model failed for %r", request.text)
         conversation.record[request.place] = FAILED.format(request.text)
 
 
-async def respond(conversation, client, model: str, prose: str, usage, request, model_input: list[dict]) -> list:
+async def respond(conversation, client, model: str, prose: str, usage, request, model_input: list[dict],
+                  tool_choice: str) -> list:
     """One model call. Its text goes to the speaker a sentence at a time. Returns the function calls it asked for."""
     instructions = f"{PROMPT}\n{prose}\n\nIt is {datetime.now():%A %-d %B %Y, %H:%M} in Longueuil, Quebec."
+    if notes := tools.read_notes():
+        instructions += "\n\nYour notes, which you wrote down in earlier conversations:\n" + "\n".join(notes)
+    if conversation.todos:
+        instructions += "\n\nThe to-do list right now:\n"
+        instructions += "\n".join(f"- {todo['task']} ({todo['status']})" for todo in conversation.todos)
     instructions += f"\n\nYour request: “{request.text}”"
     calls = []
     text = ""
@@ -75,7 +91,8 @@ async def respond(conversation, client, model: str, prose: str, usage, request, 
             input=model_input,
             previous_response_id=request.chain_id,
             tools=tools.TOOLS,
-            reasoning={"effort": "none"},
+            tool_choice=tool_choice,
+            reasoning={"effort": "low" if request.is_job else "none"},   # a quick answer matters more in conversation
             stream=True,
         )
         async for event in stream:

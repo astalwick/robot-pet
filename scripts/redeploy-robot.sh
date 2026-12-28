@@ -20,6 +20,7 @@ SERVICES=(
   robot-lidar-status.service
   robot-nav-bridge.service
   robot-eyes.service
+  robot-head.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -40,6 +41,7 @@ STOP_SERVICES=(
   robot-camera.service
   robot-voice.service
   robot-eyes.service
+  robot-head.service
   robot-sensors.service
   robot-motion.service
   robot-pi-battery.service
@@ -62,6 +64,7 @@ START_SERVICES=(
   robot-lidar-status.service
   robot-nav-bridge.service
   robot-eyes.service
+  robot-head.service
   robot-camera.service
   gamepad-teleop.service
   robot-vision.service
@@ -103,6 +106,9 @@ plan_service_restarts() {
         ;;
       src/robot_eyes.py)
         want_restart robot-eyes.service
+        ;;
+      src/robot_head.py)
+        want_restart robot-head.service
         ;;
       src/robot_camera.py)
         want_restart robot-camera.service
@@ -170,7 +176,7 @@ plan_service_restarts() {
         want_restart robot-sensors.service
         ;;
       src/drivers/head.py)
-        want_restart gamepad-teleop.service
+        want_restart robot-head.service
         ;;
       src/drivers/ups_hat_e.py)
         want_restart robot-pi-battery.service

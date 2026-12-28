@@ -17,6 +17,7 @@ from telemetry.messages import (
     gamepad_teleop_update,
     lidar_update,
     motor_rail_update,
+    head_update,
     nav_update,
     pi_battery_update,
     robot_motion_update,
@@ -363,6 +364,20 @@ class TelemetryHubTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["nav"]["map"], "main")
         self.assertEqual(snapshot["nav"]["pose"], {"x": 1.0, "y": 2.0, "yaw": 0.5})
         self.assertFalse(snapshot["sources"]["nav"]["stale"])
+
+    async def test_head_update_appears_in_subscriber_snapshot(self):
+        reader, writer = await asyncio.open_unix_connection(self.subscribe_socket)
+        await reader.readline()
+        self.assertTrue(self.hub.build_snapshot()["sources"]["head"]["stale"])
+
+        self.assertTrue(publish_message(self.publish_socket, head_update(True, [30, 0, -10])))
+        snapshot = await self._read_until(reader, lambda item: item.get("head") is not None)
+
+        writer.close()
+        await writer.wait_closed()
+        self.assertTrue(snapshot["head"]["power_requested"])
+        self.assertEqual(snapshot["head"]["pointing"], [30, 0, -10])
+        self.assertFalse(snapshot["sources"]["head"]["stale"])
 
     async def test_snapshot_composes_motion_and_gamepad_fields_from_owners(self):
         self.assertTrue(

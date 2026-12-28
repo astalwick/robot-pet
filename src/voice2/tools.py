@@ -13,13 +13,15 @@ import base64
 import http.client
 import json
 import math
+import os
 import time
 import urllib.request
+from pathlib import Path
 
 from lib.log import setup_logging
 from robot_nav import nearest_place, places_on_map
-from telemetry.paths import DEFAULT_CAMERA_PORT, DEFAULT_SUBSCRIBE_SOCKET
-from telemetry.socket_client import read_telemetry_snapshot
+from telemetry.paths import DEFAULT_CAMERA_PORT, DEFAULT_EYES_SOCKET, DEFAULT_HEAD_SOCKET, DEFAULT_SUBSCRIBE_SOCKET
+from telemetry.socket_client import publish_message, read_telemetry_snapshot, send_voice_command
 from voice.camera_overlay import annotate_snapshot
 from voice.doa import ALREADY_FACING_TOLERANCE_DEGREES, STABLE_CACHE_MAX_AGE_SECONDS, to_relative_degrees
 from voice.model_frames import save_model_frame
@@ -31,6 +33,17 @@ CAMERA_URL = f"http://127.0.0.1:{DEFAULT_CAMERA_PORT}/snapshot.jpg"
 CAMERA_SECS = 5.0
 SCAN_STEP_DEGREES = 72.0    # the camera sees about 86 degrees across, so five views cover a full turn
 AT_PLACE_METERS = 2.0       # closer than this to a saved place is being there
+HEAD_SECS = 5.0             # robot-head may wait three seconds for its servos to be powered before it answers
+STRAIGHT_DEGREES = 5        # a head within this of straight ahead and level gets the marks on its picture
+NOTES_PATH = "/home/pi/.config/robot-pet/voice2-notes.txt"    # one note to a line. Delete a line, or the file, to forget
+NOTES_ROOM = 2000           # characters. The notes go to the model with every call, so they have to stay few
+
+# The eyes' expressions, from docs/eyes.md. The last four play once. robot-head moves the head for some of them.
+EXPRESSIONS = [
+    "neutral", "happy", "excited", "laughing", "loving", "playful", "curious", "listening", "thinking", "confused",
+    "surprised", "scared", "sad", "angry", "annoyed", "suspicious", "sleepy", "embarrassed", "pleading", "proud",
+    "bored", "yes", "no", "celebrate", "dizzy",
+]
 
 PICTURE_MARKS = (
     "The image includes a degree ruler along the bottom (L20 means turn left 20 degrees; R20 means turn "
@@ -55,6 +68,32 @@ def tool(name: str, description: str, /, **parameters: dict) -> dict:
 TOOLS = [
     {"type": "web_search"},
     tool(
+        "start_job",
+        "Begin a job: something you'll have to look, decide and act more than once to do, such as finding a thing. "
+        "It says your opening words aloud and gives you time to think before each step. Call it first, by itself.",
+        say={"type": "string", "description": "What you tell the person as you begin, in one short sentence."},
+    ),
+    tool(
+        "update_todos",
+        "Change the to-do list, which all requests share. Tasks are done one at a time, from the top. Use it to plan a "
+        "job, and to put off what the person wants done after something else: add it as pending, and it is begun when "
+        "the work under way ends. Send the whole list each time, with what is already on it. An empty list drops "
+        "everything. Nobody hears it.",
+        todos={
+            "type": "array",
+            "description": "Every task, in the order they are to be done.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "What to do, in a few words."},
+                    "status": {"type": "string", "enum": ["pending", "in_progress", "done"]},
+                },
+                "required": ["task", "status"],
+                "additionalProperties": False,
+            },
+        },
+    ),
+    tool(
         "stop_moving",
         "Stop the wheels at once. It ends any move or trip in progress. Use it when the person wants the robot "
         "to stop moving. It has nothing to do with talking.",
@@ -75,14 +114,27 @@ TOOLS = [
         "the voice came from. Use this when the person asks the robot to look at them or face them.",
     ),
     tool(
-        "express",
-        "Express an emotion with a short body motion. The robot only has wheels, so every "
-        "expression is a movement in place: 'wiggle' is a small playful left-right sway, "
-        "'spin' is an excited full turn, and 'shake' is a quick back-and-forth like saying no. "
-        "It does nothing while the robot is busy moving.",
-        kind={"type": "string", "enum": ["wiggle", "spin", "shake"], "description": "Which expression to perform."},
+        "set_expression",
+        "Show a feeling on your face. Your eyes take the expression and your head moves with it: it nods for 'yes', "
+        "shakes for 'no', cocks to one side for 'curious', hangs for 'sad'. 'yes', 'no', 'celebrate' and 'dizzy' play "
+        "once. Any other stays until you set another. It returns at once, so call it along with whatever else you do.",
+        name={"type": "string", "enum": EXPRESSIONS, "description": "Which expression to show."},
     ),
-    tool("look", "See what is in front of the robot right now, through its camera. " + PICTURE_MARKS),
+    tool(
+        "dance",
+        "Move your whole body on the spot with your wheels: 'wiggle' is a small playful left-right sway, "
+        "'spin' is an excited full turn, and 'shake' is a quick back-and-forth. "
+        "It does nothing while the robot is busy moving.",
+        kind={"type": "string", "enum": ["wiggle", "spin", "shake"], "description": "Which move to make."},
+    ),
+    tool(
+        "look",
+        "See through the camera in your head. Pass 0 and 0 for what is straight ahead of your wheels. Other angles "
+        "turn or tilt your head first, without moving your wheels, and it stays there until you look elsewhere or "
+        "drive. " + PICTURE_MARKS + " A picture taken with the head turned or tilted has none of these.",
+        left_degrees={"type": "number", "description": "How far to turn the head: positive for left, negative for right, up to 120 either way."},
+        up_degrees={"type": "number", "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40."},
+    ),
     tool(
         "scan",
         "Look around by turning left a requested number of degrees, taking pictures on the way, then facing the "
@@ -132,6 +184,17 @@ TOOLS = [
         "arrived, cancelled or failed. Answers at once.",
     ),
     tool("cancel_navigation", "End the trip under way and stay here. Use it when the person no longer wants to go."),
+    tool(
+        "add_note",
+        "Write something down so that you still know it in later conversations: a name, where a thing is kept, what "
+        "someone likes. Your notes are listed at the end of your instructions. Note only what will matter another day.",
+        note={"type": "string", "description": "One short sentence that will make sense by itself, weeks from now."},
+    ),
+    tool(
+        "remove_note",
+        "Take out a note that is wrong or no longer matters. To correct a note, remove it and add the right one.",
+        note={"type": "string", "description": "The note, word for word as it is in your instructions."},
+    ),
     tool("stay_quiet", "Say nothing this time. Use it when there is nothing the person would want to hear."),
     tool(
         "end_session",
@@ -147,8 +210,15 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
     wheels = conversation.wheels
     arguments = json.loads(arguments)
     match name:
-        case "stop_moving":     # the wheels only: talking over the robot has already ended its speech
+        case "start_job":
+            request.is_job = True
+            conversation.speaker.say(request, arguments["say"])
+            return {"ok": True}
+        case "update_todos":
+            return update_todos(conversation, request, arguments["todos"])
+        case "stop_moving":     # not its speech: talking over the robot has already ended that
             wheels.halt(request.heard_at)
+            conversation.todos = []
             return {"ok": True, "stopped": True}
         case "move" | "turn":
             return await drive(wheels, request, name, **arguments)
@@ -163,10 +233,13 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
             return await wheels.cancel(request)
         case "face_me":
             return await face_me(wheels, request, speaker_direction(direction))
-        case "express":
+        case "set_expression":
+            return await set_expression(arguments["name"])
+        case "dance":
             return await wheels.express(request, **arguments)
         case "look":
-            views = await see("Here is the current camera snapshot from the robot.", "look", await snapshot())
+            head = await point_head(arguments["left_degrees"], arguments["up_degrees"])
+            views = await see("Here is the current camera snapshot from the robot.", "look", await snapshot(), head)
             return {"ok": True, "views": views} if views else {"ok": False, "error": "camera_unavailable"}
         case "scan":
             wheels.scanning_for = request
@@ -185,6 +258,8 @@ async def run(conversation, session_over: asyncio.Event, direction, request, nam
             return {"ok": True, **speaker_direction(direction)}
         case "create_place":
             return await wheels.ask_nav("create_place", **arguments)
+        case "add_note" | "remove_note":
+            return change_notes(name, arguments["note"])
         case "stay_quiet":
             return {"ok": True}
         case "end_session":
@@ -209,6 +284,7 @@ async def check_navigation(wheels) -> dict:
 
 async def drive(wheels, request, name: str, **parameters) -> dict:
     """Do one thing with the wheels, then see where that left the robot."""
+    head = await point_head(0, 0)   # so the camera sees where the wheels go
     result = await wheels.take(request, name, **parameters)
     if result.get("error") in ("stopped", "replaced", "cancelled"):
         return result   # the person ended it, so there is nothing here to go on with
@@ -218,7 +294,7 @@ async def drive(wheels, request, name: str, **parameters) -> dict:
         result["surroundings"] = surroundings
     if hint := trouble_hint(result, parameters):
         result["hint"] = hint
-    result["views"] = await see(caption_after(name, parameters, result), f"motion-{name}", around)
+    result["views"] = await see(caption_after(name, parameters, result), f"motion-{name}", around, head)
     return result
 
 
@@ -241,6 +317,7 @@ async def scan(wheels, request, degrees: float) -> dict:
     steps = max(1, round(sweep / SCAN_STEP_DEGREES))
     step = sweep / steps
     pictures = steps if sweep == 360.0 else steps + 1   # a full turn ends on the view it began with
+    head = await point_head(0, 0)
     views = []
     for index in range(pictures):
         facing = round(index * step)
@@ -256,7 +333,7 @@ async def scan(wheels, request, degrees: float) -> dict:
             )
         else:
             label = f"Scan picture 1 of {pictures}: the view straight ahead, where you started."
-        view = await see(label, "scan", await snapshot())
+        view = await see(label, "scan", await snapshot(), head)
         if not view:
             break
         views += view
@@ -315,15 +392,45 @@ def trouble_hint(result: dict, parameters: dict) -> str | None:
     return None
 
 
+# The face
+
+
+async def set_expression(name: str) -> dict:
+    """The eyes take the expression, and the head is told of it. The head's part isn't waited for: it is only for show."""
+    eyes = await asyncio.to_thread(send_voice_command, DEFAULT_EYES_SOCKET, {"cmd": name})
+    publish_message(DEFAULT_HEAD_SOCKET, {"cmd": name})
+    if eyes is None:
+        return {"ok": False, "error": "the eyes aren't answering"}
+    return {"ok": True} if eyes["ok"] else {"ok": False, "error": eyes["error"]}
+
+
+async def point_head(left_degrees: float, up_degrees: float) -> dict | None:
+    """Point the head and wait until it is there. Returns robot-head's reply, or None on a robot without one."""
+    head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, {"look": [left_degrees, up_degrees]}, HEAD_SECS)
+    if head and head["ok"]:
+        await asyncio.sleep(head["seconds"])
+    return head
+
+
 # Seeing
 
 
-async def see(caption: str, label: str, around: dict | None) -> list[dict]:
-    """What the camera sees, as the parts of a model input. Nothing if the camera does not answer."""
+async def see(caption: str, label: str, around: dict | None, head: dict | None) -> list[dict]:
+    """What the camera sees, as the parts of a model input. Nothing if the camera does not answer.
+
+    `head` is what `point_head` returned. The marks are drawn for a camera that looks straight ahead, so a
+    picture taken any other way goes without them and says where the head points. With no robot-head, the
+    head is taken to be straight.
+    """
     clearances = forward_clearances(check_surroundings(around))
     caption += clearances_sentence(clearances)
+    straight = head is None or (
+        head["ok"] and abs(head["left"]) <= STRAIGHT_DEGREES and abs(head["up"]) <= STRAIGHT_DEGREES
+    )
+    if not straight:
+        caption += head_sentence(head)
     try:
-        picture = await asyncio.to_thread(marked_picture, clearances)
+        picture = await asyncio.to_thread(take_picture, clearances if straight else None)
     except (OSError, http.client.HTTPException) as error:
         log.warning("no picture from the camera: %r", error)
         return []
@@ -334,8 +441,9 @@ async def see(caption: str, label: str, around: dict | None) -> list[dict]:
     ]
 
 
-def marked_picture(clearances: dict) -> bytes:
-    return annotate_snapshot(camera_jpeg(), clearances)
+def take_picture(clearances: dict | None) -> bytes:
+    """A picture from the camera. Given the forward clearances, it has the marks drawn on it."""
+    return camera_jpeg() if clearances is None else annotate_snapshot(camera_jpeg(), clearances)
 
 
 def camera_jpeg() -> bytes:
@@ -363,6 +471,62 @@ def clearances_sentence(clearances: dict) -> str:
         else:
             parts.append(f"{side} clear beyond range" if math.isinf(clearance) else f"{side} {clearance:.2f} meters")
     return f" Forward sensors: {', '.join(parts)}."
+
+
+def head_sentence(head: dict) -> str:
+    """Why a picture has no marks, and how to face what it shows."""
+    if not head["ok"]:
+        return f" Your head didn't do as asked ({head['error']}), so it may not point straight ahead. This picture has no marks."
+    left, up = head["left"], head["up"]
+    turned = f"turned {abs(left)} degrees {'left' if left > 0 else 'right'}" if left else ""
+    tilted = f"tilted {abs(up)} degrees {'up' if up > 0 else 'down'}" if up else ""
+    sentence = f" Your head is {' and '.join(filter(None, (turned, tilted)))}, so this picture has no marks."
+    if abs(left) > STRAIGHT_DEGREES:
+        sentence += f" To face the middle of it with your wheels, call turn with degrees={left}."
+    return sentence
+
+
+# The to-do list and the notes
+
+
+def update_todos(conversation, request, todos: list[dict]) -> dict:
+    """Keep the list for the whole conversation. Whoever's work ends next is told to carry on with it."""
+    if request.heard_at <= conversation.wheels.stopped_at:
+        return {"ok": False, "error": "stopped"}    # the stop dropped the list, and this would bring it back
+    conversation.todos = [] if all(todo["status"] == "done" for todo in todos) else todos
+    others_at_work = any(other is not request and not other.task.done() for other in conversation.requests)
+    if conversation.todos and not conversation.wheels.working_for and not others_at_work:
+        return {"ok": True, "note": "nothing else is under way, so the next task is yours to begin now"}
+    return {"ok": True}
+
+
+def read_notes() -> list[str]:
+    """What the model wrote down in earlier conversations. The chain puts it in the instructions of every call."""
+    try:
+        return Path(NOTES_PATH).read_text().splitlines()
+    except FileNotFoundError:   # nothing noted yet
+        return []
+
+
+def change_notes(name: str, note: str) -> dict:
+    """Add a note to the file, or take one out. A note is one line."""
+    note = " ".join(note.split())
+    notes = read_notes()
+    if name == "add_note":
+        notes.append(note)
+        if sum(map(len, notes)) > NOTES_ROOM:
+            return {"ok": False, "error": "your notes are full: remove one that no longer matters, then add this one"}
+    elif note in notes:
+        notes.remove(note)
+    else:
+        return {"ok": False, "error": "there is no such note", "notes": notes}
+    try:
+        Path(f"{NOTES_PATH}.tmp").write_text("".join(f"{line}\n" for line in notes))
+        os.replace(f"{NOTES_PATH}.tmp", NOTES_PATH)    # all of it or none of it, if the power goes
+    except OSError as error:
+        log.warning("the notes were not saved: %r", error)
+        return {"ok": False, "error": "the notes could not be saved"}
+    return {"ok": True}
 
 
 def speaker_direction(direction) -> dict:

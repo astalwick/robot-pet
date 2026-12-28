@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from config.drive_tuning import DriveTuning
 from control.differential_drive import body_twist_to_wheel_qpps
 from gamepad_teleop import GamepadTeleopRunner, TeleopConfig
-from telemetry.paths import DEFAULT_EYES_SOCKET
+from telemetry.paths import DEFAULT_EYES_SOCKET, DEFAULT_HEAD_SOCKET
 
 logging.getLogger("gamepad-teleop").disabled = True
 
@@ -66,6 +66,19 @@ def controller_state(**overrides):
 
 def fast_config(**overrides):
     return TeleopConfig(qpps=1000, drive_tuning=DriveTuning(qpps_slew_limit=1000000.0), **overrides)
+
+
+class FakeHead:
+    """robot-head, as the runner's publisher reaches it. It notes what it was told to steer."""
+
+    def __init__(self):
+        self.steered = []
+        self.taking = True
+
+    def publish(self, socket_path, message):
+        if socket_path == DEFAULT_HEAD_SOCKET and self.taking:
+            self.steered.append(message["steer"])
+        return self.taking
 
 
 class FakeMotion:
@@ -149,8 +162,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
 
     def test_head_stops_when_the_controller_is_lost(self):
         controller = FakeController(controller_state(right_stick_x=1.0))
-        head = SimpleNamespace(steered=[])
-        head.steer = head.steered.append
+        head = FakeHead()
 
         def sleep(_seconds):
             controller.on_disconnect()
@@ -160,8 +172,8 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
             fast_config(),
             twist_publisher=FakeMotion().publish,
             controller_factory=lambda: controller,
-            head=head,
             sleep=sleep,
+            telemetry_publisher=head.publish,
         )
 
         runner.run_forever()
@@ -169,8 +181,7 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
         self.assertEqual(head.steered, [(1, 0, 0), (0, 0, 0)])
 
     def test_head_stops_even_when_ros_has_already_shut_down(self):
-        head = SimpleNamespace(steered=[])
-        head.steer = head.steered.append
+        head = FakeHead()
 
         def publish(_twist):
             if runner.stop_requested:
@@ -180,14 +191,38 @@ class GamepadTeleopRunnerTest(unittest.TestCase):
             fast_config(),
             twist_publisher=publish,
             controller_factory=lambda: FakeController(controller_state(right_stick_x=1.0)),
-            head=head,
             sleep=lambda _seconds: runner.request_stop(),
+            telemetry_publisher=head.publish,
         )
 
         with self.assertRaises(RuntimeError):
             runner.run_forever()
 
         self.assertEqual(head.steered, [(1, 0, 0), (0, 0, 0)])
+
+    def test_a_held_stick_is_sent_to_the_head_every_time_and_letting_go_once(self):
+        controller = FakeController(controller_state(right_stick_x=1.0))
+        head = FakeHead()
+        sleeps = 0
+
+        def sleep(_seconds):
+            nonlocal sleeps
+            sleeps += 1
+            if sleeps == 2:
+                controller.state = controller_state(right_stick_x=0.0)
+                head.taking = False     # robot-head misses the stick being let go, so it is sent again
+            if sleeps == 3:
+                head.taking = True
+            if sleeps == 6:
+                runner.request_stop()
+
+        runner = GamepadTeleopRunner(
+            fast_config(), twist_publisher=FakeMotion().publish, sleep=sleep, telemetry_publisher=head.publish
+        )
+
+        runner._run_connected(controller)
+
+        self.assertEqual(head.steered, [(1, 0, 0), (1, 0, 0), (0, 0, 0)])
 
     def test_idle_controller_goes_quiet_after_one_zero(self):
         # twist_mux hands /cmd_vel to whoever spoke last, so a paired but idle

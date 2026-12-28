@@ -279,8 +279,21 @@ class WakeAndSessionTest(ServiceTest):
         self.assertEqual(self.service.detector.resets, 1)
 
         await self.awake()
-        self.assertEqual(self.service.conversation.record, [])
+        self.assertEqual(self.service.conversation.record, [
+            "Person: What time is it?", "You: Ten past four.", "Person: Bye.", "You: See you later.", robot_voice2.WOKEN_AGAIN])
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: self.audio.heard[2:] == ["Ten past four."])
+        told = [turn["content"] for turn in self.model.calls[-1]["input"]]
+        self.assertEqual(told, ["What time is it?", "Ten past four.", "Bye.", "See you later.", robot_voice2.WOKEN_AGAIN, "What time is it?"])
         self.assertEqual(len(RoomAudio.opened), 1)
+
+    async def test_a_wake_long_after_the_last_session_starts_afresh(self):
+        await self.awake()
+        self.hear("commit", "Bye.")
+        await self.until(lambda: not self.service.conversation)
+        self.service.session_ended_at -= robot_voice2.REMEMBER_SECS
+        await self.awake()
+        self.assertEqual(self.service.conversation.record, [])
 
     async def test_every_wake_is_saved_with_the_two_seconds_before_it(self):
         await self.armed()
@@ -430,6 +443,16 @@ class SettingsAndFaultsTest(ServiceTest):
         await self.until(lambda: self.published[-1]["personality"] == "pirate")
         await asyncio.sleep(0.05)
         self.assertTrue(self.service.conversation)
+        self.assertEqual(len(RoomAudio.opened), 1)
+
+    async def test_a_new_step_limit_reaches_the_next_answer_and_does_not_end_the_session(self):
+        await self.awake()
+        self.model.answers["battery"] = [called("check_health"), said("That's all I had time for.")]
+        save_voice2_config(robot_voice2.replace(self.config, max_steps=1), self.config_path)
+        await self.until(lambda: self.service.config.max_steps == 1)
+        self.hear("commit", "What's your battery at?")
+        await self.until(lambda: self.audio.heard)
+        self.assertEqual(self.model.calls[-1]["tool_choice"], "none")
         self.assertEqual(len(RoomAudio.opened), 1)
 
     async def test_turning_voice_off_and_on(self):

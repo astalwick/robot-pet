@@ -27,8 +27,8 @@ from typing import Any
 from control.commands import MotionCommand
 
 
-# Wheel-only expressions. We have no head or servos, so every emote is something
-# differential-drive wheels can do: a left-right sway, a full spin, a quick "no" shake.
+# Wheel-only expressions: each is something differential-drive wheels can do. A left-right sway,
+# a full spin, a quick "no" shake. The head has moves of its own, in robot_head.py.
 WIGGLE_HALF_DURATION = 0.25
 WIGGLE_ANGULAR_Z = 0.5
 SPIN_DURATION = 1.5

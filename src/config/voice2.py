@@ -54,6 +54,8 @@ class Voice2Config:
     wake_chime_path: str = DEFAULT_WAKE_CHIME_PATH
     session_end_chime_path: str = DEFAULT_SESSION_END_CHIME_PATH
     session_idle_secs: float = 30.0
+    max_steps: int = 60                 # rounds of tool use for one request
+    max_minutes: float = 7.0            # of work for one request; the clock starts again when a trip ends
     record_conversations: bool = False
 
     @classmethod
@@ -84,6 +86,8 @@ class Voice2Config:
             wake_chime_path=str(values.get("wake_chime_path", defaults.wake_chime_path)),
             session_end_chime_path=str(values.get("session_end_chime_path", defaults.session_end_chime_path)),
             session_idle_secs=float(values.get("session_idle_secs", defaults.session_idle_secs)),
+            max_steps=int(values.get("max_steps", defaults.max_steps)),
+            max_minutes=float(values.get("max_minutes", defaults.max_minutes)),
             record_conversations=bool(values.get("record_conversations", defaults.record_conversations)),
         )
         config.validate()
@@ -110,6 +114,10 @@ class Voice2Config:
             raise VoiceConfigError("wake_debounce_secs must be >= 0")
         if self.session_idle_secs < 0.0:
             raise VoiceConfigError("session_idle_secs must be >= 0")
+        if self.max_steps < 1:
+            raise VoiceConfigError("max_steps must be at least 1")
+        if self.max_minutes <= 0.0:
+            raise VoiceConfigError("max_minutes must be more than 0")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -127,6 +135,24 @@ VOICE2_FIELDS = (
         "step": 1,
     },
     *(field for field in VOICE_FIELDS if field["key"] in {f.name for f in fields(Voice2Config)}),
+    {
+        "key": "max_steps",
+        "label": "Max steps",
+        "type": "number",
+        "help": "How many times one request may act and check before the robot stops and says how far it got.",
+        "min": 1,
+        "max": 200,
+        "step": 1,
+    },
+    {
+        "key": "max_minutes",
+        "label": "Max minutes",
+        "type": "number",
+        "help": "How long one request may work before the robot stops and says how far it got. The clock starts again when a trip ends.",
+        "min": 0.5,
+        "max": 60,
+        "step": 0.5,
+    },
     {
         "key": "record_conversations",
         "label": "Record conversations",

@@ -198,7 +198,7 @@ think(request, model_input):
     loop:
         stream a response:  model, instructions = prompt + personality + date, time and place,
                             previous_response_id = request.chain_id, input = model_input,
-                            tools, reasoning effort none
+                            tools, reasoning effort none (low once start_job was called)
         each finished sentence of text      ->  speaker.say(request, sentence)
         a hosted search finished            ->  request.piece += 1
         each function call                  ->  kept for after the stream
@@ -208,6 +208,10 @@ think(request, model_input):
         any pictures the tools took         ->  one more user turn after the results
         model_input = conversation.catch_up(request) + results
 ```
+
+**Jobs.** Conversation gets no thinking, so it's quick. When a request will take several rounds of looking, deciding and acting, the model calls `start_job` with its opening words. They are spoken at once, and every later model call of that request has reasoning effort low. It's the same chain with the same tools and limits. Other tool calls need no words.
+
+**Limits.** One request may use tools for `max_steps` rounds (60 by default) and work for `max_minutes` (7 by default), both in the Config window. A change reaches the next answer without starting voice again. When either is used up, the model gets one last call with `tool_choice` none and a note that it can start nothing more, so it says in its own words how far it got. The limits are looked at between model calls, so a move or an answer under way is finished first. Steps count for the whole request. The clock starts again when the news of a trip's end comes back, so a long drive doesn't use it up.
 
 Two things matter here. The loop ends when a response asks for no function calls: catch-up alone never starts another model call, or the model would answer its own words. And catch-up is taken after the tool results are in, right before the next call, so it includes everything said while the tool ran.
 
@@ -229,13 +233,30 @@ When the person ended the work, with a stop or by asking for something else, `Wh
 
 **Goals come after the stop point.** The sketch: a goal is a tool that runs its loop inside the request's own task and takes the wheels one step at a time, so a newer request or a stop ends it through the wheels with nothing new in the core.
 
+**From one session to the next.** The service keeps the record in memory. A wake within 10 minutes of the last session's end carries on with it, after a line saying that the robot was asleep and nothing asked before is still being done. After that, or after a restart, it starts empty. What a chain saw, such as pictures, isn't in the record.
+
 ### Tools that touch the wheels
 
 Every tool that moves goes through `Wheels.take`. A few need a note:
 
 - **`cancel_navigation`** ends the current trip without a stop. It goes through `Wheels.cancel`, which releases the wheels as a take does and sends both cancels, so the trip watcher and the owner of the wheels stay right. It counts as a take: an earlier request the model is still deciding on can't start its trip afterwards. It sets no stop mark.
 - **`scan`** is a loop in `tools.py`: take the wheels for each turn, look, and label what was seen with its heading. It captures the first view before turning, and turns back to the starting heading when a sweep is cut short. A newer request or a stop ends it through the wheels.
-- **`express`** is a wiggle, through `Wheels.express`. It runs only if the wheels are free: no move, no scan (also between its turns), and no trip in the nav node, whoever started it. It is not a take and sends no cancel, so a gesture can't end anything. If the nav node doesn't answer, there is no gesture.
+- **`dance`** is a wiggle, through `Wheels.express`. It runs only if the wheels are free: no move, no scan (also between its turns), and no trip in the nav node, whoever started it. It is not a take and sends no cancel, so a gesture can't end anything. If the nav node doesn't answer, there is no gesture.
+
+### Tools that touch the face
+
+The eyes and the head each have a service of their own, with a socket: `docs/eyes.md` and `docs/head.md`.
+
+- **`set_expression`** sends one of the eyes' names to `robot-eyes` and waits for its answer, which is the tool's result. It sends the same name to `robot-head` without waiting, since the head's part is only for show. It never touches the wheels.
+- **`look`** takes two angles for the head. It asks `robot-head` to point there, waits the time the reply gives, then takes the picture. The ruler and corridor lines are drawn for a camera that looks straight ahead, so a picture taken more than 5 degrees off goes without them, and its caption says where the head points and which `turn` would face it. So does one taken when the head refused or its servos didn't answer. On a robot with no `robot-head`, every picture is marked as before.
+- **`move`, `turn`, `face_me` and `scan`** ask the head to look straight ahead first. That is instant when it already does.
+
+The model may call several tools in one response. The chain runs them one after the other, in the order they were called, and sends all the results back together.
+
+### Tools that keep things in mind
+
+- **`update_todos`** replaces the to-do list, which belongs to the conversation (`Conversation.todos`). Tasks are done in sequence. Every model call has the list in its instructions, so a new request can add "go to the kitchen" behind a trip that another request started. When a trip ends, `Conversation.report` tells the request that started it to carry on with the next pending task, whoever asked for it. If nothing is under way when the list is written, the tool's result says to begin now. A stop drops the list, and a request heard before the stop can't bring it back. A list with every task done is emptied. It ends with the session.
+- **`add_note`** and **`remove_note`** keep notes from one conversation to the next, in `/home/pi/.config/robot-pet/voice2-notes.txt`, one note to a line. Every model call has the notes at the end of its instructions, so there is no tool to read them. The file holds 2000 characters; past that, the model is told to remove a note first. A note is removed by its exact words. To forget something yourself, delete its line, or the file.
 
 ## Wheels
 

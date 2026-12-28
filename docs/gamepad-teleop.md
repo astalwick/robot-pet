@@ -124,9 +124,9 @@ The groups are in `src/control/expression_buttons.py`.
 
 ## Head
 
-`src/drivers/head.py` moves the head's three SC09 servos. A joint starts moving when its stick or trigger passes halfway, at 60 degrees a second, and when you let go it stops about 3 degrees further on and stays there. It stops by itself at pan 120 degrees each way, roll 25 degrees each way, and tilt 65 up or 40 down. A joint is limp after power-on until it is first moved.
+`robot-head` owns the head's three SC09 servos, and the gamepad steers them through it: see [head.md](head.md). A joint starts moving when its stick or trigger passes halfway, at 60 degrees a second, and when you let go it stops about 3 degrees further on and stays there. It stops by itself at pan 120 degrees each way, roll 25 degrees each way, and tilt 65 up or 40 down. A joint is limp after power-on until it is first moved.
 
-The servos only have power while the controller is connected. Turning the controller off cuts it within about a second.
+The servos have power while the controller is connected. Turning the controller off cuts it within about a second, unless the voice is holding the head in a pose.
 
 The mixer matches the working speed diagnostic:
 

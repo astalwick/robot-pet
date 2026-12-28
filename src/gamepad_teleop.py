@@ -21,7 +21,6 @@ from control.differential_drive import DifferentialDriveMixer, wheel_qpps_to_bod
 from control.expression_buttons import ExpressionButtons
 from control.teleop import GamepadTeleopPolicy
 from drivers.controller import ControllerDriver
-from drivers.head import HeadDriver
 from lib.log import setup_logging
 from telemetry.messages import (
     controller_message,
@@ -31,7 +30,7 @@ from telemetry.messages import (
     link_loop_message,
     motor_battery_message,
 )
-from telemetry.paths import DEFAULT_EYES_SOCKET, DEFAULT_PUBLISH_SOCKET
+from telemetry.paths import DEFAULT_EYES_SOCKET, DEFAULT_HEAD_SOCKET, DEFAULT_PUBLISH_SOCKET
 from telemetry.socket_client import publish_message
 
 
@@ -57,7 +56,6 @@ class GamepadTeleopRunner:
         config: TeleopConfig,
         twist_publisher: Callable[[MotionCommand], None],
         controller_factory: Callable[[], Any] | None = None,
-        head: HeadDriver | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         telemetry_publisher: Callable[[str, dict[str, Any]], bool] = publish_message,
@@ -65,7 +63,6 @@ class GamepadTeleopRunner:
         self.config = config
         self.twist_publisher = twist_publisher
         self.controller_factory = controller_factory or self._controller_factory
-        self.head = head or HeadDriver()
         self.sleep = sleep
         self.clock = clock
         self.telemetry_publisher = telemetry_publisher
@@ -101,7 +98,7 @@ class GamepadTeleopRunner:
                 self._run_connected(controller)
             finally:
                 # Publishing raises once ROS shuts down, and a joint left moving runs on to its limit.
-                self.head.steer((0, 0, 0))
+                self.telemetry_publisher(DEFAULT_HEAD_SOCKET, {"steer": (0, 0, 0)})
             controller.cleanup()
 
     def _wait_for_controller(self):
@@ -135,6 +132,7 @@ class GamepadTeleopRunner:
         next_status_at = 0.0
         stop_reason = None
         last_target_was_zero = False
+        head_steered = (0, 0, 0)  # what robot-head last took from here
         expression_buttons = ExpressionButtons()
         self._set_drive_state("driving")
 
@@ -166,7 +164,10 @@ class GamepadTeleopRunner:
                 self.twist_publisher(wheel_qpps_to_body_twist(target.left_qpps, target.right_qpps))
             last_target_was_zero = target_is_zero
 
-            self.head.steer(self.policy.head_from_state(controller.state))
+            # robot-head stops a joint once the gamepad goes quiet about it, so a held stick is sent every time.
+            head = self.policy.head_from_state(controller.state)
+            if (any(head) or head != head_steered) and self.telemetry_publisher(DEFAULT_HEAD_SOCKET, {"steer": head}):
+                head_steered = head
 
             eyes_command = expression_buttons.update(controller.state, now)
             if eyes_command and not self.telemetry_publisher(DEFAULT_EYES_SOCKET, {"cmd": eyes_command}):

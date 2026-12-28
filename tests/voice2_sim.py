@@ -1,4 +1,4 @@
-"""Fakes for Voice2's tests: the loudspeaker, the voice, the robot's sockets, camera and telemetry, and the three providers.
+"""Fakes for Voice2's tests: the loudspeaker, the voice, the robot's sockets, face, camera and telemetry, and the three providers.
 
 The fake motion socket behaves like the real motion bridge and motion service
 together (`tests/test_voice2_sim.py` holds it up against them): one move runs,
@@ -52,7 +52,7 @@ LEAVE_SECS = 0.05   # how long a trip is held before it leaves; the real nav nod
 
 
 class FakeRobot:
-    """The motion bridge and the nav node: two sockets that note what they were sent. Also a camera and telemetry."""
+    """The motion bridge and the nav node: two sockets that note what they were sent. Also a face, a camera and telemetry."""
 
     async def start(self, folder):
         self.sent = []          # every message, in the order it arrived
@@ -66,6 +66,8 @@ class FakeRobot:
         self.waiting = None     # the move in the bridge's one slot, answered with "stopped" if a stop discards it
         self.moves = []         # the moves that actually ran, as the motors would see them
         self.held = {}          # a message's name -> an Event its reply waits for
+        self.face = []          # what the eyes and the head were sent, as (which, message)
+        self.head_trouble = None    # why the head won't look anywhere, when it won't
         self.camera = threading.Event()     # the camera answers while this is set
         self.camera.set()
         self.telemetry = {
@@ -83,6 +85,15 @@ class FakeRobot:
 
     def names(self):
         return [message.get("tool") or message["cmd"] for message in self.sent if message.get("cmd") != "nav_status"]
+
+    def ask_face(self, socket_path, message, timeout=None):
+        """The eyes and the head, in place of their sockets. The head points wherever it is told, at once."""
+        self.face.append((os.path.basename(socket_path).removesuffix(".sock"), message))
+        if "look" not in message:
+            return {"ok": True}
+        if self.head_trouble:
+            return {"ok": False, "error": self.head_trouble}
+        return {"ok": True, "left": message["look"][0], "up": message["look"][1], "seconds": 0.0}
 
     def picture(self):
         """The camera. What it sees tells how many moves the robot had made."""

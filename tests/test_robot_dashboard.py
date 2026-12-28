@@ -33,6 +33,7 @@ class RobotDashboardTest(unittest.TestCase):
             "robot-motion",
             "gamepad-teleop",
             "robot-eyes",
+            "robot-head",
             "robot-camera",
             "robot-vision",
             "robot-sensors",

@@ -39,6 +39,8 @@ def snapshot(
     motion_stale=None,
     nav_power_requested=False,
     nav_stale=False,
+    head_power_requested=False,
+    head_stale=False,
 ):
     return {
         "sources": {
@@ -46,12 +48,14 @@ def snapshot(
             "gamepad_teleop": {"stale": stale},
             "robot_motion": {"stale": stale if motion_stale is None else motion_stale},
             "nav": {"stale": nav_stale},
+            "head": {"stale": head_stale},
         },
         "gamepad": {"connected": controller_connected},
         "controller": {"connected": controller_connected},
         "motor_battery": {"pack_voltage": voltage},
         "drive_status": {"motion_power_requested": motion_power_requested},
         "nav": {"motor_power_requested": nav_power_requested},
+        "head": {"power_requested": head_power_requested},
     }
 
 
@@ -196,6 +200,38 @@ class RobotBatteryTest(unittest.TestCase):
 
         self.assertEqual(mosfet.on_count, 0)
         self.assertEqual(runner.state, "off")
+
+    def test_head_power_request_turns_motor_rail_on_without_gamepad(self):
+        mosfet = FakeMosfet()
+        runner = BatteryRunner(
+            BatteryConfig(),
+            telemetry_subscriber=lambda _socket: [],
+            telemetry_publisher=lambda *_args: True,
+        )
+        runner.mosfet = mosfet
+
+        runner._handle_snapshot(snapshot(None, head_power_requested=True, head_stale=True))
+        self.assertEqual(runner.state, "off")
+
+        runner._handle_snapshot(snapshot(None, head_power_requested=True))
+        self.assertEqual(mosfet.on_count, 1)
+        self.assertEqual(runner.state, "on")
+        self.assertEqual(runner.reason, "motion_power_requested")
+
+    def test_a_pack_in_cutoff_is_not_powered_up_again_for_the_head(self):
+        mosfet = FakeMosfet()
+        runner = BatteryRunner(
+            BatteryConfig(),
+            telemetry_subscriber=lambda _socket: [],
+            telemetry_publisher=lambda *_args: True,
+        )
+        runner.mosfet = mosfet
+        runner.state = "low_battery_cutoff"
+
+        runner._handle_snapshot(snapshot(None, head_power_requested=True))
+
+        self.assertEqual(mosfet.on_count, 0)
+        self.assertEqual(runner.state, "low_battery_cutoff")
 
     def test_stale_motion_source_does_not_turn_motor_rail_on(self):
         mosfet = FakeMosfet()

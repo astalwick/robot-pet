@@ -45,6 +45,7 @@ src/
 ├── robot_camera.py       # USB camera owner; serves MJPEG/snapshot
 ├── robot_vision.py       # Face detection on camera snapshots
 ├── robot_eyes.py         # Passes commands to the ESP32 that draws the eyes
+├── robot_head.py         # Owns the head's servos; moves them for the gamepad and the voice
 ├── robot_voice.py        # Voice assistant
 ├── robot_web_dashboard.py # Browser dashboard
 ├── robot_dashboard.py    # SSH Textual dashboard
@@ -76,6 +77,7 @@ scripts/ros-node.sh       # ROS env + venv python wrapper used by every node uni
 | `robot-camera` | service | Owns the Waveshare OV4689 USB camera; serves MJPEG stream and JPEG snapshots over HTTP |
 | `robot-vision` | service | Polls camera snapshots, publishes face-detection telemetry |
 | `robot-eyes` | service | Owns the USB port of the eyes' ESP32; serves `/run/robot-pet/eyes.sock`, see [eyes.md](eyes.md) |
+| `robot-head` | service | Owns the head's three servos; serves `/run/robot-pet/head.sock` for the gamepad's steering, the voice's looks and the head's part of an expression; asks for the motor rail while it holds a pose, see [head.md](head.md) |
 | `robot-voice` | service | Voice assistant (ReSpeaker, LLM tools incl. motion intents) |
 | `robot-web-dashboard` | service | Browser dashboard: camera, telemetry, logs, redeploy, drive tuning |
 | `robot-foxglove` | ROS (apt) | `foxglove_bridge` on ws://robot:8765 |

@@ -250,6 +250,8 @@ class TelemetryHub:
         lidar_data = lidar["data"] if lidar else None
         nav = self.latest.get("nav")
         nav_data = nav["data"] if nav else None
+        head = self.latest.get("head")
+        head_data = head["data"] if head else None
 
         motion_source = self._source_status(motion, now)
         gamepad_source = self._source_status(gamepad, now)
@@ -275,6 +277,7 @@ class TelemetryHub:
                 "pi_battery": self._source_status(pi_battery, now),
                 "lidar": self._source_status(lidar, now),
                 "nav": self._source_status(nav, now),
+                "head": self._source_status(head, now),
                 "system": self._system_status(now),
             },
             "controller": gamepad_data.get("controller"),
@@ -292,6 +295,7 @@ class TelemetryHub:
             "pi_battery": pi_battery_data,
             "lidar": lidar_data,
             "nav": nav_data,
+            "head": head_data,
             "pi": self.system_health,
         }
 

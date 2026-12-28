@@ -115,6 +115,23 @@ class HeadDriverTest(unittest.TestCase):
         self.head.steer((0, 0, 0))
         self.assertEqual(self.port.targets, {1: MIDDLE + COAST, 3: MIDDLE + COAST})
 
+    def test_pointing_glides_each_joint_to_its_angle_and_no_further_than_its_limit(self):
+        self.assertEqual(self.head.point([30, None, 90]), [30, None, 65])
+        self.assertEqual(self.port.targets, {1: steps(30), 3: steps(65)})
+        self.assertEqual(self.port.torque_on, {1, 3})
+
+    def test_angles_are_read_in_degrees(self):
+        self.port.positions = {1: steps(30), 2: steps(-10), 3: steps(20)}
+        for angle, expected in zip(self.head.angles(), (30, -10, 20), strict=True):
+            self.assertAlmostEqual(angle, expected, delta=0.2)
+
+    def test_servos_without_power_are_an_error_to_point_or_to_read(self):
+        self.port.silent = {1, 2, 3}
+        with self.assertRaises(OSError):
+            self.head.angles()
+        with self.assertRaises(OSError):
+            self.head.point([30, 0, 0])
+
     def test_an_unplugged_adapter_is_closed_and_opened_again(self):
         self.port.unplugged = True
         self.head.steer((1, 0, 0))

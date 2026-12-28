@@ -203,7 +203,11 @@ class BatteryRunner:
 
         if self._gamepad_connected(snapshot):
             self._rail_on("gamepad_connected")
-        elif self._motion_power_requested(snapshot) or self._nav_power_requested(snapshot):
+        elif (
+            self._motion_power_requested(snapshot)
+            or self._nav_power_requested(snapshot)
+            or self._head_power_requested(snapshot)
+        ):
             self.motion_power_hold_until = now + self.config.motion_power_hold_seconds
             self._rail_on("motion_power_requested")
         elif now < self.motion_power_hold_until:
@@ -232,6 +236,15 @@ class BatteryRunner:
             return False
         nav = snapshot.get("nav")
         return isinstance(nav, dict) and nav.get("motor_power_requested") is True
+
+    def _head_power_requested(self, snapshot: dict[str, Any]) -> bool:
+        # the head's servos run off the rail, and robot-head wants to move them or hold a pose.
+        # It is not in wants_motion: a pack in cutoff isn't powered up again just for a nod.
+        source = (snapshot.get("sources") or {}).get("head") or {}
+        if source.get("stale") is not False:
+            return False
+        head = snapshot.get("head")
+        return isinstance(head, dict) and head.get("power_requested") is True
 
     def _start_recovery_probe(self, now: float) -> None:
         self.low_voltage_seen_at = None

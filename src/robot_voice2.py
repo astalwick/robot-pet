@@ -73,6 +73,9 @@ WAKE_SPEECH_MIN = 0.5
 WAKE_CLIP_FRAMES = 25
 WAKE_CLIPS_DIR = "/home/pi/.config/robot-pet/wake-clips"
 TIMELINE_SECS = 30.0
+REMEMBER_SECS = 600.0       # a wake this soon after a session carries on the same conversation
+# Without it, something asked just before the end looks like a question still waiting for its answer.
+WOKEN_AGAIN = "[you went to sleep, and the person woke you again. Nothing asked before this is still being done]"
 
 log = setup_logging("robot-voice2")
 
@@ -177,6 +180,8 @@ class RobotVoice2Service:
         self.detector: WakeWordDetector | None = None       # loaded and usable while voice is on
         self.armed = False                                  # waiting for the wake word right now
         self.conversation: Conversation | None = None       # the session under way
+        self.record: list[str] = []                         # what was said and done, kept from one session to the next
+        self.session_ended_at = 0.0
         self.talk_now = asyncio.Event()
         self.end_now = asyncio.Event()
 
@@ -197,7 +202,8 @@ class RobotVoice2Service:
                 except (VoiceConfigError, OSError) as exc:
                     config = Voice2Config()     # voice stays off until the file can be read
                     self.error = str(exc)
-                live = {"personality": "", "record_conversations": False}   # these change without starting again
+                # these change without starting again
+                live = {"personality": "", "max_steps": 1, "max_minutes": 1.0, "record_conversations": False}
                 if voice and replace(config, **live) != replace(self.config, **live):
                     await end(voice)
                     voice = None
@@ -304,14 +310,19 @@ class RobotVoice2Service:
         session_over = asyncio.Event()      # the model said goodbye
         events = asyncio.Queue()
         heard = asyncio.Queue()
+        if time.monotonic() - self.session_ended_at > REMEMBER_SECS:
+            self.record = []
+        if self.record:
+            self.record.append(WOKEN_AGAIN)
         speaker = Speaker(audio, self.synthesize)
+        speaker.record = self.record
         wheels = Wheels(events, self.motion_socket, self.nav_socket)
         conversation = Conversation(events, speaker, wheels, None)
         run_tool = functools.partial(tools.run, conversation, session_over, self.direction)
         conversation.think = functools.partial(self.think, conversation, client, run_tool)
         self.conversation = conversation
         if self.config.record_conversations:
-            self.recording.start(wake_audio)
+            self.recording.start(wake_audio, len(self.record))
         chime = asyncio.create_task(play_chime(audio, self.config.wake_chime_path if wake_audio else None))
         tasks = [
             asyncio.create_task(conversation.run()),
@@ -339,13 +350,15 @@ class RobotVoice2Service:
             if self.config.record_conversations:
                 self.recording.note_record(conversation.record)
             self.conversation = None
+            self.session_ended_at = time.monotonic()
             self.timeline.enter(hearing=False, thinking=False, speaking=False)
             await asyncio.wait([chime, *tasks, *wheels.stop_sends], timeout=ENDING_SECS)
 
     async def think(self, conversation, client, run_tool, request, model_input) -> None:
-        """The personality and model are looked up each time, so a change reaches the next answer."""
+        """The personality, model and limits are looked up each time, so a change reaches the next answer."""
         _name, _voice_id, prose = lookup_personality(self.config.personality, self.personalities)
-        await chain.think(conversation, client, self.config.openai_model, prose, run_tool, self.usage, request, model_input)
+        await chain.think(conversation, client, self.config.openai_model, prose, run_tool, self.usage,
+                          self.config.max_steps, self.config.max_minutes, request, model_input)
 
     def synthesize(self, text: str):
         _name, voice_id, _prose = lookup_personality(self.config.personality, self.personalities)

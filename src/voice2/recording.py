@@ -21,8 +21,8 @@ class Recording:
         self.notes: deque[tuple] = deque(maxlen=5000)   # (time, kind, details), oldest first
         self.entries_noted = 0      # how much of this conversation's record is in the notes
 
-    def start(self, wake_audio: list[bytes]) -> None:
-        self.entries_noted = 0
+    def start(self, wake_audio: list[bytes], entries_noted: int) -> None:
+        self.entries_noted = entries_noted     # the record may go on from the last session
         self.note("session_start")
         for frame in wake_audio:
             self.add(frame, robot_talking=False)

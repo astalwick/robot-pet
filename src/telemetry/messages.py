@@ -222,6 +222,17 @@ def motor_rail_update(
     }
 
 
+def head_update(power_requested: bool, pointing: list[float] | None, now: float | None = None) -> dict[str, Any]:
+    """The head service's hub message. pointing is pan, roll and tilt in degrees, or None when it doesn't know."""
+    return {
+        "type": "source_update",
+        "source": "head",
+        "time": now if now is not None else time.time(),
+        "power_requested": power_requested,
+        "pointing": pointing,
+    }
+
+
 def is_stale(last_seen: float | None, now: float | None = None, timeout: float = 1.0) -> bool:
     if last_seen is None:
         return True

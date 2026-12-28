@@ -55,6 +55,7 @@ See `docs/tui-dashboard.md` and `docs/gamepad-teleop.md` for details.
 │   ├── robot-camera.service
 │   ├── robot-vision.service
 │   ├── robot-eyes.service
+│   ├── robot-head.service
 │   ├── robot-web-dashboard.service
 │   └── gamepad-teleop.service
 ├── src/
@@ -73,6 +74,7 @@ See `docs/tui-dashboard.md` and `docs/gamepad-teleop.md` for details.
 │   ├── robot_camera.py        # USB camera owner; serves MJPEG/snapshot on :8081
 │   ├── robot_vision.py        # Polls camera snapshots, runs face detection
 │   ├── robot_eyes.py          # Passes commands to the eyes, see docs/eyes.md
+│   ├── robot_head.py          # Moves the head for the gamepad and the voice, see docs/head.md
 │   ├── robot_web_dashboard.py # Browser dashboard on :8080
 │   ├── robot_dashboard.py     # SSH Textual dashboard
 │   ├── gamepad_teleop.py      # Gamepad teleop loop (run by ros_nodes/gamepad_teleop_node.py)

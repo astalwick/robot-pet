@@ -12,6 +12,7 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -275,7 +276,10 @@ class SpeechOutTest(unittest.IsolatedAsyncioTestCase):
 
 
 class ChainCase(Voice2Test):
-    """The real chain and tools, between the real conversation and a fake model. The camera and telemetry are the fake robot's."""
+    """The real chain and tools, between the real conversation and a fake model. The face, camera and telemetry are the fake robot's."""
+
+    max_steps = 60
+    max_minutes = 7.0
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -286,9 +290,14 @@ class ChainCase(Voice2Test):
         self.enterContext(mock.patch("voice2.tools.camera_jpeg", self.robot.picture))
         self.enterContext(mock.patch("voice2.tools.read_telemetry_snapshot", lambda _socket: self.robot.telemetry))
         self.enterContext(mock.patch("voice2.tools.save_model_frame"))
+        self.enterContext(mock.patch("voice2.tools.send_voice_command", self.robot.ask_face))
+        self.enterContext(mock.patch("voice2.tools.publish_message", self.robot.ask_face))
+        self.notes_path = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "notes.txt")
+        self.enterContext(mock.patch("voice2.tools.NOTES_PATH", self.notes_path))
         run_tool = functools.partial(tools.run, self.conversation, self.session_over, self.direction)
         self.conversation.think = functools.partial(
-            chain.think, self.conversation, self.model, "gpt-6-luna", "You are Bloop.", run_tool, self.usage
+            chain.think, self.conversation, self.model, "gpt-6-luna", "You are Bloop.", run_tool, self.usage,
+            self.max_steps, self.max_minutes
         )
 
     def answer(self, words, *scripts):

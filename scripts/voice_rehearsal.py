@@ -381,11 +381,14 @@ class Voice2Run:
         self.speaker = speaker.Speaker(rehearsal.room, synthesize)
         self.conversation = conversation.Conversation(events, self.speaker, self.wheels, None)
         self.conversation.think = functools.partial(
-            chain.think, self.conversation, AsyncOpenAI(), config.openai_model, prose, self.run_tool, self.usage
+            chain.think, self.conversation, AsyncOpenAI(), config.openai_model, prose, self.run_tool, self.usage,
+            config.max_steps, config.max_minutes,
         )
         telemetry = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
         tools.camera_jpeg = camera_jpeg
         tools.read_telemetry_snapshot = lambda _socket: {**telemetry, "time": time.time()}
+        tools.send_voice_command = tools.publish_message = lambda *_arguments: None     # no eyes, no head: never the real ones
+        tools.NOTES_PATH = str(rehearsal.folder / "notes.txt")   # its own notes, which start empty: never the robot's
         self.note_what_happens(events, chain)
         self.tasks = [
             asyncio.create_task(self.conversation.run()),

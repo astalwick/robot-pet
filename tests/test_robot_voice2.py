@@ -15,6 +15,8 @@ import wave
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -106,6 +108,7 @@ class RoomAudio(FakeAudio):
         super().__init__()
         self.settings = settings
         self.chimes = []
+        self.raw_mics = np.ones((4096, 4), dtype=np.int16)
 
     async def start_io(self, stop_event):
         self.is_open = True
@@ -152,14 +155,21 @@ class FakeDetector:
 
 
 class FakeDirection:
-    """The ReSpeaker's voice direction: someone talking, a quarter turn to the robot's right."""
+    """The ReSpeaker's own word on voices: someone is talking, and its angle for them is wrong."""
 
     @classmethod
     def open(cls):
         return cls()
 
     def read(self):
-        return DoAReading(180, True, True)
+        return DoAReading(90, True, True)
+
+
+class FakeBearing:
+    """The angle worked out from the four microphones: a quarter turn to the robot's right, while they hear a voice."""
+
+    def hear(self, sound):
+        return 180 if sound.any() else None
 
 
 class ServiceTest(unittest.IsolatedAsyncioTestCase):
@@ -188,6 +198,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             "robot_voice2.SESSION_PUBLISH_SECS": 0.01,
             "robot_voice2.ReSpeakerAudio": RoomAudio,
             "robot_voice2.ReSpeakerDoA": FakeDirection,
+            "robot_voice2.MicBearing": FakeBearing,
             "robot_voice2.set_mic_board_gain": self.board_gains.append,
             "robot_voice2.DIRECTION_POLL_SECS": 0.01,
             "robot_voice2.WakeWordDetector": FakeDetector,
@@ -470,13 +481,20 @@ class SettingsAndFaultsTest(ServiceTest):
         self.assertFalse(os.path.exists(self.voice1_path))
 
     async def test_in_a_session_the_head_follows_the_voice_and_faces_are_asked_for(self):
-        await self.awake()      # FakeDirection hears every voice from 90 degrees to the right
+        await self.awake()      # FakeBearing hears every voice from 90 degrees to the right
         await self.until(lambda: self.followed and self.followed[-1] == [-90, 30])
         self.assertTrue(self.published[-1]["faces_wanted"])
         self.hear("commit", "Bye.")
         await self.until(lambda: not self.service.conversation)
         self.assertIsNone(self.followed[-1])
         await self.until(lambda: not self.published[-1]["faces_wanted"])
+
+    async def test_the_head_does_not_turn_to_what_the_microphones_cannot_place(self):
+        await self.awake()
+        self.audio.raw_mics = np.zeros((4096, 4), dtype=np.int16)   # the board still says someone is speaking
+        self.service.direction = robot_voice2.DoATracker()
+        await asyncio.sleep(0.1)
+        self.assertIsNone(self.service.direction.stable_angle)
 
     async def test_with_its_switch_off_the_head_is_left_alone(self):
         save_voice2_config(robot_voice2.replace(self.config, follow_speaker=False), self.config_path)

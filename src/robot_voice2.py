@@ -46,11 +46,12 @@ from telemetry.paths import (
     DEFAULT_VOICE_COMMAND_SOCKET,
 )
 from telemetry.socket_client import publish_message
-from voice.doa import DoATracker
+from voice.doa import DoATracker, to_relative_degrees
 from voice.personality import load_personalities, lookup_personality
 from voice.turn_policy import pcm16_rms
 from voice.wakeword import WakeWordDetector
 from voice2 import chain, flash, gaze, scribe, tools
+from voice2.bearing import MicBearing
 from voice2.conversation import Conversation
 from voice2.recording import SAMPLE_RATE, Recording
 from voice2.speaker import Speaker
@@ -175,6 +176,8 @@ class RobotVoice2Service:
         self.leds = StatusLeds()
         self.direction = DoATracker()                       # where the person's voice last came from
         self.direction_reader: ReSpeakerDoA | None = None
+        self.bearing = MicBearing()
+        self.audio: ReSpeakerAudio | None = None            # the mic board, open while voice is on
         self.words_at = 0.0                                 # when Scribe last heard words, or the wake word was said
         self.timeline = Timeline()
         self.recording = Recording()                        # stays empty unless the dashboard's switch is on
@@ -259,7 +262,7 @@ class RobotVoice2Service:
         await asyncio.to_thread(set_mic_board_gain, config.mic_board_gain)
         await audio.start_io(asyncio.Event())
         try:
-            self.detector = detector
+            self.detector, self.audio = detector, audio
             self.error = None
             while True:
                 wake_audio = await self.wait_for_wake(audio)
@@ -276,7 +279,7 @@ class RobotVoice2Service:
                 await play_chime(audio, config.session_end_chime_path)
                 detector.reset()    # what it last heard is from before the session
         finally:
-            self.detector = None
+            self.detector = self.audio = None
             await audio.stop_io()
 
     async def wait_for_wake(self, audio) -> list[bytes]:
@@ -421,12 +424,16 @@ class RobotVoice2Service:
         return "ended from the dashboard"
 
     async def follow_voice(self) -> None:
-        """Keep up with where the person's voice comes from, while voice is on. The robot's own voice does not count."""
+        """Keep up with where the person's voice comes from, while voice is on. The robot's own voice does not count.
+
+        The mic board says whether someone is speaking, and the angle is worked out here from its four microphones.
+        """
         working = True
         while True:
             await asyncio.sleep(DIRECTION_POLL_SECS if working else RETRY_SECS)
-            if not self.detector:
+            if not self.audio:
                 continue
+            heard = await asyncio.to_thread(self.bearing.hear, self.audio.raw_mics)
             try:
                 self.direction_reader = self.direction_reader or await asyncio.to_thread(ReSpeakerDoA.open)
                 reading = await asyncio.to_thread(self.direction_reader.read)
@@ -437,7 +444,16 @@ class RobotVoice2Service:
                 continue
             working = True
             robot_speaking = self.conversation is not None and is_sounding(self.conversation.speaker)
-            self.direction.update(reading, time.monotonic(), robot_speaking)
+            angle_before = self.direction.stable_angle
+            if heard is None:   # nothing stood out from the room, so this is not a voice to turn to
+                self.direction.update(replace(reading, speech_detected=False), time.monotonic(), robot_speaking)
+            else:
+                self.direction.update(replace(reading, angle_degrees=heard), time.monotonic(), robot_speaking)
+            if self.direction.stable_angle != angle_before:
+                log.info(
+                    "a voice at %+d degrees, left of ahead; the board's own angle says %+d",
+                    to_relative_degrees(self.direction.stable_angle), to_relative_degrees(reading.angle_degrees),
+                )
 
     async def watch(self) -> None:
         """Look at the conversation, and publish often enough for the dashboard to follow it."""

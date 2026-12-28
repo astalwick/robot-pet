@@ -15,6 +15,7 @@ import numpy as np
 from lib.log import setup_logging
 
 MIC_BLOCKSIZE = 1280
+RAW_MIC_SAMPLES = 4096      # a quarter second of the four raw microphones is kept: what voice2.bearing works from
 OUTPUT_BLOCKSIZE = 1600
 PLAYBACK_QUEUE_MAXSIZE = 50
 MIC_SUBSCRIBER_QUEUE_SIZE = 50
@@ -74,6 +75,7 @@ DOA_RESPONSE_LENGTH = 5
 BEAM_SPEECH_CMD_ID = 80
 BEAM_SPEECH_RESOURCE_ID = 33
 BEAM_SPEECH_RESPONSE_LENGTH = 17    # a status byte, then the speech energy of each of the board's four beams
+BEAM_SPEECH_ASKS = 100              # the board says "ask again" until it has the value: 32 asks, at the most seen
 MIC_BOARD_GAIN_CMD_ID = 0
 MIC_BOARD_GAIN_RESOURCE_ID = 35
 
@@ -94,7 +96,7 @@ def parse_doa_response(response: Any, beam_speech: Any) -> DoAReading:
     if not 0 <= angle_degrees < 360:
         raise ReSpeakerError(f"Invalid ReSpeaker DoA angle: {angle_degrees}")
 
-    # The two focused beams come first. Above 0 is speech; a status other than 0 is no answer.
+    # The two focused beams come first. Above 0 is speech; a status other than 0 is the board not having answered.
     focused = struct.unpack_from("<2f", bytes(beam_speech), 1)
     return DoAReading(angle_degrees, bool(values[3]), beam_speech[0] == 0 and max(focused) > 0)
 
@@ -128,14 +130,17 @@ class ReSpeakerDoA:
                 DOA_RESPONSE_LENGTH,
                 1000,
             )
-            beam_speech = self.device.ctrl_transfer(
-                USB_VENDOR_DEVICE_IN,
-                0,
-                0x80 | BEAM_SPEECH_CMD_ID,
-                BEAM_SPEECH_RESOURCE_ID,
-                BEAM_SPEECH_RESPONSE_LENGTH,
-                1000,
-            )
+            for _ in range(BEAM_SPEECH_ASKS):
+                beam_speech = self.device.ctrl_transfer(
+                    USB_VENDOR_DEVICE_IN,
+                    0,
+                    0x80 | BEAM_SPEECH_CMD_ID,
+                    BEAM_SPEECH_RESOURCE_ID,
+                    BEAM_SPEECH_RESPONSE_LENGTH,
+                    1000,
+                )
+                if beam_speech[0] == 0:
+                    break
         except Exception as exc:
             raise ReSpeakerError(f"ReSpeaker DoA read failed: {exc}") from exc
 
@@ -245,6 +250,7 @@ class ReSpeakerAudio:
         self._output_stream = None
         self._output_buffer = PlaybackPcmBuffer()
         self._subscribers: list[_MicSubscriber] = []
+        self.raw_mics = np.zeros((0, 4), dtype=np.int16)    # the newest sound in the board's four microphones, a column each, as they heard it
         self._last_capture_status_log = 0.0
         self._last_playback_status_log = 0.0
         self._last_drop_warn = 0.0
@@ -388,6 +394,8 @@ class ReSpeakerAudio:
                     interleaved = await asyncio.wait_for(raw_queue.get(), timeout=0.1)
                 except TimeoutError:
                     continue
+                newest = np.frombuffer(interleaved, dtype=np.int16).reshape(-1, self.capture_channels)[:, 2:]   # after the board's two cleaned-up channels
+                self.raw_mics = np.concatenate([self.raw_mics, newest])[-RAW_MIC_SAMPLES:]
                 started = time.perf_counter()
                 mono_started = time.perf_counter()
                 mono = extract_mono_channel(interleaved, self.capture_channels, self.capture_channel_index)

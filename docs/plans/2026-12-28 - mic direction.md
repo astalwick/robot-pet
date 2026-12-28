@@ -1,7 +1,12 @@
 # Plan: better bearings from the mic board (2026-12-28)
 
-The board does the direction finding. We choose which of its answers to read, and
-how to turn a run of readings into one bearing for a voice.
+The board says whether someone is speaking. The angle is worked out by us, from
+the board's four raw microphones, and a run of angles is voted into one bearing
+for a voice.
+
+Steps 1 to 5 kept the board's own angle and chose which of its readings to count.
+That was not enough: the board put a voice from the left straight behind. Steps 7
+to 11 replace its angle with ours.
 
 ## What was wrong
 
@@ -29,12 +34,28 @@ and what the flag counts as speech, are not documented.
    `scripts/diagnostics/respeaker-direction-log.py`.
 3. **Run the log at the robot.** Done once, 2026-12-28: four minutes, with a voice
    from the front and then from the left. What it showed is below.
-4. **Count a reading only when a voice-tracking beam hears speech.** Done, not yet
-   on the robot. The driver also reads the speech energy of the board's beams, and
+4. **Count a reading only when a voice-tracking beam hears speech.** Done. The
+   driver also reads the speech energy of the board's beams, and
    the tracker counts a reading only within a second of speech in a focused one.
-5. **Put it on the robot and talk to it from known spots.**
-6. **Look into the board's own settings**, for the bearings it gets wrong by itself:
-   straight behind with nobody there, and the left coming out short.
+5. **Put it on the robot and talk to it from known spots.** Done, 2026-12-28. The
+   counting test was no better, and "Hey Bloop" from 45 degrees to the left turned
+   the head to look behind.
+6. **Look into the board's own settings and firmware.** Done. No setting for
+   direction finding is documented. Firmware 1.0.5 is out (the robot has 1.0.0),
+   and its changes are about USB, channel routing and output levels, with nothing
+   on direction. Not flashed.
+7. **Record the four raw microphones.** Done, 2026-12-28: two minutes, a voice
+   from one spot about 45 degrees to the left, five times. What it showed is below.
+8. **Work out the angle from the raw microphones.** Done, in
+   `src/voice2/bearing.py`. Its top comment says how.
+9. **The driver keeps the newest quarter second of the raw microphones.** Done:
+   `ReSpeakerAudio.raw_mics`.
+10. **`follow_voice` takes its angle from them.** Done. The board's two speech
+    flags still decide whether a reading counts, and so does the vote of step 1.
+    A reading with nothing standing out from the room does not count. Each new
+    bearing is logged beside the board's own angle.
+11. **Put it on the robot and talk to it from known spots.** The same counting
+    test, from the front and then the left, and a "Hey Bloop" conversation.
 
 Who asks for a bearing, and when, stays as it is. `voice2/gaze.py` takes one only
 when Scribe heard words within two seconds of it, or the wake word was just said.
@@ -88,9 +109,43 @@ log has it turned off 40 minutes before).
 Replayed with step 4 in, the 20 seconds of behind-left shrink to two (18.7 to
 20.5 s). The 8 seconds of straight behind stay.
 
+## What the raw microphones showed
+
+- **The quiet room has no direction.** Its sound reaches the four microphones
+  from everywhere at once. Asked where it comes from, the sums give a weak
+  "behind", at about +160 to +170, which is where the board kept looking.
+- **A voice fills only some frequencies.** In the others the room is all there
+  is. Counting every frequency the same, the answer flipped to "behind" between
+  words and at the ends of them. Counting only the frequencies ten times louder
+  than the room, it stays on the voice.
+- **One quarter second is not enough.** Alone, about two in three were within 10
+  degrees of the voice. With what the last half second said added in, 19 in 20.
+- **Height.** Each direction is tried at five heights, from level to 60 degrees
+  up. That helps the angle a little. The height that fits best cannot be read as
+  how high the voice is: echoes off the room shrink the gaps between the
+  microphones in the same way height does, and the steepest height fits best
+  whatever was said.
+
+Replayed through the bearing and the vote, the five times gave these bearings,
+beside what the board's own angle gave from the same two minutes:
+
+| Time said | Ours | The board's |
+| --- | --- | --- |
+| 1 | +50 | -1, left over from before |
+| 2 | +46 to +50 | -167 |
+| 3 | +46 to +50 | +56 to +59 |
+| 4 | +50 | +55 to +56 |
+| 5 | +50 to +58 | +55 to +56 |
+
+On the Pi a reading takes 0.3 ms when the room is quiet and 12 ms when every
+frequency is loud, about eight times a second.
+
+Not known yet: other spots, above all the front, where the robot's body is
+between the voice and the microphones; a voice that moves; two voices at once.
+
 ## Not in this plan
 
-- working out direction ourselves from the raw mic channels
+- telling two people apart, by where they are or by their voices
 - anything that knows where a noise is, such as ignoring the lidar's bearing
 - the bearing going stale when the robot's body turns. `gaze.py` already turns
   its own target by the IMU; `inspect_speaker_direction` does not.

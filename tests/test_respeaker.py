@@ -58,13 +58,15 @@ class ReSpeakerTest(unittest.TestCase):
 
     def test_reads_doa_from_usb_control_device(self):
         device = mock.Mock()
-        device.ctrl_transfer.side_effect = [[0, 15, 1, 1, 0], beam_speech(120.0, 0, 0, 120.0)]
+        # The board says "ask again" for its beams, more often than not.
+        device.ctrl_transfer.side_effect = [[0, 15, 1, 1, 0], beam_speech(0, 0, 0, 0, status=64), beam_speech(120.0, 0, 0, 120.0)]
 
         reading = ReSpeakerDoA(device).read()
 
         self.assertEqual(reading, DoAReading(271, True, True))
         self.assertEqual(device.ctrl_transfer.call_args_list, [
             mock.call(0xC0, 0, 0x80 | 18, 20, 5, 1000),
+            mock.call(0xC0, 0, 0x80 | 80, 33, 17, 1000),
             mock.call(0xC0, 0, 0x80 | 80, 33, 17, 1000),
         ])
 
@@ -521,6 +523,7 @@ class ReSpeakerTest(unittest.TestCase):
             self.assertEqual(first_frames, second_frames)
             self.assertEqual(first_frames[0], pcm16([10]))
             self.assertEqual(first_frames[1], pcm16([10]))
+            self.assertEqual(audio.raw_mics.tolist(), [[12, 13, 14, 15], [12, 13, 14, 15]])
 
         try:
             asyncio.run(run())

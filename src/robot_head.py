@@ -228,7 +228,8 @@ class Head:
         return any(abs(angle - now) >= SMALLEST_MOVE for angle, now in zip(pose, self.pointing))
 
     def power(self) -> None:
-        """Have the servos powered, and find out where the head is. Raises OSError if they don't answer in time."""
+        """Have the servos powered, and find out where the head is. Raises OSError if they don't answer in time,
+        or never settle on where they are."""
         asked_at = self.clock()
         while True:
             try:
@@ -241,6 +242,16 @@ class Head:
             self.sleep(TICK_SECONDS)
         if self.clock() - asked_at >= TICK_SECONDS:     # they were off, so this is how long power-up takes
             log.info("the servos answered %.2f s after their power was asked for", self.clock() - asked_at)
+            # A servo that has only just woken says where it is before it knows: its reading climbs from the far
+            # end to the truth, and roll was once read at -150 degrees. So it is believed once two readings agree.
+            while True:
+                self.sleep(TICK_SECONDS)
+                before, angles = angles, self.driver.angles()
+                if all(abs(angle - was) < SMALLEST_MOVE for angle, was in zip(angles, before)):
+                    break
+                log.info("the servos were still waking: they said pan %d, roll %d, tilt %d", *map(round, before))
+                if self.clock() >= asked_at + POWER_SECONDS:
+                    raise OSError("the servos' readings never came to rest")
         if self.pointing is None:   # the gamepad left it here, so this is where it looks
             self.gaze = [angles[PAN], angles[TILT]]
         self.pointing = angles

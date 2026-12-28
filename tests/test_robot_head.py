@@ -28,6 +28,7 @@ class HeadTest(unittest.TestCase):
         driver.port = self.port
         self.now = 100.0
         self.power_arrives_at = None
+        self.servos_waking = False
         self.reports = []
         self.head = Head(driver, publish=self.publish, clock=lambda: self.now, sleep=self.sleep)
 
@@ -37,6 +38,8 @@ class HeadTest(unittest.TestCase):
 
     def sleep(self, seconds):
         self.now += seconds
+        if self.servos_waking and not self.port.silent:     # a moment after they first answered
+            self.port.positions = {1: MIDDLE, 2: MIDDLE, 3: MIDDLE}
         if self.power_arrives_at and self.now >= self.power_arrives_at:
             self.port.silent = set()
 
@@ -100,6 +103,14 @@ class HeadTest(unittest.TestCase):
         self.assertTrue(self.look(30, 0)["ok"])
         self.assertTrue(self.reports and all(report["power_requested"] for report in self.reports))
         self.assertEqual(self.aim(), [-30, 0, 0])
+
+    def test_servos_that_have_only_just_woken_are_not_believed_until_their_readings_agree(self):
+        self.port.silent = {1, 2, 3}
+        self.port.positions = {1: 398, 2: 0, 3: 485}    # what the real ones said as they woke, with the head level
+        self.power_arrives_at = self.now + 1
+        self.servos_waking = True
+        self.assertEqual(self.look(30, 0), {"ok": True, "left": 30, "up": 0, "roll": 0, "seconds": 0.6})
+        self.assertEqual(self.port.targets, {1: steps(-30)})    # the roll and the tilt had nowhere to go
 
     def test_without_power_a_look_fails_and_the_power_is_let_go(self):
         self.port.silent = {1, 2, 3}

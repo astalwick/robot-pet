@@ -96,8 +96,9 @@ puts it straight ahead first, and a follow takes it back.
 
 The servos run off the motor rail, which is off most of the time. So a look or an expression first asks
 `robot-battery` for the rail, by reporting `power_requested` to the telemetry hub as the source `head`, and waits
-up to three seconds for the servos to answer. That takes about a second when the rail was off. The lidar stays off:
-it only spins when something wants the wheels.
+up to three seconds for the servos to answer. That takes about a second when the rail was off. A servo that has only
+just woken reports a position still climbing to the true one, so the head reads them again until two readings
+agree, and only then moves. The lidar stays off: it only spins when something wants the wheels.
 
 A look or a lean is held for a minute. Then the head goes straight and level and the rail is let go. A look or an
 expression can say how long instead, up to ten minutes: `{"look": [30, 0], "for_seconds": 5}`. A nod or a shake

@@ -54,6 +54,9 @@ log = setup_logging("robot-motion")
 # Idle telemetry reads that fail in a row before we treat the board as gone
 # (the wall switch was turned off) and go back to waiting for it.
 IDLE_READ_FAILURES_BEFORE_RECONNECT = 5
+# The motor board needs a moment to boot once the rail is on. A try that fails
+# within this long is tried again at once, and is not yet called a silent board.
+BOARD_BOOT_SECONDS = 3.0
 
 DRIVE_COMMAND_STALE_SECONDS = 0.5
 # /nav_lock stays up this long after an intent ends or a stop lands, so Nav2
@@ -144,7 +147,7 @@ class MotionRunner:
         self._sensors_lock = threading.Lock()
         # robot-battery's motor rail flag from the hub. While it is on we keep the
         # RoboClaw open so the first stick move drives, and so the lidar (which
-        # follows roboclaw_ready) only spins when the board really has power.
+        # waits for roboclaw_ready) only spins when the board really has power.
         self._rail_on = False
 
         self._drive_lock = threading.Lock()
@@ -353,6 +356,7 @@ class MotionRunner:
         # state that gets published after the motor loop exits.
         self._set_drive_state("waiting_for_roboclaw", self.stop_reason)
         next_telemetry = self.clock()
+        rail_on_since = None
         while not self.stop_requested:
             now = self.clock()
             self._service_stop_requests()
@@ -363,26 +367,33 @@ class MotionRunner:
             if now >= next_telemetry:
                 self._publish_waiting_telemetry(drive, roboclaw_ready=False)
                 next_telemetry = now + self.config.telemetry_interval
-            if drive is None and not self._motion_power_requested() and not self._rail_on:
-                # Nothing wants the wheels and the rail is off. Poll at loop rate
-                # so a short stick push is not missed when the rail comes on.
+            if not self._rail_on:
+                # The board has no power, and a try at it blocks for two seconds.
+                # Poll at loop rate instead: a request for the rail keeps being
+                # published, and the board is tried the moment the rail is on.
                 self._set_drive_state("waiting_for_roboclaw", self.stop_reason)
+                rail_on_since = None
                 self.sleep(self.config.loop_interval)
                 continue
+            if rail_on_since is None:
+                rail_on_since = now
             try:
                 motor = self.motor_factory()
             except Exception as exc:
                 problem = str(exc)
             else:
                 if self._set_wheel_speeds(motor, 0, 0):
-                    log.info("RoboClaw ready")
+                    log.info("RoboClaw ready after %.2f s of trying", self.clock() - rail_on_since)
                     self.intent_executor.reset_active_start(self.clock())
                     self._intent_wait_started_at = None
                     return motor
                 motor.cleanup()
                 problem = "zero-speed command was not acknowledged"
-            # The rail flag says on but the board does not answer: the wall
-            # switch is off, or the board is still booting. Say so once.
+            if self.clock() - rail_on_since < BOARD_BOOT_SECONDS:
+                self.sleep(self.config.loop_interval)
+                continue
+            # The rail has been on a while and the board still does not answer:
+            # the wall switch is off. Say so once.
             if self.drive_state != "roboclaw_silent":
                 log.warning("motor board not answering (wall switch off?): %s", problem)
                 self._set_drive_state("roboclaw_silent", self.stop_reason)
@@ -747,8 +758,8 @@ class MotionRunner:
 
     def _motion_power_requested(self) -> bool:
         # robot-battery switches the RoboClaw rail on for this flag (or a
-        # connected gamepad). A moving /cmd_vel stream has no gamepad, so it
-        # asks here; the rail holds a few seconds after the stream goes quiet.
+        # gamepad in use). A moving /cmd_vel stream has no gamepad, so it
+        # asks here; the rail holds a minute after the stream goes quiet.
         if self.intent_executor.is_active() or self.pending_intent_complete is not None:
             return True
         twist = self._get_twist_command()

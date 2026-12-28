@@ -498,6 +498,7 @@ class RobotMotionTest(unittest.TestCase):
                 telemetry_publisher=lambda _socket, message: published.append(message) or True,
             )
             drive_wheels(runner, 250, 250)
+            runner._rail_on = True
 
             runner.run_forever()
 
@@ -539,6 +540,7 @@ class RobotMotionTest(unittest.TestCase):
             )
             runner.intent_executor.start("move", now=0.0, distance_meters=1.0)
             runner.pending_intent_complete = completed.append
+            runner._rail_on = True
 
             runner.run_forever()
 
@@ -686,18 +688,28 @@ class RobotMotionTest(unittest.TestCase):
         runner.on_twist_command(MotionCommand(linear_x=0.2, angular_z=0.0))
         self.assertTrue(runner._motion_power_requested())
 
-    def test_wait_for_roboclaw_probes_on_twist(self):
-        motor = FakeMotor()
+    def test_a_stick_push_asks_for_the_rail_and_leaves_the_board_alone_until_it_is_on(self):
+        calls = 0
+        published = []
+
+        def motor_factory():
+            nonlocal calls
+            calls += 1
+            return FakeMotor()
+
         runner = MotionRunner(
             MotionConfig(loop_interval=0.05, retry_interval=0.05),
-            motor_factory=lambda: motor,
+            motor_factory=motor_factory,
             sleep=lambda _seconds: runner.request_stop(),
             clock=lambda: 0.0,
-            telemetry_publisher=lambda *_args: True,
+            telemetry_publisher=lambda _socket, message: published.append(message) or True,
         )
         runner.on_twist_command(MotionCommand(linear_x=0.2, angular_z=0.0))
 
-        self.assertIs(runner._wait_for_roboclaw(), motor)
+        self.assertIsNone(runner._wait_for_roboclaw())
+        # a try at a board without power blocks for two seconds, and says nothing meanwhile
+        self.assertEqual(calls, 0)
+        self.assertTrue(published[0]["drive_status"]["motion_power_requested"])
 
     def test_wait_for_roboclaw_does_not_probe_without_power_reason(self):
         calls = 0
@@ -752,28 +764,35 @@ class RobotMotionTest(unittest.TestCase):
         self.assertEqual(motor.commands, [(0, 0)])
 
     def test_wait_for_roboclaw_names_a_board_that_does_not_answer(self):
-        motor = FakeMotor()
-        motor.set_wheel_speeds = lambda _left, _right: False
-        sleeps = []
+        current_time = 0.0
+        seen = []
+
+        def silent_board():
+            nonlocal current_time
+            current_time += 2.0  # a try at a silent board blocks this long
+            raise RuntimeError("RoboClaw did not respond to ReadVersion.")
 
         def sleep(seconds):
-            sleeps.append(seconds)
-            if len(sleeps) == 2:
+            seen.append((current_time, runner.drive_state, seconds))
+            if len(seen) == 3:
                 runner.request_stop()
 
         runner = MotionRunner(
             MotionConfig(loop_interval=0.05, retry_interval=1.0),
-            motor_factory=lambda: motor,
+            motor_factory=silent_board,
             sleep=sleep,
-            clock=lambda: 0.0,
+            clock=lambda: current_time,
             telemetry_publisher=lambda *_args: True,
         )
         runner._rail_on = True
 
         self.assertIsNone(runner._wait_for_roboclaw())
-        # the rail flag is on but the wall switch is off: say so, and back off
-        self.assertEqual(runner.drive_state, "roboclaw_silent")
-        self.assertEqual(sleeps, [1.0, 1.0])
+        # After one failed try the board may still be booting, so it is tried again at once.
+        # After that the rail is on but the wall switch is off: say so, and back off.
+        self.assertEqual(
+            seen,
+            [(2.0, "waiting_for_roboclaw", 0.05), (4.0, "roboclaw_silent", 1.0), (6.0, "roboclaw_silent", 1.0)],
+        )
 
     def test_battery_recheck_counts_as_rail_on(self):
         # The battery service powers the rail to re-read a cut-off pack. If motion
@@ -855,10 +874,14 @@ class RobotMotionTest(unittest.TestCase):
         motor = FakeMotor()
         published = []
         completed = []
+
+        def sleep(_seconds):
+            runner._rail_on = True  # robot-battery heard the request
+
         runner = MotionRunner(
             MotionConfig(loop_interval=0.05, retry_interval=0.05),
             motor_factory=lambda: motor,
-            sleep=lambda _seconds: runner.request_stop(),
+            sleep=sleep,
             clock=lambda: 0.0,
             telemetry_publisher=lambda _socket, message: published.append(message) or True,
         )
@@ -900,6 +923,7 @@ class RobotMotionTest(unittest.TestCase):
         )
         runner.intent_executor.start("express", now=0.0, kind="wiggle")
         runner.pending_intent_complete = lambda _result: None
+        runner._rail_on = True
 
         self.assertIs(runner._wait_for_roboclaw(), motor)
         command = runner._tick_intent(now=1.1, gamepad_active=False)
@@ -918,6 +942,7 @@ class RobotMotionTest(unittest.TestCase):
             telemetry_publisher=lambda _socket, message: published.append(message) or True,
         )
         drive_wheels(runner, 250, 250)
+        runner._rail_on = True
 
         self.assertIs(runner._wait_for_roboclaw(), motor)
 
@@ -1314,9 +1339,9 @@ class RobotMotionTest(unittest.TestCase):
         while not request_motion_intent(socket_path, "cancel", timeout=2.0)["ok"] and time.monotonic() < deadline:
             time.sleep(0.01)
         move.start()
-        while runner.drive_state != "roboclaw_silent" and time.monotonic() < deadline:
+        while not runner.intent_executor.is_active() and time.monotonic() < deadline:
             time.sleep(0.01)
-        self.assertEqual(runner.drive_state, "roboclaw_silent")
+        self.assertTrue(runner.intent_executor.is_active())
 
         self.assertEqual(request_motion_intent(socket_path, "cancel", timeout=2.0), {"ok": True, "result": "cancelled"})
         move.join(timeout=2.0)

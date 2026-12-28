@@ -41,6 +41,7 @@ class RealRobot:
             motor_factory=self.open_motor,
             telemetry_publisher=lambda *_args: True,
         )
+        self.runner._rail_on = True   # nothing here plays robot-battery
         self.thread = threading.Thread(target=self.runner.run_forever, daemon=True)
         self.thread.start()
 

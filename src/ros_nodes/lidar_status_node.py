@@ -11,7 +11,7 @@ It also reads the hub. The lidar is wanted while robot-battery says something
 wants the wheels (the gamepad is in use, or a voice move or a nav trip asked in
 the last minute) and the RoboClaw answers robot-motion, which shows the rail
 and the wall switch are on. The head moving powers the rail too, but not the
-lidar. When the lidar becomes wanted it is activated, and a few seconds after
+lidar. When the lidar becomes wanted it is activated at once, and a few seconds after
 it stops being wanted it is deactivated. Only the edges matter, so the
 dashboard's manual on/off holds until the next change.
 
@@ -97,11 +97,16 @@ class LidarStatusNode(Node):
         self.create_subscription(LaserScan, "/scan", self.on_scan, qos_profile_sensor_data)
         self.create_subscription(DiagnosticArray, "/diagnostics", self.on_diagnostics, 10)
         self.create_timer(0.5, self.publish_status)
+        # Lets the hub thread have the lidar switched at once, not at the next half second.
+        self.wanted_changed = self.create_guard_condition(self.follow_wanted)
         threading.Thread(target=self.watch_hub, daemon=True).start()
 
     def watch_hub(self) -> None:
         for snapshot in subscribe(self.subscribe_socket):
-            self.wanted = lidar_is_wanted(snapshot)
+            wanted = lidar_is_wanted(snapshot)
+            if wanted != self.wanted:
+                self.wanted = wanted
+                self.wanted_changed.trigger()
 
     def on_scan(self, scan: LaserScan) -> None:
         self.scan_times.append(time.monotonic())

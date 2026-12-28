@@ -114,16 +114,23 @@ Arlen verifies:
 
 ### Phase 3 - Wake faster
 
+Built 2026-12-28, not yet on the robot.
+
 - `robot_motion.py` tries the motor board before it has asked for the rail,
   and cannot publish while it is trying. A failed try blocks about 2 s, then
   sleeps 1 s. That matches the 3.1 s sample. Seen live on 2026-12-28 with the
   board unpowered: a try every 3.0 s, and the hub called robot-motion stale in
   28 of 40 snapshots. So: publish the request before trying, and don't try
   while the rail is off.
-- After the rail comes on, retry the board every 0.2 s for the first few
-  seconds, not every 1 s.
+- After the rail comes on, a failed try is tried again at once for the first
+  3 s, not after 1 s, and only after that is the board called silent (the wall
+  switch).
 - `robot-lidar-status` acts when the hub message arrives, not on its 0.5 s
   timer.
+- `robot-motion` logs `RoboClaw ready after N s of trying`. A try made while
+  the board is still booting blocks for up to a second (the motor board
+  library's fixed serial timeout). If the log shows about a second every time,
+  a short wait before the first try would be quicker.
 
 Target, from idle: wheels answer the stick within 0.5 s, scans within 3 s.
 

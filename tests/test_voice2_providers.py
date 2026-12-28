@@ -760,7 +760,7 @@ class JudgmentConversationTest(ChainCase):
         # 8: the figure is in the record the new request is given.
         self.hear("commit", "What was the temperature again?")
         await self.until(lambda: self.audio.heard[-1] == "Minus two.")
-        self.assertIn({"role": "assistant", "content": "Minus two and cloudy."}, self.calls_with("temperature again")[0]["input"])
+        self.assertIn({"role": "assistant", "content": "Minus two and cloudy.", "phase": "final_answer"}, self.calls_with("temperature again")[0]["input"])
 
 
 class TalkingOverTest(ChainCase):

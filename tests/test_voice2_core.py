@@ -120,7 +120,7 @@ class WalkthroughTest(Voice2Test):
             self.told[-1],
             [
                 {"role": "user", "content": "Go to the kitchen."},
-                {"role": "assistant", "content": "On my way."},
+                {"role": "assistant", "content": "On my way.", "phase": "final_answer"},
                 {"role": "system", "content": "The person asked: “What's the weather in Longueuil?” Another request is doing that right now. Don't start it again."},
                 {"role": "user", "content": "How far now?"},
             ],
@@ -153,6 +153,23 @@ class WalkthroughTest(Voice2Test):
              "You: About three metres.", "You: Five degrees and snowing.", trip],
         )
         self.assertIsNone(self.wheels.working_for)
+
+    async def test_sentences_said_back_to_back_are_given_back_as_one_message(self):
+        """As a message each, the model took several messages a reply for its own habit and wrote its answer twice."""
+        self.model = {"story": self.tell_story, "time": self.time_now}
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: "You: It lived in a kitchen." in self.conversation.record)
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: "Ten past four." in self.audio.heard)
+
+        self.assertEqual(
+            self.told[-1],
+            [
+                {"role": "user", "content": "Tell me a story."},
+                {"role": "assistant", "content": "Once upon a time there was a robot. It lived in a kitchen.", "phase": "final_answer"},
+                {"role": "user", "content": "What time is it?"},
+            ],
+        )
 
 
 class StopTest(Voice2Test):

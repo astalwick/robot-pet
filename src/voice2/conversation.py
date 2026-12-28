@@ -149,6 +149,10 @@ class Conversation:
         What is still being done is a note: as a turn nobody had answered, "Move forward" was done again
         by whatever was asked during the move. A trip has had its answer, so it stays a turn, and the record
         says that it's under way: as a note, it made the model keep quiet when asked something else.
+
+        The record holds a line for each sentence said, and sentences said back to back are given as one
+        message, marked as the answer. As a message each, they read like several messages in reply to one
+        request, and the model copied that: it wrote its answer twice.
         """
         being_done = [earlier.place for earlier in self.requests if not earlier.task.done()]
         model_input = []
@@ -158,7 +162,10 @@ class Conversation:
             elif entry.startswith("Person: "):
                 model_input.append({"role": "user", "content": entry.removeprefix("Person: ")})
             elif entry.startswith("You: ") and not entry.endswith("[cut off]"):
-                model_input.append({"role": "assistant", "content": entry.removeprefix("You: ")})
+                if model_input and model_input[-1]["role"] == "assistant":
+                    model_input[-1]["content"] += " " + entry.removeprefix("You: ")
+                else:
+                    model_input.append({"role": "assistant", "content": entry.removeprefix("You: "), "phase": "final_answer"})
             else:
                 model_input.append({"role": "system", "content": entry})
         model_input += [{"role": "system", "content": note} for note in self.about_to_say(request)]

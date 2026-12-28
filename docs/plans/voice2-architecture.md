@@ -23,6 +23,7 @@ These are the few places where the idea alone would leave room for argument. The
 3. **The wheels do one thing at a time.** Taking them ends whatever they were doing first. A request can take them only if it was heard after the last stop, and no later request has taken them.
 4. **The speaker plays one line at a time**, in the order lines became ready, and never while the person is speaking.
 5. **Nothing starts on a guess.** A request begins when the person's words are final.
+6. **A request that nothing has come of yet takes the person's next words.** Until the model has said something for it or called a tool, the person was still talking: the words join the request, and the model is asked again with all of them.
 
 There is no foreground or background request, no priority among lines, no table of outcomes, no queue of movements and no list of words that mean "carry on". Those ideas are gone, and nothing replaces them.
 

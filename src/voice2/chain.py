@@ -113,6 +113,7 @@ async def respond(conversation, client, model: str, prose: str, usage, request, 
                 case "response.web_search_call.completed":
                     request.piece += 1  # the answer is new speech, even if the heads-up was talked over
                 case "response.output_item.done" if event.item.type == "function_call":
+                    request.begun = True
                     calls.append(event.item)
                 case "response.completed":
                     log.info("model done for %r", request.text)
@@ -128,4 +129,5 @@ def say(speaker, request, text: str) -> None:
     text = MARKUP.sub("", LINK.sub(r"\1", CITATION.sub("", text))).strip()
     if text:
         log.info("model said %r", text)
+        request.begun = True
         speaker.say(request, text)

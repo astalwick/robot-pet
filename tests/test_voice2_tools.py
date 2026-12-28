@@ -695,9 +695,9 @@ class TripTest(ToolCase):
 
     async def test_never_mind_reaches_a_trip_the_model_was_still_deciding_on(self):
         hold = asyncio.Event()
-        self.answer("Go to the kitchen", [hold] + GO_TO_KITCHEN, [])
+        self.answer("Go to the kitchen", said("Sure.") + [hold] + GO_TO_KITCHEN, [])
         self.hear("commit", "Go to the kitchen.")
-        await self.until(lambda: self.model.calls)
+        await self.until(lambda: self.audio.heard == ["Sure."])
         await self.ask("Never mind.", called("cancel_navigation"), said("Okay."))
         hold.set()
         await self.until(lambda: self.conversation.requests[0].task.done())
@@ -705,9 +705,9 @@ class TripTest(ToolCase):
 
     async def test_a_correction_heard_before_the_first_trip_is_sent(self):
         hold = asyncio.Event()
-        self.answer("Go to the kitchen", [hold] + GO_TO_KITCHEN, called("stay_quiet"))
+        self.answer("Go to the kitchen", said("Sure.") + [hold] + GO_TO_KITCHEN, called("stay_quiet"))
         self.hear("commit", "Go to the kitchen.")
-        await self.until(lambda: self.model.calls)
+        await self.until(lambda: self.audio.heard == ["Sure."])
         await self.ask("No, the office.", called("navigate_to", to_place("office")), said("The office, then."))
         hold.set()
         await self.until(lambda: self.conversation.requests[0].task.done())

@@ -28,7 +28,7 @@ from config.voice2 import Voice2Config, load_voice2_config, save_voice2_config, 
 from config.voice_engine import read_voice_engine, save_voice_engine
 from drivers.respeaker import DoAReading
 from robot_telemetry import PUBLISH_LINE_LIMIT
-from voice2_sim import FakeAudio, FakeModel, FakeRobot, called, said, synthesize, tone
+from voice2_sim import FakeAudio, FakeModel, FakeRobot, called, said, searched, synthesize, tone
 
 
 class LauncherTest(unittest.TestCase):
@@ -434,18 +434,18 @@ class WakeAndSessionTest(ServiceTest):
 
     async def test_a_goodbye_does_not_wait_for_an_earlier_question(self):
         search_done = asyncio.Event()
-        self.model.answers["weather"] = [[search_done, *said("Minus two and cloudy.")]]
+        self.model.answers["weather"] = [searched("Let me check.", "Minus two and cloudy.", search_done)]
         await self.awake()
-        self.audio.finish.clear()
         self.hear("commit", "What's the weather?")
-        await self.until(lambda: self.model.calls)
+        await self.until(lambda: self.audio.heard == ["Let me check."])
+        self.audio.finish.clear()
         self.hear("commit", "Bye.")
         await self.until(lambda: self.audio.in_air == "See you later.")
         search_done.set()
         await asyncio.sleep(0.1)
         self.audio.finish.set()
         await self.until(lambda: not self.service.conversation)
-        self.assertEqual(self.audio.heard, ["See you later."])
+        self.assertEqual(self.audio.heard, ["Let me check.", "See you later."])
 
     async def test_going_quiet_leaves_a_trip_from_the_dashboard_alone(self):
         save_voice2_config(robot_voice2.replace(self.config, session_idle_secs=0.05), self.config_path)

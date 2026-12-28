@@ -53,6 +53,7 @@ class Request:
                                     # and so does a hosted search finishing part-way through a call
     speaks_from: float = 0          # pieces before this one are left unsaid
     seen: int = 0                   # how much of the record its chain has been told
+    begun: bool = False             # the model has said something for it or called a tool
     steps: int = 0                  # how many rounds of tools it has used
     is_job: bool = False            # the model called start_job, so it thinks before every step from then on
     chain_id: str | None = None     # where its next model call picks up
@@ -103,7 +104,10 @@ class Conversation:
             self.cut_off()
 
     def on_commit(self, text: str, heard_at: float, loud: bool) -> None:
-        """The words are final. Anything but a stop or a quiet begins a request on a chain of its own."""
+        """The words are final. Anything but a stop or a quiet begins a request on a chain of its own.
+
+        If nothing has come of the person's last words yet, they were still talking: these words join that request.
+        """
         sounding = self.speaker.playing and self.speaker.sounding
         if sounding and not (loud or words.is_stop(text) or words.is_quiet(text)):
             return      # most likely the robot's own voice
@@ -117,11 +121,19 @@ class Conversation:
         else:
             if self.speaker.playing and words.talks_over(text):
                 self.cut_off()
-            request = Request(heard_at, text, place=len(self.record))
+            request = self.requests[-1] if self.requests else None
+            # A timer's request is not the person's words, so nothing joins it.
+            if request and not request.begun and not request.task.done() and self.record[request.place].startswith("Person: "):
+                request.task.cancel()
+                request.text += " " + text
+                request.heard_at = heard_at
+                self.record[request.place] = f"Person: {request.text}"
+            else:
+                request = Request(heard_at, text, place=len(self.record))
+                self.record.append(f"Person: {text}")
+                self.requests.append(request)
             request.task = asyncio.create_task(self.think(request, self.input_for(request)))
-            self.record.append(f"Person: {text}")
             request.seen = len(self.record)     # its own words are not news to it
-            self.requests.append(request)
         self.person_done()
 
     def on_timer(self, note: str, rang_at: float) -> None:
@@ -169,9 +181,11 @@ class Conversation:
         message, marked as the answer. As a message each, they read like several messages in reply to one
         request, and the model copied that: it wrote its answer twice.
         """
-        being_done = [earlier.place for earlier in self.requests if not earlier.task.done()]
+        being_done = [other.place for other in self.requests if other is not request and not other.task.done()]
         model_input = []
         for place, entry in list(enumerate(self.record))[-CONTEXT_ENTRIES:]:
+            if place == request.place:
+                continue    # its own words come last
             if place in being_done and entry.startswith("Person: "):
                 model_input.append({"role": "system", "content": BEING_DONE.format(entry.removeprefix("Person: "))})
             elif entry.startswith("Person: "):

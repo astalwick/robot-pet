@@ -50,6 +50,7 @@ class Voice2Test(unittest.IsolatedAsyncioTestCase):
         self.told.append(model_input)
         for some_words, act in self.model.items():
             if some_words in model_input[-1]["content"]:
+                request.begun = True
                 await act(request)
 
     def hear(self, event, text, loud=True):
@@ -111,6 +112,7 @@ class WalkthroughTest(Voice2Test):
         self.hear("commit", "Go to the kitchen.")
         await self.until(lambda: self.audio.heard and self.conversation.requests[0].task.done())
         self.hear("commit", "What's the weather in Longueuil?")
+        await self.until(lambda: len(self.told) == 2)
         self.hear("commit", "How far now?")
         await self.until(lambda: "About three metres." in self.audio.heard)
 
@@ -177,7 +179,8 @@ class StopTest(Voice2Test):
         self.model = {"kitchen": self.go_to_kitchen, "story": self.tell_story}
         self.audio.finish.clear()
         self.hear("commit", "Go to the kitchen.")
-        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.told)
+        self.hear("commit", "A story.")     # too few words to cut "On my way." off
         await self.until(lambda: self.wheels.working_for and self.audio.in_air)
 
         self.hear("partial", "Stop moving!")
@@ -195,7 +198,7 @@ class StopTest(Voice2Test):
             self.conversation.record,
             [
                 "Person: Go to the kitchen.",
-                "Person: Tell me a story.",
+                "Person: A story.",
                 "You: On my way. [cut off]",
                 "You (not said aloud): Once upon a time there was a robot.",
                 "You (not said aloud): It lived in a kitchen.",
@@ -461,7 +464,8 @@ class SpeakerTest(Voice2Test):
         self.model = {"story": self.tell_story, "time": self.time_now}
         self.audio.finish.clear()
         self.hear("commit", "Tell me a story.")
-        self.hear("commit", "What time is it?")
+        await self.until(lambda: self.told)
+        self.hear("commit", "The time?")    # too few words to cut the story off
         await self.until(lambda: self.audio.in_air and len(self.speaker.lines) == 2)
 
         self.hear("partial", "Hang on a")

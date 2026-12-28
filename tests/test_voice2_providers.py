@@ -417,15 +417,18 @@ class ChainTest(ChainCase):
 
     async def test_the_same_words_twice_are_two_requests(self):
         hold = asyncio.Event()
-        self.answer("joke", said("Knock knock."), [hold] + said("Who's there?"))
+        hold.set()
+        self.answer("joke", said("Knock knock.") + [hold])
         self.answer("time", said("Ten past four."))
         self.hear("commit", "Tell me a joke.")
-        await self.until(lambda: self.audio.heard == ["Knock knock."])
+        await self.until(lambda: self.conversation.requests and self.conversation.requests[0].task.done())
+        hold.clear()    # the second joke is still being told when the time is asked
         self.hear("commit", "Tell me a joke.")
+        await self.until(lambda: self.audio.heard == ["Knock knock.", "Knock knock."])
         self.hear("commit", "What time is it?")
         await self.until(lambda: "Ten past four." in self.audio.heard)
         told = self.calls_with("What time is it?")[0]["input"]
-        self.assertEqual([item["role"] for item in told], ["user", "assistant", "system", "user"])
+        self.assertEqual([item["role"] for item in told], ["user", "assistant", "system", "assistant", "user"])
         hold.set()
 
     async def test_a_stream_that_ends_without_completing_is_a_failure(self):
@@ -440,15 +443,33 @@ class ChainTest(ChainCase):
         self.hear("commit", "Tell me a joke.")
         await self.until(lambda: chain.FAILED.format("Tell me a joke.") in self.conversation.record)
 
-    async def test_a_model_start_held_for_one_request_does_not_hold_another(self):
+    async def test_words_heard_before_an_answer_has_begun_join_the_request(self):
+        """From Bloop's log of 2026-12-28: a stray "S-" and then "Do you see me?" were answered one over the other."""
         hold = asyncio.Event()
-        self.answer("joke", [hold] + said("A robot walks into a bar."))
+        self.answer("S-", [hold] + said("Sorry, I only caught that."))
+        self.answer("S- Do you see me?", said("Yes, I see you."))
+        self.hear("commit", "S-")
+        await self.until(lambda: self.model.calls)
+        self.hear("commit", "Do you see me?")
+        await self.until(lambda: self.audio.heard == ["Yes, I see you."])
+        hold.set()
+        await self.a_moment()
+        self.assertEqual(self.audio.heard, ["Yes, I see you."])
+        self.assertEqual(self.conversation.record, ["Person: S- Do you see me?", "You: Yes, I see you."])
+        self.assertEqual(self.model.calls[1]["input"], [{"role": "user", "content": "S- Do you see me?"}])
+        self.assertTrue(self.model.calls[1]["instructions"].endswith("Your request: “S- Do you see me?”"))
+
+    async def test_words_heard_once_an_answer_has_begun_are_a_request_of_their_own(self):
+        hold = asyncio.Event()
+        self.answer("joke", said("A robot walks into a bar.") + [hold] + said("It orders a byte."))
         self.answer("time", said("Ten past four."))
         self.hear("commit", "Tell me a joke.")
+        await self.until(lambda: self.audio.heard == ["A robot walks into a bar."])
         self.hear("commit", "What time is it?")
-        await self.until(lambda: self.audio.heard == ["Ten past four."])
+        await self.until(lambda: self.audio.heard == ["A robot walks into a bar.", "Ten past four."])
         hold.set()
-        await self.until(lambda: self.audio.heard == ["Ten past four.", "A robot walks into a bar."])
+        await self.until(lambda: self.audio.heard[-1] == "It orders a byte.")
+        self.assertEqual([request.text for request in self.conversation.requests], ["Tell me a joke.", "What time is it?"])
 
     async def test_stay_quiet_says_nothing(self):
         self.answer("Mm-hmm", called("stay_quiet"), called("end_session"))
@@ -490,13 +511,6 @@ class ChainTest(ChainCase):
         self.hear("commit", "Okay, stop.")
         self.hear("commit", "Tell me a different story, please.")
         await self.until(lambda: self.audio.heard == ["A fox found a key.", "It fit a door."])
-
-    async def test_two_questions_close_together_are_both_answered(self):
-        self.answer("battery", said("Eighty percent."))
-        self.answer("time", said("Ten past four."))
-        self.hear("commit", "What's your battery at?")
-        self.hear("commit", "What time is it?")
-        await self.until(lambda: sorted(self.audio.heard) == ["Eighty percent.", "Ten past four."])
 
 
 class OthersWorkTest(ChainCase):

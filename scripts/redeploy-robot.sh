@@ -217,7 +217,7 @@ plan_service_restarts() {
       config/nav.launch.py | config/nav2.yaml | config/nav2-mapping.yaml | config/nav2_navigate_to_pose.xml | config/slam_toolbox.yaml | config/keepout-empty.*)
         want_restart robot-nav.service
         ;;
-      config/rplidar.launch.py)
+      config/rplidar.launch.py | src/ros_nodes/lidar_scan_node.py)
         want_restart robot-lidar.service
         ;;
       scripts/ros-node.sh)

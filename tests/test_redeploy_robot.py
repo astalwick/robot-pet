@@ -143,7 +143,7 @@ def planned_services(paths: list[str]) -> set[str]:
             want("robot-twist-mux.service")
         elif path in ("config/nav.launch.py", "config/nav2.yaml", "config/nav2-mapping.yaml", "config/nav2_navigate_to_pose.xml", "config/slam_toolbox.yaml") or path.startswith("config/keepout-empty."):
             want("robot-nav.service")
-        elif path == "config/rplidar.launch.py":
+        elif path in ("config/rplidar.launch.py", "src/ros_nodes/lidar_scan_node.py"):
             want("robot-lidar.service")
         elif path == "scripts/ros-node.sh":
             want("robot-sensors.service")
@@ -301,6 +301,7 @@ class TestRedeployRobot(unittest.TestCase):
         )
         self.assertEqual(planned_services(["config/twist_mux.yaml"]), {"robot-twist-mux.service"})
         self.assertEqual(planned_services(["config/rplidar.launch.py"]), {"robot-lidar.service"})
+        self.assertEqual(planned_services(["src/ros_nodes/lidar_scan_node.py"]), {"robot-lidar.service"})
         self.assertEqual(planned_services(["src/ros_nodes/pi_battery_node.py"]), {"robot-pi-battery.service"})
         self.assertEqual(planned_services(["src/ros_nodes/lidar_status_node.py"]), {"robot-lidar-status.service"})
         self.assertEqual(planned_services(["src/ros_nodes/nav_node.py"]), {"robot-nav-bridge.service"})

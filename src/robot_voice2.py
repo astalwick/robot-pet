@@ -444,6 +444,8 @@ class RobotVoice2Service:
                 continue
             working = True
             robot_speaking = self.conversation is not None and is_sounding(self.conversation.speaker)
+            if robot_speaking:
+                self.bearing.fit.fill(0)    # what it added up is the robot's own voice, and would point at its loudspeaker once it stops
             angle_before = self.direction.stable_angle
             if heard is None:   # nothing stood out from the room, so this is not a voice to turn to
                 self.direction.update(replace(reading, speech_detected=False), time.monotonic(), robot_speaking)

@@ -168,6 +168,9 @@ class FakeDirection:
 class FakeBearing:
     """The angle worked out from the four microphones: a quarter turn to the robot's right, while they hear a voice."""
 
+    def __init__(self):
+        self.fit = np.ones(4)
+
     def hear(self, sound):
         return 180 if sound.any() else None
 
@@ -488,6 +491,15 @@ class SettingsAndFaultsTest(ServiceTest):
         await self.until(lambda: not self.service.conversation)
         self.assertIsNone(self.followed[-1])
         await self.until(lambda: not self.published[-1]["faces_wanted"])
+
+    async def test_what_the_microphones_heard_of_the_robots_own_voice_is_forgotten(self):
+        await self.awake()
+        self.assertTrue(self.service.bearing.fit.any())
+        self.audio.finish.clear()
+        self.hear("commit", "What time is it?")
+        await self.until(lambda: self.audio.in_air == "Ten past four.")
+        await self.until(lambda: not self.service.bearing.fit.any())
+        self.audio.finish.set()
 
     async def test_the_head_does_not_turn_to_what_the_microphones_cannot_place(self):
         await self.awake()

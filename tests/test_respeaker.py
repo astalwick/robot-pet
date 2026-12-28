@@ -32,25 +32,41 @@ def pcm16(values):
     return samples.tobytes()
 
 
+def beam_speech(*energies, status=0):
+    """The board's answer for how much speech its four beams hear: the two focused ones first."""
+    return array.array("B", bytes([status]) + struct.pack("<4f", *energies))
+
+
 class ReSpeakerTest(unittest.TestCase):
     def test_parses_doa_response(self):
-        self.assertEqual(parse_doa_response([0, 14, 1, 1, 0]), DoAReading(270, True))
-        self.assertEqual(parse_doa_response([0, 100, 1, 0, 0]), DoAReading(356, False))
+        self.assertEqual(parse_doa_response([0, 14, 1, 1, 0], beam_speech(0, 0, 0, 0)), DoAReading(270, True, False))
+        self.assertEqual(parse_doa_response([0, 100, 1, 0, 0], beam_speech(0, 0, 0, 0)), DoAReading(356, False, False))
+
+    def test_speech_in_a_focused_beam_is_told_from_speech_in_the_others(self):
+        self.assertTrue(parse_doa_response([0, 14, 1, 1, 0], beam_speech(0, 84700.0, 0, 84700.0)).focused_speech)
+        self.assertFalse(parse_doa_response([0, 14, 1, 1, 0], beam_speech(0, 0, 231000.0, 231000.0)).focused_speech)
+        # The board answering "ask again" has said nothing about its beams.
+        self.assertFalse(parse_doa_response([0, 14, 1, 1, 0], beam_speech(5.0, 5.0, 0, 0, status=64)).focused_speech)
 
     def test_rejects_invalid_doa_response(self):
         with self.assertRaisesRegex(ReSpeakerError, "Malformed"):
-            parse_doa_response([0, 14, 1])
+            parse_doa_response([0, 14, 1], beam_speech(0, 0, 0, 0))
+        with self.assertRaisesRegex(ReSpeakerError, "Malformed"):
+            parse_doa_response([0, 14, 1, 1, 0], [0, 0, 0])
         with self.assertRaisesRegex(ReSpeakerError, "Invalid"):
-            parse_doa_response([0, 104, 1, 1, 0])
+            parse_doa_response([0, 104, 1, 1, 0], beam_speech(0, 0, 0, 0))
 
     def test_reads_doa_from_usb_control_device(self):
         device = mock.Mock()
-        device.ctrl_transfer.return_value = [0, 15, 1, 1, 0]
+        device.ctrl_transfer.side_effect = [[0, 15, 1, 1, 0], beam_speech(120.0, 0, 0, 120.0)]
 
         reading = ReSpeakerDoA(device).read()
 
-        self.assertEqual(reading, DoAReading(271, True))
-        device.ctrl_transfer.assert_called_once_with(0xC0, 0, 0x80 | 18, 20, 5, 1000)
+        self.assertEqual(reading, DoAReading(271, True, True))
+        self.assertEqual(device.ctrl_transfer.call_args_list, [
+            mock.call(0xC0, 0, 0x80 | 18, 20, 5, 1000),
+            mock.call(0xC0, 0, 0x80 | 80, 33, 17, 1000),
+        ])
 
     def test_reports_doa_usb_read_failure(self):
         device = mock.Mock()

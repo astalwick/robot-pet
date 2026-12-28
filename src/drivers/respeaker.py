@@ -71,6 +71,9 @@ USB_VENDOR_DEVICE_OUT = 0x40
 DOA_CMD_ID = 18
 DOA_RESOURCE_ID = 20
 DOA_RESPONSE_LENGTH = 5
+BEAM_SPEECH_CMD_ID = 80
+BEAM_SPEECH_RESOURCE_ID = 33
+BEAM_SPEECH_RESPONSE_LENGTH = 17    # a status byte, then the speech energy of each of the board's four beams
 MIC_BOARD_GAIN_CMD_ID = 0
 MIC_BOARD_GAIN_RESOURCE_ID = 35
 
@@ -78,19 +81,22 @@ MIC_BOARD_GAIN_RESOURCE_ID = 35
 @dataclass(frozen=True)
 class DoAReading:
     angle_degrees: int
-    speech_detected: bool
+    speech_detected: bool   # the board's flag: on for any sound it takes for speech, from anywhere
+    focused_speech: bool    # speech in one of the two beams the board keeps on a talker, the ones the angle follows
 
 
-def parse_doa_response(response: Any) -> DoAReading:
+def parse_doa_response(response: Any, beam_speech: Any) -> DoAReading:
     values = response.tolist() if hasattr(response, "tolist") else list(response)
-    if len(values) < 4:
-        raise ReSpeakerError(f"Malformed ReSpeaker DoA response: {values}")
+    if len(values) < 4 or len(beam_speech) < 9:
+        raise ReSpeakerError(f"Malformed ReSpeaker DoA response: {values} {list(beam_speech)}")
 
     angle_degrees = values[1] + values[2] * 256
     if not 0 <= angle_degrees < 360:
         raise ReSpeakerError(f"Invalid ReSpeaker DoA angle: {angle_degrees}")
 
-    return DoAReading(angle_degrees, bool(values[3]))
+    # The two focused beams come first. Above 0 is speech; a status other than 0 is no answer.
+    focused = struct.unpack_from("<2f", bytes(beam_speech), 1)
+    return DoAReading(angle_degrees, bool(values[3]), beam_speech[0] == 0 and max(focused) > 0)
 
 
 class ReSpeakerDoA:
@@ -122,10 +128,18 @@ class ReSpeakerDoA:
                 DOA_RESPONSE_LENGTH,
                 1000,
             )
+            beam_speech = self.device.ctrl_transfer(
+                USB_VENDOR_DEVICE_IN,
+                0,
+                0x80 | BEAM_SPEECH_CMD_ID,
+                BEAM_SPEECH_RESOURCE_ID,
+                BEAM_SPEECH_RESPONSE_LENGTH,
+                1000,
+            )
         except Exception as exc:
             raise ReSpeakerError(f"ReSpeaker DoA read failed: {exc}") from exc
 
-        return parse_doa_response(response)
+        return parse_doa_response(response, beam_speech)
 
     def close(self) -> None:
         import usb.util

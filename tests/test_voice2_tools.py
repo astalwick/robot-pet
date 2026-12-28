@@ -277,8 +277,8 @@ class SeeingAndFacingTest(ToolCase):
     def heard_from(self, raw_degrees, ago=0.0):
         """The person's voice came from here for long enough to be sure of."""
         now = asyncio.get_running_loop().time() - ago
-        for moment in (now - 1, now):
-            self.direction.update(DoAReading(raw_degrees, True), moment, False)
+        for moment in (now - 0.2, now - 0.1, now):
+            self.direction.update(DoAReading(raw_degrees, True, True), moment, False)
 
     async def test_look_gives_the_model_the_picture(self):
         await self.ask("What do you see?", LOOK, said("A chair."))

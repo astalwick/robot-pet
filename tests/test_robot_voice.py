@@ -575,7 +575,7 @@ def service_config(**kwargs):
 
 class FakeDoAReader:
     def __init__(self, readings=None, fail_reads=False):
-        self.readings = readings or [DoAReading(270, True)]
+        self.readings = readings or [DoAReading(270, True, True)]
         self.fail_reads = fail_reads
         self.read_count = 0
         self.closed = False
@@ -611,7 +611,7 @@ class RobotVoiceDoATest(unittest.IsolatedAsyncioTestCase):
 
     async def test_doa_loop_records_readings_in_tracker(self):
         service = self._service()
-        reader = FakeDoAReader([DoAReading(270, True)])
+        reader = FakeDoAReader([DoAReading(270, True, True)])
         service._open_doa_reader = lambda: reader
 
         with mock.patch.object(robot_voice, "DOA_POLL_INTERVAL_SECONDS", 0.001):
@@ -620,7 +620,7 @@ class RobotVoiceDoATest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await wait_for(lambda: update.called))
                 await self._cancel(task)
 
-        self.assertEqual(update.call_args.args[0], DoAReading(270, True))
+        self.assertEqual(update.call_args.args[0], DoAReading(270, True, True))
         self.assertIs(service.doa_reader, reader)
 
     async def test_doa_read_failure_does_not_terminate_loop(self):
@@ -653,7 +653,7 @@ class RobotVoiceDoATest(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_closes_reader_and_cancels_task(self):
         service = self._service()
-        reader = FakeDoAReader([DoAReading(270, True)])
+        reader = FakeDoAReader([DoAReading(270, True, True)])
         service._open_doa_reader = lambda: reader
 
         with mock.patch.object(robot_voice, "DOA_POLL_INTERVAL_SECONDS", 0.001):

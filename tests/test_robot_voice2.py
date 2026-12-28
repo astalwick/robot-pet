@@ -159,7 +159,7 @@ class FakeDirection:
         return cls()
 
     def read(self):
-        return DoAReading(180, True)
+        return DoAReading(180, True, True)
 
 
 class ServiceTest(unittest.IsolatedAsyncioTestCase):
@@ -190,7 +190,6 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             "robot_voice2.ReSpeakerDoA": FakeDirection,
             "robot_voice2.set_mic_board_gain": self.board_gains.append,
             "robot_voice2.DIRECTION_POLL_SECS": 0.01,
-            "voice.doa.STABILITY_DURATION_SECONDS": 0.02,
             "robot_voice2.WakeWordDetector": FakeDetector,
             "robot_voice2.StatusLeds": mock.Mock,
             "robot_voice2.AsyncOpenAI": lambda: self.model,

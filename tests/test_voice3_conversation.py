@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from test_voice3_mouth import Loudspeaker, until
 from voice2_sim import FakeRobot
 from voice3 import conversation, tools, wheels
-from voice3.conversation import LIMIT, PICTURE_GONE, RUNNING, STILL_SAYING, WAITING, Conversation
+from voice3.conversation import LIMIT, PICTURE_GONE, RUNNING, WAITING, Conversation
 from voice3.mouth import SAMPLE_RATE, Mouth
 from voice3.wheels import Wheels
 
@@ -195,19 +195,18 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, {"role": "assistant", "content": "Hello there. I am well."})
         self.assertRegex(goodbye["content"], r"^\[\d\d:\d\d:\d\d, quiet\] Bye\.$")
 
-    async def test_quiet_words_do_not_pause_the_mouth(self):
-        judged = asyncio.Event()
-        self.scripts = [[sentence(RAINBOW)], [judged, call("say_nothing")]]
+    async def test_quiet_words_do_not_stop_the_mouth_and_are_judged_once_it_is_done(self):
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("not_for_me")]]
         self.commit("What makes a rainbow?")
         await self.midway(RAINBOW)
         self.partial("Now there's", quiet=True)
         self.commit("Now there's nine of them.", quiet=True)
-        await self.asked(2)
-        self.assertTrue(self.mouth.sounding())
-        await until(lambda: self.heard() == [RAINBOW])
-        judged.set()
+        await self.midway(BENDS)
+        self.assertEqual(len(self.model_inputs), 1)     # asked now, it would say the rest of its answer again
         await self.rest()
-        self.assertTrue(any(text.startswith("You are still saying this.") for text in content(self.model_inputs[1], "developer")))
+        self.assertEqual(self.heard(), [RAINBOW, BENDS])
+        self.assertEqual(content(self.model_inputs[1], "assistant"), [f"{RAINBOW} {BENDS}"])
+        self.assertEqual(content(self.model_inputs[1], "developer"), ["You are Bloop."])
 
     async def test_an_interruption_is_answered_in_place_of_what_was_being_said(self):
         answering = asyncio.Event()
@@ -245,12 +244,13 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.midway(RAINBOW)
         self.partial("Mm-hmm.")
         self.commit("Mm-hmm.")
-        await self.asked(2)     # what it means is the model's to say
+        await self.midway(BENDS)
         self.assertFalse(self.mouth.paused)
+        self.assertEqual(len(self.model_inputs), 1)
         await self.rest()
         self.assertEqual(self.heard(), [RAINBOW, BENDS])
-        *_, still_saying, heard = self.model_inputs[1]
-        self.assertTrue(still_saying["content"].startswith(STILL_SAYING.split("{}")[0]))
+        *_, said, heard = self.model_inputs[1]      # what it means is the model's to say, once the answer is out
+        self.assertEqual(said, {"role": "assistant", "content": f"{RAINBOW} {BENDS}"})
         self.assertIn("Mm-hmm.", heard["content"])
 
     async def test_okay_is_an_answer_once_the_robot_is_silent(self):
@@ -272,8 +272,25 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.rest()
         self.assertEqual(self.heard(), [question, "Going."])    # the question is heard out, and the answer follows it
 
-    async def test_words_that_need_no_answer_let_the_robot_carry_on(self):
-        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("say_nothing")], [sentence("Sure.")]]
+    async def test_told_to_wait_the_robot_stays_silent_and_what_it_had_not_said_is_dropped(self):
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("say_nothing")], [sentence("Each drop bends the light.")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("Hang on")
+        await until(lambda: self.mouth.paused)
+        self.commit("Hang on a second.")
+        await self.rest()
+        self.assertEqual(self.heard(), ["—"])
+        self.assertEqual(self.mouth.lines, [])
+        self.commit("Okay, go on.")
+        await self.rest()
+        said, = content(self.model_inputs[2], "assistant")
+        self.assertTrue(said.endswith("—") and RAINBOW.startswith(said.removesuffix("—")))
+        self.assertEqual(content(self.model_inputs[2], "developer"), ["You are Bloop."])
+        self.assertEqual(self.heard(), ["—", "Each drop bends the light."])
+
+    async def test_words_that_were_not_for_it_let_the_robot_carry_on(self):
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("not_for_me")], [sentence("Sure.")]]
         self.commit("What makes a rainbow?")
         await self.midway(RAINBOW)
         self.partial("Dinner is")
@@ -285,7 +302,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.commit("Thanks, Bloop.")
         await self.rest()
         self.assertEqual(content(self.model_inputs[2], "assistant"), [f"{RAINBOW} {BENDS}"])
-        self.assertEqual(output(self.model_inputs[2], "say_nothing"), {"ok": True})
+        self.assertEqual(output(self.model_inputs[2], "not_for_me"), {"ok": True})
 
     async def test_half_a_sentence_and_then_silence_lets_the_robot_carry_on(self):
         self.enterContext(mock.patch.object(conversation, "PERSON_QUIET_SECS", 0.1))
@@ -567,10 +584,10 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     async def test_the_words_for_a_tools_start_are_shown_only_as_far_as_they_sounded(self):
         say = "Let me look that up for you, it will only take me a moment."
         self.found = {"rain": asyncio.Event()}
-        self.scripts = [[call("search_web", say=say, query="rain")], [call("say_nothing")], [sentence("It will rain.")]]
+        self.scripts = [[call("search_web", say=say, query="rain")], [call("not_for_me")], [sentence("It will rain.")]]
         self.commit("Will it rain?")
         await self.midway(say)
-        self.commit("I hope not.")
+        self.commit("Tom, your tea is getting cold.")
         await self.asked(2)
         shown = arguments(self.model_inputs[1], "search_web")
         self.assertEqual(shown["query"], "rain")

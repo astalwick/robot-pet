@@ -78,12 +78,9 @@ def tool(name: str, description: str, /, **parameters: dict) -> dict:
 
 
 TOOLS = [
-    tool("say_nothing", "Says nothing in reply. Anything you were saying or doing carries on."),
-    tool(
-        "end_session",
-        "Ends the conversation once what you are saying has been said. After that you hear only your wake word.",
-        say=SAY,
-    ),
+    tool("say_nothing", "Says nothing in reply. Anything you were doing carries on."),
+    tool("not_for_me", "Marks the words just heard as not said to you. You carry on as if they had not been said."),
+    tool("end_session", "Ends the conversation and stops listening, until your wake word is said again.", say=SAY),
     tool(
         "search_web",
         "Searches the web and returns a short answer. It takes a few seconds.",

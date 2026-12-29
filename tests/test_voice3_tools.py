@@ -23,7 +23,7 @@ from robot_head import HEAD_MOVES
 from voice.doa import DoATracker
 from voice3 import tools
 
-ANSWERED_BY_THE_CONVERSATION = ["say_nothing", "end_session"]
+ANSWERED_BY_THE_CONVERSATION = ["say_nothing", "not_for_me", "end_session"]
 WHEEL_TOOLS = ["move", "turn", "drive", "navigate_to"]
 SLOW_TOOLS = ["search_web", *WHEEL_TOOLS, "look"]
 TOOLS = {tool["name"]: tool for tool in tools.TOOLS}
@@ -96,14 +96,14 @@ class ToolCase(unittest.IsolatedAsyncioTestCase):
 class TableTest(ToolCase):
     def test_the_tools_are_these_in_this_order(self):
         self.assertEqual(list(TOOLS), [
-            "say_nothing", "end_session", "search_web", "move", "turn", "drive", "stop_moving", "navigate_to",
+            "say_nothing", "not_for_me", "end_session", "search_web", "move", "turn", "drive", "stop_moving", "navigate_to",
             "check_navigation", "create_place", "where_am_i", "check_distances", "check_health", "look", "move_head",
             "move_eyes", "set_expression", "inspect_speaker_direction", "wait", "set_timer", "cancel_timer", "add_note",
             "remove_note", "update_todos",
         ])
         self.assertEqual(len(tools.TOOLS), len(TOOLS))
 
-    async def test_every_tool_but_the_conversations_own_two_does_something(self):
+    async def test_every_tool_but_the_conversations_own_three_does_something(self):
         for name in TOOLS:
             if name not in ANSWERED_BY_THE_CONVERSATION:
                 with self.subTest(name):

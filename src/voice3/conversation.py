@@ -39,15 +39,11 @@ QUICK_SECS = 0.5            # a tool just started is given this long to end befo
 PERSON_QUIET_SECS = 3.0     # the ears heard half a sentence and then nothing for this long: the person is not talking
 WAIT_SECS = 10.0            # the longest the mouth holds its words for the person, or for an answer to them
 PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big
-OWN_TOOLS = ("say_nothing", "end_session")      # they change the conversation itself, and are done as they are called
+OWN_TOOLS = ("say_nothing", "not_for_me", "end_session")    # they change the conversation itself, and are done as they are called
 
 RUNNING = "Still running. You will be told when it finishes."
 FINISHED = "[{}] {} finished: {}"
-WAITING = (
-    "You stopped speaking there to listen. Answer what was said to you. If it needs no answer, call say_nothing "
-    'and you carry on from where you stopped. Not yet said aloud: "{}"'
-)
-STILL_SAYING = 'You are still saying this. Not yet said aloud: "{}"'
+WAITING = 'You stopped speaking there to listen. Not yet said aloud: "{}"'
 TIMER = "[{}] A timer you set has gone off: {}"
 LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
 PICTURE_GONE = " (The picture is no longer kept.)"
@@ -186,7 +182,7 @@ class Conversation:
             self.stop()
         self.log.append(Message("user", f"[{clock(heard_at)}{', quiet' if quiet else ''}] {text}"))
         self.unseen_at = heard_at
-        # "Mm-hmm" while the robot talks does not take the mouth. If the model answers it, the answer waits its turn.
+        # "Mm-hmm" while the robot talks does not stop the mouth: the model is asked about it once the mouth is done.
         if not (self.mouth.lines and words.is_acknowledgement(text)):
             self.answering = heard_at
             if not quiet:
@@ -235,15 +231,14 @@ class Conversation:
             # A timer does not take the mouth: its reply waits its turn behind what is being said.
             self.log.append(Message("developer", TIMER.format(clock(now), timer["note"])))
             self.unseen_at = self.unseen_at or now
-        if self.asking or self.person_since:
+        # It is asked once the mouth has said what it had, so all of that shows as said: asked sooner, it says
+        # the rest again in new words. Words that take the mouth have stopped it, and so are answered at once.
+        if self.asking or self.person_since or self.mouth.lines and not self.mouth.paused:
             return
         if self.unseen_at:
             self.ask(self.unseen_at)
-        # It is asked about its tools once the mouth has said what it had, so all of that shows as said,
-        # or at once when the mouth is held for the person, who is waiting for this.
         # A tool just started gets a moment to end first: after that it shows as still running.
-        elif self.news and (self.mouth.paused or not self.mouth.lines) and all(
-                call.shown_running or now - call.started_at > QUICK_SECS for call in self.running):
+        elif self.news and all(call.shown_running or now - call.started_at > QUICK_SECS for call in self.running):
             self.ask(max(call.heard_at for call in self.news))
 
     def ask(self, heard_at: float) -> None:
@@ -299,8 +294,11 @@ class Conversation:
                 return
         self.error = "The model is not answering." if failed else None
         self.failures = 0
-        # It said nothing and looks nothing up to answer with, so the mouth goes on with what it had.
+        # It has no words for the person who stopped it, and looks nothing up to answer with. After "hang on"
+        # it stays silent, and what it had not said is dropped. Only words that were not for it let it carry on.
         if self.answering == reply.heard_at and all(call.name in OWN_TOOLS for call in reply.calls):
+            if not reply.calls or any(call.name != "not_for_me" for call in reply.calls):
+                self.mouth.cut()
             self.answering = self.waiting_since = None
 
     def drop_unbegun_reply(self) -> None:
@@ -394,7 +392,7 @@ class Conversation:
                     model_input.append({"role": "user", "content": call.views})
             # Words still in the mouth are not in the log. The model is told of them only for as long as they are there.
             if unsaid := " ".join(filter(None, (line.unsaid().strip() for line in entry.lines))):
-                model_input.append({"role": "developer", "content": (WAITING if self.mouth.paused else STILL_SAYING).format(unsaid)})
+                model_input.append({"role": "developer", "content": WAITING.format(unsaid)})
         for place in pictures[:-PICTURES_KEPT]:
             model_input[place] = {"role": "user", "content": model_input[place]["content"][0]["text"] + PICTURE_GONE}
         return model_input

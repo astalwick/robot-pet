@@ -152,6 +152,62 @@ second of the first word, says a few words ("Sure." or "Go ahead."), and does no
 acknowledgement, and what the mouth did between partial and commit. If the robot carries on after "Actually,
 wait.", I look at what the model was shown as not yet said.
 
+**Run 5** (02:04). Wrong twice, and both would have been plain to anyone in the room.
+
+- The answer began 0.99 s after the question. It was seventeen sentences, close to a minute of talking.
+- **"Mm-hmm." made it answer again.** The mouth did not stop, which is right. But the model was asked at once,
+  while fifteen sentences were still to be said, and it wrote the rest of the explanation a second time in new
+  words. Those queued behind the first answer. The scene ran out of patience before they sounded, so this run
+  does not show them, but they were on their way.
+- **"Actually, wait." did not stop it.** The mouth stopped at the first word. The model, asked what to do, called
+  `say_nothing`, and the rule then was that saying nothing lets the mouth carry on. So it talked on for forty
+  more seconds at someone who had said "wait".
+
+### What these two were
+
+**Asked too soon.** I put the "mm-hmm" question to Luna again with everything shown as already said: nothing to
+add, 24 times of 24. The fault was the moment of asking, not the model. The same fault was waiting in three
+other places: a quiet aside, a timer, and a tool's result all asked the model while the mouth still had
+sentences, and all could draw the rest of the answer out a second time. So the rule is now one rule: **the
+model is asked once the mouth has said what it had.** Words that take the floor have stopped the mouth, so
+they are still answered at once. The line "You are still saying this" is gone: the model is never asked in
+that state.
+
+**One tool with two meanings.** `say_nothing` meant both "that was not for me, carry on" and "I have nothing to
+say to that". After "Actually, wait." or "Hang on a second." those are opposites. Wording could not separate
+them: with every wording of the note about the unsaid words, Luna called `say_nothing` for "Actually, wait." 15
+times of 16, and the engine could not tell which it meant. A tool that only resumed ("carry_on") was worse:
+"Why does it bend?" got "carry on" 8 times of 12. What worked was naming the reason, not the effect:
+
+- `not_for_me`: the words just heard were not said to you. The robot carries on as if they had not been said.
+- `say_nothing`: nothing to say in reply. If it had stopped talking to listen, it stays stopped, and what it had
+  not said is dropped.
+
+| loud, in the middle of an answer | what Luna did, 16 each |
+|---|---|
+| "Actually, wait." | `say_nothing` 16 |
+| "Hang on a second." | `say_nothing` 16 |
+| "Kids, dinner's ready! Come and wash your hands." | `not_for_me` 16 |
+| "Yeah, hi Mom, no, I can't on Friday." | `not_for_me` 16 |
+| "Uh-" | `say_nothing` 16 |
+| "Why does it bend?" | answered 16 |
+| "Oh wow, I didn't know that." (12) | went on with the explanation in new words, 12 |
+
+A fragment gets `say_nothing`, not `not_for_me`: when the prompt put fragments with words not meant for it,
+"Actually, wait." was taken for one and the robot talked on, 11 times of 12.
+
+**Two things the single questions turned up on the way.**
+
+- With the shorter description "Says nothing in reply." Luna let a timer ring unannounced 5 times of 62. With
+  "Says nothing in reply. Anything you were doing carries on." it announced it 40 of 40.
+- "Stop talking." and "Okay, that's enough. Thanks." ended the session more often than not (10 of 16, and 12 of
+  12). Both are in the given scenes with more talk after them, so the robot would have gone deaf in the middle
+  of an evening. The prompt said to end "when the person is done with you", which is what those sound like.
+  It now says to end only when the person says goodbye or tells it to end the conversation, and the tool says
+  what ending costs: it stops listening. After that: "Stop talking." kept the session 8 of 8 (14 of 16 in an
+  earlier round), "that's enough" 24 of 24, and "Thanks. Goodbye.", "End session." and "That's all for now,
+  thanks." ended it every time.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

@@ -206,8 +206,8 @@ function drawTimeAxis(ref, y) {
 }
 
 const MIC_SCALE_FLOOR = 300;
-// Keep in sync with UPLOAD_RMS_MIN in src/voice2/scribe.py
-const MIC_SCRIBE_SEND_RMS_MIN = 100;
+// Keep in sync with FLOOR_RMS in src/voice3/ears.py, times the mic board's gain: 10 times 30 on the robot
+const MIC_SCRIBE_SEND_RMS_MIN = 300;
 
 function seriesScaleMax(samples, idx, floor) {
   let maxObserved = floor;

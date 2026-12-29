@@ -46,7 +46,7 @@ src/
 ├── robot_vision.py       # Face detection on camera snapshots
 ├── robot_eyes.py         # Passes commands to the ESP32 that draws the eyes
 ├── robot_head.py         # Owns the head's servos; moves them for the gamepad and the voice
-├── robot_voice2.py       # Voice assistant
+├── robot_voice3.py       # Voice assistant
 ├── robot_web_dashboard.py # Browser dashboard
 ├── robot_dashboard.py    # SSH Textual dashboard
 └── web_dashboard_static/ # HTML/CSS/JS for the browser dashboard (no build step)
@@ -277,12 +277,12 @@ true while an intent runs and for two seconds after a stop, `twist_mux` mutes
 `stopped`) and refuses new ones (`wheels_busy`) while the lock is held. So
 "stop" halts the wheels and the trip in the same moment, and "go to the
 kitchen" mid-route simply replaces the goal. The voice tools are
-`navigate_to` (waits up to `trip_wait_s` for a trip held on the position to
-leave, so a quick find needs no explaining), `check_navigation` (polls the
-bridge up to a minute), `cancel_navigation`, `create_place` and `where_am_i`
-(map, localized, nearest place); their results carry a note for a held,
-lost or off-the-map trip. The `stop` tool and a bare spoken "stop" or
-"cancel" (which starts no turn) also send `nav_cancel`.
+`navigate_to` (starts the trip, and tells the model how it went when it is
+over), `check_navigation` (asks the bridge once where the trip stands),
+`create_place` and `where_am_i` (map, localized, nearest place); their
+results carry a note for a held, lost or off-the-map trip. The `stop_moving`
+tool cancels the trip with `nav_cancel`, and a bare spoken "stop" (which
+starts no turn) sends `nav_stop`.
 
 **Barriers** are lines drawn on the dashboard map that Nav2 treats as walls
 (the steps down to the dining room look like open floor to the lidar). They

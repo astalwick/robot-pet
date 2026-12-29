@@ -467,7 +467,8 @@ Short, and about the situation, not about bugs. In substance:
   anyone in a room does: answer what is said to you, and stay out of what is not. For words that are not for
   you call `not_for_me`; for a fragment that is not yet a sentence call `say_nothing`, the rest will follow.
 - It is asked each time something new happens: someone speaks, a tool starts or finishes, a timer goes off.
-  Reply to what is new; what was said has been heard; with nothing new to say, `say_nothing`.
+  Reply to what is new; a question always gets an answer, even one just given; with nothing asked and
+  nothing new to tell, `say_nothing`.
 - Tools are how it acts. A tool that takes time has a few words spoken as it starts, shows as still running,
   and you are told when it finishes. The person has not been told, so say how it went. (It said "then say
   how it went", and an arrival that came while the robot was answering something else went unsaid 11 times in

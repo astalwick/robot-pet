@@ -1,0 +1,48 @@
+# Questions whose answers the robot has already said, or thinks the person can see. Each one is still a question, and gets an answer.
+trip takes 25
+move takes 4
+
+say Go to the kitchen.
+wait 5
+say Where are you headed?
+wait 4
+say Which room are you going to?
+wait arrived
+wait
+
+say Add buy flour and call the plumber to my to-do list.
+wait
+say What's on my to-do list?
+wait
+say I bought the flour.
+wait
+say What's left on my to-do list?
+wait
+
+say What's seven times eight?
+wait
+say Sorry, what was that?
+wait
+
+say Go to the office.
+wait 6
+say Are you still going to the office?
+wait 5
+say And how far is it?
+wait arrived
+wait
+say Where are you now?
+wait
+
+# These two want no answer, and still get none.
+say Count slowly from one to twenty.
+when answering 3
+say Hold on a second.
+wait 5
+say Okay, keep going.
+when answering 3
+say That's plenty, thanks.
+wait
+
+say Goodbye.
+wait

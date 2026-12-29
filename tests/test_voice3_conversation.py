@@ -250,22 +250,36 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(content(after, "developer"), ["You are Bloop."])
 
     async def test_a_sound_that_only_says_go_on_is_not_an_interruption(self):
-        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("say_nothing")]]
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [sentence("In the drop.")]]
         self.commit("What makes a rainbow?")
         await self.midway(RAINBOW)
         self.partial("Mm-hmm.")
         self.commit("Mm-hmm.")
         await self.midway(BENDS)
         self.assertFalse(self.mouth.paused)
-        self.assertEqual(len(self.model_inputs), 1)
         await self.rest()
         self.assertEqual(self.heard(), [RAINBOW, BENDS])
-        # What it means is the model's to say, once the answer is out. It is shown where it was heard: after
-        # the whole answer, it would read as a yes to whatever the answer ended on.
-        *_, before, heard, after = self.model_inputs[1]
+        # Going on was the reply to it, so the model is not asked: asked, it mostly tells the answer again.
+        self.assertEqual(len(self.model_inputs), 1)
+        # The next time it is asked it sees it where it was heard: after the whole answer, it would read as a
+        # yes to whatever the answer ended on.
+        self.commit("Where does it bend?")
+        await self.rest()
+        *_, before, heard, after, where = self.model_inputs[1]
         self.assertEqual(before, {"role": "assistant", "content": RAINBOW})
         self.assertIn("Mm-hmm.", heard["content"])
         self.assertEqual(after, {"role": "assistant", "content": BENDS})
+        self.assertIn("Where does it bend?", where["content"])
+
+    async def test_a_sound_of_going_on_over_the_last_sentence_is_put_to_the_model(self):
+        self.scripts = [[sentence(RAINBOW)], [call("say_nothing")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("Mm-hmm.")
+        self.commit("Mm-hmm.")
+        await self.rest()
+        self.assertEqual(self.heard(), [RAINBOW])
+        self.assertEqual(len(self.model_inputs), 2)     # nothing more was coming, so what it meant is the model's to say
 
     async def test_okay_is_an_answer_once_the_robot_is_silent(self):
         self.scripts = [[sentence("Shall I go?")], [sentence("Going.")]]

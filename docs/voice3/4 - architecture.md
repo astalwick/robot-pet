@@ -11,9 +11,9 @@ paragraph says so and why, and `6 - rehearsals.md` has the evidence. The changes
 - It is asked again after the tools it starts, and not only when they finish.
 - A tool's few opening words are spoken only when the reply has no words of its own.
 - The goodbye is carried by `end_session`.
-- An acknowledgement said over the robot's speech is shown to the model, once the robot has said what it had.
-  It still does not stop the speech. The log shows it where it was heard: what the robot went on to say
-  comes after it.
+- An acknowledgement said over the robot's speech goes in the log where it was heard: what the robot went on
+  to say comes after it. It still does not stop the speech. The model is asked about it only when the robot
+  had nothing more to say after it.
 - The model is never asked while the mouth still has words to say, unless a person has stopped it.
 - Silence has two tools, not one. `not_for_me` lets a stopped answer carry on; `say_nothing` does not, but
   for the few words of a tool that is still running.
@@ -322,10 +322,16 @@ The rules for being spoken to while speaking:
    problem 5, where any partial held every reply.
 2. **An acknowledgement does not stop the speech.** A commit that is only "mm-hmm", "okay", "yeah", "right",
    "uh-huh", "I see" (or French "oui", "d'accord"), arriving while the mouth still has speech to play, neither
-   pauses the mouth nor takes it. It goes in the log, and the model is asked about it when the mouth has said
-   what it had; by then the model nearly always has nothing to add. (The design dropped these words unseen.
-   But the log is what was heard, and "okay" over the end of "Shall I go?" is an answer.) When the mouth is
-   empty the same words are treated like any others (measured: acted on 12 of 12).
+   pauses the mouth nor takes it. It goes in the log. (The design dropped these words unseen. But the log is
+   what was heard, and "okay" over the end of "Shall I go?" is an answer.) When the mouth is empty the same
+   words are treated like any others (measured: acted on 12 of 12).
+
+   Whether the model is asked about it depends on what the mouth still had. Heard in the last sentence, it
+   may be an answer to it, and the model is asked once the sentence is out. Heard with more sentences still
+   to come, going on is the reply, and the model is not asked: it sees the words the next time something
+   else has it asked. It was first asked in both cases, and in the hour-long rehearsal a "Mm-hmm" in the
+   second of eight sentences got the last six told again in nearly the same words. Put to Luna 16 times, that
+   moment got more talk 13 times and silence 3. A model that is asked for a reply mostly gives one.
 
    The log keeps the order things sounded in. When words are heard and the mouth talks on, the sentences it
    has not yet begun are moved behind those words in the log, as a reply of their own. Left ahead of them,
@@ -532,13 +538,25 @@ that costs in memory: what the notes leave out is gone. The model's own notes fi
 touched by any of this and is still how a name or a place survives for good.
 
 The price of a fold: about 4,000 tokens in and 1,000 out for the notes, and one call after it that misses the
-cache from the notes on. In return a call stays between about 9,000 and 13,000 tokens however long the
+cache from the notes on. In return a call stays between about 11,000 and 14,000 tokens however long the
 sitting is. One old line still changes without a fold: a slow tool's output, once, after the model has
 answered its ending; the call after that misses the cache from there on.
 
 On the robot a session ends after ten quiet seconds and the log is dropped ten minutes after that, so only a
-sitting without a ten-minute break gets this far: somewhat more than a quarter of an hour of steady talk. The
-fifteen-minute scene ends at 33,000 letters and does not fold.
+sitting without a ten-minute break gets this far: about ninety-five things said to the robot, which is
+twenty minutes of steady talk. The fifteen-minute scene ends at 33,000 letters and does not fold.
+
+The hour-long scene folded once, at its fifty-third minute, with the log at 42,420 letters. The notes were
+back in 5.8 s and cost half a cent; the person was talking by then and was answered from the unfolded log,
+1.2 s after they finished. The log after it was 28,400 letters, about 11,000 tokens a call. First pieces,
+by block of talk: 0.61 s at the start, 0.77 s at minute thirty, 1.01 s in the block the fold fell in, 0.93 s
+after it. So the fold holds an hour near one second; it does not give back the first minute's 0.6. Asked
+afterwards, the robot had the name, the supper, where the keys are, a hockey score, who was coming and when,
+and each of its trips with how it ended. It did not have the first thing it was asked that evening.
+
+A model call whose stream sends nothing for 8 s has failed, and is asked again once like any failed call.
+The hour had one call that sent its first piece after 19.7 s, at the second question of the evening; the
+slowest first piece in thirty runs besides that one was 5.65 s.
 
 The silence habit is the risk I cannot rule out from probes: a log full of `say_nothing` might teach the model to
 stay silent. Six in a row did not (24 of 24 answered). The long scene has to show an hour's worth does not.

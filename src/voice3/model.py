@@ -18,7 +18,7 @@ from voice3 import tools
 from voice3.usage import record_openai_usage
 
 PROMPT = (Path(__file__).resolve().parents[2] / "config" / "voice3_system_prompt.md").read_text()
-STALL_SECS = 20     # a stream that sends nothing for this long has failed
+STALL_SECS = 8      # a stream that sends nothing for this long has failed, and the model is asked again
 SEARCH_SECS = 30
 SEARCH_PROMPT = "Search the web and answer in one or two short sentences, with the figures that matter. No links."
 SEARCH_PLACE = {"type": "approximate", "city": "Longueuil", "region": "Quebec", "country": "CA"}

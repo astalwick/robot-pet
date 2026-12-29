@@ -206,12 +206,15 @@ class Conversation:
             self.ending.result = STAYED
             self.ending = None
         self.log.append(Message("user", f"[{clock(heard_at)}{', quiet' if quiet else ''}] {text}"))
-        self.unseen_at = heard_at
-        # "Mm-hmm" while the robot talks does not stop the mouth: the model is asked about it once the mouth is done.
-        if not (self.mouth.lines and words.is_acknowledgement(text)):
+        # "Mm-hmm" while the robot talks does not stop the mouth. With more of the answer still to come, going on
+        # is the reply to it and the model is not asked: asked after the answer, it mostly tells it again.
+        nodded = bool(self.mouth.lines) and words.is_acknowledgement(text)
+        if not nodded:
             self.answering = heard_at
             if not quiet:
                 self.waiting_since = time.monotonic()
+        if not (nodded and any(line.began_at is None for line in self.mouth.lines)):
+            self.unseen_at = heard_at
         if not self.waiting_since:
             self.log_the_rest_after()
         self.drop_unbegun_reply()

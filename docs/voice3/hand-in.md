@@ -38,8 +38,9 @@ call says whether it replaces what the wheels are doing or follows it, and a ste
 that failed or was stopped does not run.
 
 **Being talked over.** While the robot is speaking, "mm-hmm" and its like do not stop it, and neither do quiet
-words: those go on the list where they were heard, with the rest of the answer after them, and are read
-when it has said what it had. Loud words that are more than an acknowledgement make it pause in the middle
+words: those go on the list where they were heard, with the rest of the answer after them. Quiet words are
+read when it has said what it had. An "mm-hmm" with more of the answer still to come is not a reason to ask
+Luna at all: going on is the reply. Loud words that are more than an acknowledgement make it pause in the middle
 of the sentence, and Luna is asked. If it answers with words, the rest of the old answer is dropped and the
 new one is spoken. If it answers `not_for_me`, the old answer goes on from where it paused. If it answers
 `say_nothing`, the robot stays silent, but for the opening words of something still under way that the
@@ -63,10 +64,11 @@ one list there is nothing to tell. And because the prompt and the tools never ch
 at its end, nearly all of every call is read from the provider's cache, which keeps a long evening cheap.
 
 **A long sitting.** Cached or not, a longer list is slower to answer from: about a hundredth of a second for
-every thousand tokens. So when the list passes about twenty minutes of steady talk, the engine waits
-for a quiet moment and has Luna write notes on its older half, and the notes take that half's place. From
-then on the robot knows the early part of the evening as a person does: what mattered, not every word.
-Section 5 has the numbers.
+every thousand tokens. So when the list passes 40,000 letters (about ninety-five things said to the robot:
+twenty minutes of steady talk, or the fifty-third minute of my hour), the engine waits for a quiet moment
+and has Luna write notes on its older half, and the notes take that half's place. From then on the robot
+knows the early part of the evening as a person does: what mattered, not every word. Section 5 has the
+numbers.
 
 ## 2. Rules broken, and room fixes
 
@@ -151,9 +153,11 @@ Section 5 has the numbers.
 
 ## 3. My scenes
 
-- **`scenes/one_breath.txt`** (under two minutes). Four requests that each hold two things, because that is
-  where an engine built on turns comes apart. A joke and a trip: the trip starts with a few words and the
-  joke is told on the way. The weather and the battery: one is slow and one is quick, and the quick one
+- **`scenes/one_breath.txt`** (three minutes). Five requests that each hold two things, because that is
+  where an engine built on turns comes apart. A job said in two sentences, "Go to the office and tell me
+  what you see." and, while the trip's first words are still sounding, "Then come back to the kitchen.": one
+  job, in order, with the sight told. A joke and a trip: the trip starts with a few words and the joke is
+  told on the way. The weather and the battery: one is slow and one is quick, and the quick one
   should not wait for the slow one. A timer and the moon: the timer rings during or after the talk and is
   said once. A trip that is refused with a dance hanging on it, then "Did you dance?": the dance must not
   run, and the answer must be no.
@@ -167,11 +171,16 @@ Section 5 has the numbers.
   is asked "What was the last thing you said?", which it can only answer from what came out of the
   loudspeaker. "Go on." must carry on from there. "Why?" cuts it again. Last, a joke with "Mm-hmm." over its
   first line, which should change nothing.
-- **`scenes/a_whole_hour.txt`** (an hour). One sitting with a little talk every five minutes and long
-  silences between, trips, a refused trip, a change of mind, a stop, French, other people talking. The first
-  block and the last block ask the same four things word for word, so the first minute and the sixtieth can
-  be held side by side for speed and cost, and the end asks about the beginning: the name, the supper, the
-  keys, the score, the first question, the trips.
+- **`scenes/a_whole_hour.txt`** (61 minutes, 95 lines said). One sitting: nine blocks of two or three
+  minutes of talk with five minutes of nothing between them. In it are nine trips, one of them refused with
+  a dance hanging on it and one changed on the way, a stop, timers that ring in the silences, a to-do list,
+  notes, searches, looks through the camera, French, other people talking, and an "Mm-hmm" in a long answer.
+  It is long enough for the list to be folded into notes once. The first block and the last ask the same
+  four things word for word, so the first minute and the sixtieth can be held side by side for speed and
+  cost, and the end asks about the beginning: the name, the supper, the keys, the score, the first question,
+  who is coming, the list, the trips. It has a fault of mine: its `wait arrived` lines come straight after
+  the request for the trip and so do not wait, and the lines after them fall during the trip. That happens
+  in a room too, so I left it, but it means most arrivals in this scene land on another question.
 
 ## 4. Where it still feels wrong
 
@@ -199,7 +208,24 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 
 - When one of two things asked is slow, it says so unasked: "Fifty-six. I'm still making my way to the
   office." (31 of 32 on one moment). By the time it sounds it is sometimes no longer true: "The trip is still
-  underway." half a second after arriving (run 22).
+  underway." half a second after arriving (run 22), and "I'm still checking the weather." after the weather
+  was in (runs 23 and 27).
+- Of two things asked together, the quick one sometimes waits for the slow one: the battery fourteen seconds
+  behind the weather (run 24).
+- What it says as a tool's few words it does not count as said. With something worth hearing in them, it
+  says it again when the job ends: what it saw in the office, told as the first words of the trip back and
+  again on arriving, 16 times in 16 on that moment (run 27). Showing those words in the list as speech ended
+  the repeat and made three other things worse, so the list shows them as it did.
+- A trip that replaces another ("Actually, go to the living room instead.") starts with no words about 1
+  time in 12, and half of those get none afterwards either.
+- A second sentence that adds a step to a trip just begun ("Then come back to the kitchen.") is taken about
+  one time in twelve for a new trip, and the first is dropped (run 23). Only about half of 24 replays did
+  what a person would.
+- "Tell me what you see" at the end of a trip goes unanswered about one time in eight (run 24).
+- The few words of a move were once about something the call did not do: "…so I'm checking the distance
+  before moving.", on a call that moved at once (run 26).
+- The rule that a silent reply keeps the unheard opening words of something under way has been through its
+  test and no rehearsal: in three runs of the moment the model answered in words each time.
 - After words that were not for it, it picks up in the middle of the sentence it stopped in. A person would
   go back to the start of that sentence.
 - A loud fragment, or "hang on", drops the rest of the answer for good. It does not offer to go on.

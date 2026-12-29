@@ -448,7 +448,8 @@ Short, and about the situation, not about bugs. In substance:
 - Call `end_session` with the goodbye only when the person says goodbye or tells you to end the
   conversation. (It said "when the person is done with you", and "Stop talking." and "Okay, that's enough.
   Thanks." ended the session more often than not. The tool's description now says what ending costs: the robot
-  stops listening until its wake word.)
+  stops listening until its wake word. In a real evening's log "that's enough, thanks" still ends it about one
+  time in three, whatever the wording: see "A goodbye taken back" below.)
 
 It does not ask for words before a tool call: the `say` argument does that. The whole of it is
 `config/voice3_system_prompt.md`, seven short paragraphs, and it went through eighteen wordings, each tried on
@@ -460,9 +461,15 @@ single questions to Luna before a scene was spent on it (`6 - rehearsals.md`).
   word goes to Scribe first, and the ears are open before anything else is done. If the last session ended less
   than ten minutes ago the log carries on, with a line saying the robot slept and was woken, by the person or
   by a timer.
-- **Ending when asked.** The model calls `end_session` with its goodbye; the session ends when the goodbye has
-  sounded. The dashboard's end button ends it at once. Every ending halts the wheels, except the idle one, and
-  sends the face back to neutral.
+- **Ending when asked.** The model calls `end_session` with its goodbye. The goodbye is said to its end, and
+  three seconds after it (`LEAVING_SECS`) the session is over. The dashboard's end button ends it at once.
+  Every ending halts the wheels, except the idle one, and sends the face back to neutral.
+- **A goodbye taken back.** If the person says something aloud before those three seconds are out, or is
+  part-way through a sentence when they run out, the session carries on. The `end_session` call then shows
+  `{"ok": false, "reason": "the person went on talking, so the conversation carries on"}` and the model is
+  asked about what they said. Quiet words do not take a goodbye back. This is here because the model takes
+  "Okay, that's enough. Thanks." for leave-taking about one time in three and no wording stopped it (run 21
+  in `6 - rehearsals.md`); between people a goodbye is not final either until the other has let it be.
 - **Ending by itself.** After `session_idle_secs` in which the robot neither spoke nor had a tool running.
   Lines it left alone do not count, so a television cannot keep a session open, and a trip under way does keep
   it open. It never ends in the middle of someone's sentence, loud or quiet, or of an answer being thought of.

@@ -51,6 +51,10 @@ it, only words heard later can move the robot, and the motion service and the na
 themselves, so a command already on its way is refused there. If Scribe cannot be reached the same halt
 happens: a robot that cannot hear "stop" does not go on driving.
 
+**Goodbye.** When Luna calls `end_session` its goodbye is said to the end, and three seconds later the robot
+stops listening until it is woken. If the person says something aloud in those three seconds, it stays, and
+Luna is told so.
+
 **Why this way.** Voice2 gave each utterance a job with a private conversation of its own, and its repeats,
 its overlapping replies and its slow tools all came from those jobs having to be told about each other. With
 one list there is nothing to tell. And because the prompt and the tools never change and the list only grows
@@ -93,6 +97,10 @@ Section 5 has the numbers.
   the list was also worded after something I heard: a tool under way now reads "Started, and the person has
   heard: “On my way.” …", because without the words there the model said them again in new ones. It is true
   of every slow tool and names no case, but it was written for a bug.
+- *Fix why it happens.* One fault is made cheap and not fixed. Luna takes "Okay, that's enough. Thanks." for
+  leave-taking about one time in three, and eight wordings of the prompt and the tool did not stop it. The
+  three seconds of listening after a goodbye are there because of that. I think a person's goodbye works
+  the same way, but it was built to cover a mistake of the model's, and the mistake is still made.
 - *Less like a machine built for these particular sentences.* Two word lists remain, in `words.py`: stop
   phrases, because the wheels may not wait for a model, and acknowledgements ("mm-hmm", "okay", "d'accord"),
   because asking the model whether to pause would cost the pause.
@@ -133,6 +141,9 @@ Section 5 has the numbers.
   honours `rehearsal.real_voice` and `rehearsal.real_search`, and leaves two files of its own in each run's
   folder: `asks.jsonl`, what the model was shown at each call, and `calls.jsonl`, each call's time and tokens.
 - I found nothing in the room that needed mending.
+- One run is not in the ledger. I started the twenty-second with too short a time limit, saw it, and stopped
+  it twenty seconds in, before the room had written anything down: two calls to Luna and twenty seconds of
+  Scribe, under half a cent. Its folder, `20261229-060009-long_evening`, holds no timeline.
 
 ## 3. My scenes
 
@@ -217,7 +228,15 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - To decline, or to have somewhere to put a few words, it sometimes calls a move of zero metres or a search
   for nothing.
 - A refused trip is sometimes tried a second time before it is reported.
-- "Stop talking." ended the session 2 times in 16.
+- "Stop talking." ended the session 2 times in 16, and "Okay, that's enough. Thanks." said over a story about
+  one time in three (run 21, where it cost nine minutes of the scene). No wording I tried stopped it. The
+  robot now listens three seconds after a goodbye and stays if the person talks on, so they hear "That was
+  fun. Goodbye!" and are then answered as if nothing had happened. If they wait longer than three seconds
+  they must wake it again.
+- A search's few words were once a question, "Which team or league do you mean?", and the answer followed
+  without waiting for one (run 21).
+- "Mm-hmm." in the middle of a long answer is shown to the model after the whole answer. When the answer ends
+  on an offer, it is sometimes taken for a yes (3 of 12 on one moment, 0 of 12 on another).
 - Two results that end apart get two model calls and sometimes two sentences.
 
 **Speed**

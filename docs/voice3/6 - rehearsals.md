@@ -931,7 +931,13 @@ Doing
 - To decline, or to have somewhere to put a few words, it sometimes calls a move of zero metres or a search
   for nothing.
 - A refused trip is sometimes tried a second time before it is reported.
-- "Stop talking." ended the session 2 times in 16 replays.
+- "Stop talking." ended the session 2 times in 16 replays, and "Okay, that's enough. Thanks." said over a
+  story about one time in three (run 21). The robot says a goodbye to someone who is not leaving. If they
+  speak within three seconds it stays; after that they must wake it again.
+- A search's few words were once a question, "Which team or league do you mean?", and the answer followed
+  without waiting for one (run 21).
+- "Mm-hmm." in the middle of a long answer is shown to the model after the whole answer. When the answer
+  ends on an offer, it is sometimes taken for a yes (3 of 12 on run 21's moment, 0 of 12 on run 19's).
 - Two results that end apart get two model calls and sometimes two sentences.
 
 Speed and the long run

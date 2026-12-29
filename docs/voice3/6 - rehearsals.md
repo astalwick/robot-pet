@@ -305,6 +305,33 @@ two-metre move halts it, and the robot does not claim it moved two metres.
 
 **If not.** If it leaves or stops by itself again, the log's shape is still wrong and I replay the question.
 
+**Run 8** (02:41, $0.007). As expected, to the end of the scene. (The short moves I wrote into both
+expectations are not in this scene. They are in `moves`, which is next.)
+
+- First "Stop talking.": the robot was silent 0.6 s after the person began. Second: 1.3 s, because Scribe's
+  first partial came that much later, and in between the robot had begun its next sentence ("As it crosses").
+  Two words said under the person's own. The trip went on.
+- "Stop." reached the wheels 0.96 s after the person began, "Stop stop stop." 0.68 s, both on a partial.
+  "Arrête !" 1.19 s: Scribe sent no partial for it, so it was acted on at the commit.
+- The third "Go to the kitchen.": "I'll try heading to the kitchen.", and the trip went on until "Arrête !".
+  Asked whether it had more to add, the model looked at the trip once (`check_navigation`: on its way, 3.1 m
+  left) and then had nothing to say. Half a second of work nobody hears.
+- After each stop the robot said nothing at all. It stopped, which is the answer. It reads as obedient, a
+  little mute. I leave it: the three words a person might say there ("Okay, stopped.") are the model's to
+  choose, and a line in the prompt telling it to say them would be a scripted line.
+
+## Run 9: `moves`
+
+**Expected.** "Move forward one metre." starts the move with a few words, and the battery question asked over
+those words is answered while the wheels turn. "Turn left and tell me what you see.": it turns, then looks,
+then tells, with something said at the start. The second time, the time of day is answered as soon as asked
+and what it sees is still told. "Stop." half a second into the two-metre move halts it within a second of the
+person's first sound, and the robot never says it moved two metres. The last "Stop stop stop." comes when
+nothing is moving: a stop is sent anyway and the robot stays quiet or says a word.
+
+**If not.** If a question asked over a move waits for the move, I read which ask it sat behind. If it tells
+what it sees before it has turned, the two tools ran side by side and I look at how the model ordered them.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

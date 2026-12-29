@@ -447,7 +447,9 @@ nearly all of it read from cache at a tenth of the price: about $0.0002 a call a
 Voice2 re-sent about 6,000 tokens uncached on every call and spent $0.19 on its 17-minute scene; I expect under
 $0.05 for a scene of that length.
 
-Latency should not move: the cached prefix is the same bytes, and a new line is appended, never inserted. I have
+Latency should not move: the cached prefix is the same bytes, and a new line is appended, never inserted. The
+one old line that changes is a slow tool's output, once, after the model has answered its ending; the call
+after that misses the cache from there on. I have
 only measured first-word time at 2,000 tokens. The long scene must show it at 10,000, and the hand-in will say
 what it showed.
 

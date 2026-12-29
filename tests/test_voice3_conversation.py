@@ -1,0 +1,651 @@
+"""The conversation, with a scripted model: what a person in the room would hear and see, and what the model is told.
+
+The mouth, the wheels and the tools are the real ones. The loudspeaker, the voice, the robot and the web are made up.
+"""
+
+import asyncio
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import numpy
+
+ROOT = os.path.dirname(os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+from test_voice3_mouth import Loudspeaker, until
+from voice2_sim import FakeRobot
+from voice3 import conversation, tools, wheels
+from voice3.conversation import LIMIT, PICTURE_GONE, RUNNING, STILL_SAYING, WAITING, Conversation
+from voice3.mouth import SAMPLE_RATE, Mouth
+from voice3.wheels import Wheels
+
+CHARACTERS_PER_SEC = 200    # the made-up voice talks fast, so that the tests are short
+RAINBOW = "A rainbow forms when sunlight passes through drops of rain."
+BENDS = "Each drop bends the light and splits it into colours."
+TO_THE_KITCHEN = {"say": "On my way.", "when": "now", "place": "kitchen", "x": None, "y": None, "heading_degrees": None}
+STOPPED = {"ok": False, "error": "the person said stop"}
+
+
+def sentence(text):
+    return "sentence", text
+
+
+def call(name, call_id=None, **arguments):
+    return "call", name, arguments, call_id or name
+
+
+def content(model_input, role):
+    """What one side said in a model input, in order."""
+    return [item["content"] for item in model_input if item.get("role") == role]
+
+
+def output(model_input, call_id):
+    """What the model is shown as the outcome of one of its calls."""
+    outcome, = [item["output"] for item in model_input if item.get("type") == "function_call_output" and item["call_id"] == call_id]
+    return outcome if outcome == RUNNING else json.loads(outcome)
+
+
+def arguments(model_input, call_id):
+    call, = [item for item in model_input if item.get("type") == "function_call" and item["call_id"] == call_id]
+    return json.loads(call["arguments"])
+
+
+class ConversationTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.robot = FakeRobot()
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        await self.robot.start(folder)
+        self.addCleanup(self.robot.close)
+        for module, name, fake in (
+            (conversation, "TICK_SECS", 0.01),
+            (conversation, "TOGETHER_SECS", 0.05),
+            (wheels, "TRIP_POLL_SECS", 0.02),
+            (tools, "read_telemetry_snapshot", lambda _socket: self.robot.telemetry),
+            (tools, "send_voice_command", self.robot.ask_face),
+            (tools, "publish_message", self.robot.ask_face),
+            (tools, "camera_jpeg", lambda: b"the view"),
+            (tools, "annotate_snapshot", lambda picture, _clearances: picture),
+            (tools, "save_model_frame", mock.Mock()),
+            (tools, "NOTES_PATH", os.path.join(folder, "notes.txt")),
+        ):
+            self.enterContext(mock.patch.object(module, name, fake))
+
+        self.scripts = []       # one for each model call: the pieces it yields. An Event holds it there, an exception is raised there
+        self.model_inputs = []  # what each model call was given
+        self.tool_choices = []
+        self.found = {}         # a search -> an Event its answer waits for
+        self.lines = []         # every line the voice was asked for
+        self.notes = []         # (kind, details)
+        self.loudspeaker = Loudspeaker()
+        self.mouth = Mouth(self.loudspeaker, self.synthesize)
+        self.wheels = Wheels(self.robot.motion_socket, self.robot.nav_socket)
+        self.events = asyncio.Queue()
+        self.talk = Conversation(self.events, self.mouth, self.wheels, self.think, self.note, [], "You are Bloop.")
+        self.talk.search = self.search
+        self.running = [asyncio.create_task(self.mouth.run()), asyncio.create_task(self.talk.run())]
+
+    async def asyncTearDown(self):
+        await self.end_session()
+        self.assertEqual(self.scripts, [], "the model was not asked as often as the test expects")
+
+    async def end_session(self):
+        for task in self.running:
+            task.cancel()
+        for ended in await asyncio.gather(*self.running, return_exceptions=True):
+            self.assertIsInstance(ended, asyncio.CancelledError)
+
+    async def think(self, model_input, tool_choice):
+        self.model_inputs.append(model_input)
+        self.tool_choices.append(tool_choice)
+        for piece in self.scripts.pop(0):
+            if isinstance(piece, asyncio.Event):
+                await piece.wait()
+            elif isinstance(piece, Exception):
+                raise piece
+            else:
+                if piece[0] == "call" and piece[2].get("say"):  # as the model does: a tool's few words come ahead of it
+                    yield "say", piece[2]["say"]
+                yield piece
+
+    async def synthesize(self, text):
+        self.lines.append(text)
+        yield numpy.full(self.samples(text), len(self.lines), dtype=numpy.int16).tobytes()
+
+    async def search(self, query):
+        if query in self.found:
+            await self.found[query].wait()
+        return f"All about {query}."
+
+    def note(self, kind, **details):
+        self.notes.append((kind, details))
+
+    def samples(self, text):
+        return int(len(text) / CHARACTERS_PER_SEC * SAMPLE_RATE)
+
+    def heard(self):
+        """Every line that has come out of the loudspeaker, in order. One not heard to its end is a dash."""
+        played = {}
+        for start, samples in self.loudspeaker.sounds:
+            samples = samples[:max(0, int((time.monotonic() - start) * SAMPLE_RATE))]
+            if len(samples):
+                played[int(samples[0])] = played.get(int(samples[0]), 0) + len(samples)
+        # Every pause may skip a few samples, as the mouth and the loudspeaker read the clock a moment apart.
+        texts = [(self.lines[number - 1], count) for number, count in played.items()]
+        return [text if count > 0.95 * self.samples(text) else "—" for text, count in texts]
+
+    def partial(self, text, quiet=False):
+        self.events.put_nowait(("partial", text, time.monotonic(), quiet))
+
+    def commit(self, text, quiet=False):
+        self.events.put_nowait(("commit", text, time.monotonic(), quiet))
+
+    async def asked(self, times):
+        await until(lambda: len(self.model_inputs) >= times)
+
+    async def rest(self):
+        """Until the robot has nothing left to say or think about. Then a moment more, in which nothing further may happen."""
+        await until(lambda: self.events.empty() and not self.talk.busy())
+        asked = len(self.model_inputs)
+        await asyncio.sleep(0.08)
+        self.assertEqual((len(self.model_inputs), self.talk.busy()), (asked, False))
+
+    async def midway(self, text):
+        """Until the robot is well into saying this."""
+        await until(lambda: self.mouth.sounding() and self.mouth.lines[0].text == text)
+        await asyncio.sleep(len(text) / CHARACTERS_PER_SEC / 3)
+
+    async def driving(self):
+        await until(lambda: self.robot.goal and self.robot.goal["state"] == "navigating")
+
+    # What the model is told as a session starts
+
+    async def test_the_model_is_told_the_day_its_notes_its_places_and_its_timers(self):
+        tools.change_notes("add_note", "The dog is called Mia.")
+        kitchen = {"map": "home", "x": 1.0, "y": 2.0, "yaw": 0.0}
+        self.robot.telemetry["nav"] = {"map": "home", "localized": True, "pose": kitchen, "places": {"kitchen": kitchen}}
+        told = await conversation.opening([{"note": "tea", "rings_at": time.time() + 60}])
+        self.assertEqual(told.role, "developer")
+        self.assertRegex(told.text, r"^Someone called you\. It is \w+day ")
+        self.assertIn("\n- The dog is called Mia.\n", told.text)
+        self.assertIn("\nThe places you can drive to: kitchen.\n", told.text)
+        self.assertRegex(told.text, r"\n- \d\d:\d\d:\d\d: tea$")
+
+    # Hearing and answering
+
+    async def test_what_the_person_says_is_answered_and_the_model_sees_what_was_said(self):
+        self.scripts = [[sentence("Hello there."), sentence("I am well.")], [sentence("Goodbye.")]]
+        self.commit("How are you?")
+        await self.rest()
+        self.commit("Bye.", quiet=True)
+        await self.rest()
+        self.assertEqual(self.heard(), ["Hello there.", "I am well.", "Goodbye."])
+        prompt, question, answer, goodbye = self.model_inputs[1]
+        self.assertEqual(prompt, {"role": "developer", "content": "You are Bloop."})
+        self.assertEqual(question["role"], "user")
+        self.assertRegex(question["content"], r"^\[\d\d:\d\d:\d\d\] How are you\?$")
+        self.assertEqual(answer, {"role": "assistant", "content": "Hello there. I am well."})
+        self.assertRegex(goodbye["content"], r"^\[\d\d:\d\d:\d\d, quiet\] Bye\.$")
+
+    async def test_quiet_words_do_not_pause_the_mouth(self):
+        judged = asyncio.Event()
+        self.scripts = [[sentence(RAINBOW)], [judged, call("say_nothing")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("Now there's", quiet=True)
+        self.commit("Now there's nine of them.", quiet=True)
+        await self.asked(2)
+        self.assertTrue(self.mouth.sounding())
+        await until(lambda: self.heard() == [RAINBOW])
+        judged.set()
+        await self.rest()
+        self.assertTrue(any(text.startswith("You are still saying this.") for text in content(self.model_inputs[1], "developer")))
+
+    async def test_an_interruption_is_answered_in_place_of_what_was_being_said(self):
+        answering = asyncio.Event()
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [answering, sentence("Because light bends.")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("But why")
+        await until(lambda: self.mouth.paused)
+        self.assertFalse(self.mouth.sounding())
+        self.assertEqual(len(self.model_inputs), 1)     # half a question is not answered
+        self.commit("But why?")
+        await self.asked(2)
+        await asyncio.sleep(0.05)
+        self.assertFalse(self.mouth.sounding())
+        answering.set()
+        await self.rest()
+        self.assertEqual(self.heard(), ["—", "Because light bends."])
+
+        _, _, said, waiting, why = self.model_inputs[1]
+        self.assertEqual(said["role"], "assistant")
+        self.assertTrue(said["content"].endswith("—"))
+        words = said["content"].removesuffix("—")
+        self.assertTrue(RAINBOW.startswith(words + " "))
+        unsaid = f"{RAINBOW.removeprefix(words).strip()} {BENDS}"
+        self.assertEqual(waiting, {"role": "developer", "content": WAITING.format(unsaid)})
+        self.assertIn("But why?", why["content"])
+
+        after = self.talk.render()
+        self.assertEqual(content(after, "assistant"), [words + "—", "Because light bends."])
+        self.assertEqual(content(after, "developer"), ["You are Bloop."])
+
+    async def test_a_sound_that_only_says_go_on_is_not_an_interruption(self):
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("say_nothing")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("Mm-hmm.")
+        self.commit("Mm-hmm.")
+        await self.asked(2)     # what it means is the model's to say
+        self.assertFalse(self.mouth.paused)
+        await self.rest()
+        self.assertEqual(self.heard(), [RAINBOW, BENDS])
+        *_, still_saying, heard = self.model_inputs[1]
+        self.assertTrue(still_saying["content"].startswith(STILL_SAYING.split("{}")[0]))
+        self.assertIn("Mm-hmm.", heard["content"])
+
+    async def test_okay_is_an_answer_once_the_robot_is_silent(self):
+        self.scripts = [[sentence("Shall I go?")], [sentence("Going.")]]
+        self.commit("Is the kitchen far?")
+        await self.rest()
+        self.commit("Okay.")
+        await self.rest()
+        self.assertEqual(self.heard(), ["Shall I go?", "Going."])
+
+    async def test_yes_to_a_question_is_an_answer_even_when_it_began_before_the_question_was_over(self):
+        question = "The kitchen is free now, so shall I go to the kitchen?"
+        self.scripts = [[sentence(question)], [sentence("Going.")]]
+        self.commit("Is anyone in the kitchen?")
+        await self.midway(question)
+        self.partial("Ye")
+        await until(lambda: self.mouth.paused)
+        self.commit("Yes.")
+        await self.rest()
+        self.assertEqual(self.heard(), [question, "Going."])    # the question is heard out, and the answer follows it
+
+    async def test_words_that_need_no_answer_let_the_robot_carry_on(self):
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("say_nothing")], [sentence("Sure.")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("Dinner is")
+        await until(lambda: self.mouth.paused)
+        self.commit("Dinner is ready, Tom.")
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual(self.heard(), [RAINBOW, BENDS])
+        self.commit("Thanks, Bloop.")
+        await self.rest()
+        self.assertEqual(content(self.model_inputs[2], "assistant"), [f"{RAINBOW} {BENDS}"])
+        self.assertEqual(output(self.model_inputs[2], "say_nothing"), {"ok": True})
+
+    async def test_half_a_sentence_and_then_silence_lets_the_robot_carry_on(self):
+        self.enterContext(mock.patch.object(conversation, "PERSON_QUIET_SECS", 0.1))
+        self.scripts = [[sentence(RAINBOW)]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("Hm but")
+        await until(lambda: self.mouth.paused)
+        await self.rest()
+        self.assertEqual(self.heard(), [RAINBOW])
+
+    async def test_the_robot_does_not_hold_its_words_forever_for_someone_who_keeps_talking(self):
+        self.enterContext(mock.patch.object(conversation, "WAIT_SECS", 0.2))
+        self.scripts = [[sentence(RAINBOW)], [call("say_nothing")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        async with asyncio.timeout(3):
+            while self.heard() != [RAINBOW]:
+                self.partial("and then he said that she said")
+                await asyncio.sleep(0.02)
+        self.commit("And then he said that she said no.")
+        await self.rest()
+
+    # One model call at a time
+
+    async def test_a_model_call_that_has_done_nothing_yet_is_dropped_when_the_person_goes_on(self):
+        self.scripts = [[asyncio.Event()], [sentence("The office it is.")]]
+        self.commit("Go to the kitchen.")
+        await self.asked(1)
+        self.partial("No, the")
+        await until(lambda: not self.talk.asking)
+        self.commit("No, the office.")
+        await self.rest()
+        kitchen, office = content(self.model_inputs[1], "user")
+        self.assertIn("Go to the kitchen.", kitchen)
+        self.assertIn("No, the office.", office)
+        self.assertEqual(self.heard(), ["The office it is."])
+
+    async def test_a_model_call_that_already_spoke_is_heard_out_and_then_the_new_words_are_answered(self):
+        more = asyncio.Event()
+        self.scripts = [[sentence("Sure."), more, sentence(RAINBOW)], [sentence("Twelve.")]]
+        self.commit("What makes a rainbow?")
+        await until(lambda: self.heard() == ["Sure."])
+        self.commit("What is five plus seven?")
+        await until(self.events.empty)
+        self.assertEqual(len(self.model_inputs), 1)
+        more.set()
+        await self.rest()
+        self.assertEqual(self.heard(), ["Sure.", "Twelve."])
+        self.assertIn(RAINBOW, content(self.model_inputs[1], "developer")[-1])
+
+    async def test_a_model_call_that_fails_is_asked_again(self):
+        self.scripts = [[RuntimeError("no model")], [sentence("Hello there.")]]
+        with self.assertLogs("robot-voice", "ERROR"):
+            self.commit("Hello.")
+            await self.rest()
+        self.assertEqual(self.model_inputs[0], self.model_inputs[1])
+        self.assertEqual(self.heard(), ["Hello there."])
+        self.assertIsNone(self.talk.error)
+
+    async def test_a_model_that_fails_twice_is_a_fault_and_the_next_words_are_still_answered(self):
+        self.scripts = [[RuntimeError("no model")], [RuntimeError("no model")], [sentence("I am here.")]]
+        with self.assertLogs("robot-voice", "ERROR"):
+            self.commit("Hello.")
+            await self.rest()
+        self.assertEqual(self.talk.error, "The model is not answering.")
+        self.assertIn("fault", [kind for kind, _ in self.notes])
+        self.commit("Are you there?")
+        await self.rest()
+        self.assertEqual(self.heard(), ["I am here."])
+
+    async def test_a_model_call_that_breaks_off_after_its_first_sentence_is_a_fault(self):
+        self.scripts = [[sentence("Sure."), RuntimeError("the network went")]]
+        with self.assertLogs("robot-voice", "ERROR"):
+            self.commit("Go to the kitchen.")
+            await self.rest()
+        self.assertIn("fault", [kind for kind, _ in self.notes])
+
+    async def test_the_error_is_gone_once_the_model_answers_again(self):
+        self.scripts = [[RuntimeError("no model")], [RuntimeError("no model")], [sentence("I am here.")]]
+        with self.assertLogs("robot-voice", "ERROR"):
+            self.commit("Hello.")
+            await self.rest()
+        self.commit("Are you there?")
+        await self.rest()
+        self.assertIsNone(self.talk.error)
+
+    # Tools
+
+    async def test_tools_called_together_start_together_and_are_answered_together(self):
+        self.found = {"rain": asyncio.Event(), "snow": asyncio.Event()}
+        self.scripts = [
+            [call("search_web", "one", say="", query="rain"), call("search_web", "two", say="", query="snow")],
+            [sentence("Rain, then snow.")],
+        ]
+        self.commit("Rain or snow?")
+        await until(lambda: len(self.talk.running) == 2)
+        self.found["snow"].set()
+        await until(lambda: len(self.talk.running) == 1)
+        self.found["rain"].set()
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual([item.get("type") for item in self.model_inputs[1][2:]],
+                         ["function_call", "function_call_output", "function_call", "function_call_output"])
+        self.assertEqual(output(self.model_inputs[1], "one"), {"ok": True, "answer": "All about rain."})
+        self.assertEqual(output(self.model_inputs[1], "two"), {"ok": True, "answer": "All about snow."})
+        self.assertEqual(self.heard(), ["Rain, then snow."])
+
+    async def test_a_slow_tool_does_not_hold_back_the_result_of_a_quick_one(self):
+        self.found = {"rain": asyncio.Event()}
+        self.scripts = [
+            [call("search_web", say="", query="rain"), call("check_health")],
+            [sentence("I feel fine.")],
+            [sentence("It will rain.")],
+        ]
+        self.commit("How are you, and will it rain?")
+        await self.asked(2)
+        self.assertEqual(output(self.model_inputs[1], "search_web"), RUNNING)
+        self.assertTrue(output(self.model_inputs[1], "check_health")["ok"])
+        await self.rest()
+        self.assertEqual(len(self.model_inputs), 2)     # a tool that is only still running is nothing new
+        self.found["rain"].set()
+        await self.asked(3)
+        await self.rest()
+        self.assertEqual(output(self.model_inputs[2], "search_web"), RUNNING)
+        self.assertRegex(content(self.model_inputs[2], "developer")[-1],
+                         r'^\[\d\d:\d\d:\d\d\] search_web finished: {"ok": true, "answer": "All about rain\."}$')
+        self.assertEqual(self.heard(), ["I feel fine.", "It will rain."])
+
+    async def test_a_tool_that_breaks_is_told_to_the_model(self):
+        self.scripts = [[call("wait")], [sentence("Something broke.")]]     # without its seconds
+        with self.assertLogs("robot-voice", "ERROR"):
+            self.commit("Wait a bit.")
+            await self.asked(2)
+            await self.rest()
+        self.assertEqual(output(self.model_inputs[1], "wait"), {"ok": False, "error": "the tool failed"})
+
+    async def test_a_question_during_a_trip_is_answered_and_the_arrival_is_told(self):
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [sentence("Why did the robot cross the road?")], [sentence("I am here.")]]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        await self.rest()
+        self.assertEqual(len(self.model_inputs), 1)
+        self.commit("Tell me a joke.")
+        await self.rest()
+        self.assertEqual(output(self.model_inputs[1], "navigate_to"), RUNNING)
+        self.assertEqual(self.robot.goal["state"], "navigating")
+
+        self.robot.goal = {**self.robot.goal, "state": "arrived"}
+        await self.asked(3)
+        await self.rest()
+        arrival = content(self.model_inputs[2], "developer")[-1]
+        self.assertRegex(arrival, r"^\[\d\d:\d\d:\d\d\] navigate_to finished: ")
+        self.assertIn('"state": "arrived"', arrival)
+        self.assertEqual(self.heard(), ["On my way.", "Why did the robot cross the road?", "I am here."])
+
+    async def test_the_words_for_a_tools_start_are_shown_only_as_far_as_they_sounded(self):
+        say = "Let me look that up for you, it will only take me a moment."
+        self.found = {"rain": asyncio.Event()}
+        self.scripts = [[call("search_web", say=say, query="rain")], [call("say_nothing")], [sentence("It will rain.")]]
+        self.commit("Will it rain?")
+        await self.midway(say)
+        self.commit("I hope not.")
+        await self.asked(2)
+        shown = arguments(self.model_inputs[1], "search_web")
+        self.assertEqual(shown["query"], "rain")
+        self.assertTrue(shown["say"].endswith("—"))
+        self.assertTrue(say.startswith(shown["say"].removesuffix("—") + " "))
+        self.assertEqual(content(self.model_inputs[1], "assistant"), [])
+        await until(lambda: not self.mouth.lines)
+        self.found["rain"].set()
+        await self.asked(3)
+        await self.rest()
+        self.assertEqual(arguments(self.model_inputs[2], "search_web")["say"], say)
+
+    async def test_the_words_for_a_tools_start_are_heard_while_the_rest_of_its_call_is_still_being_written(self):
+        writing = asyncio.Event()
+        self.scripts = [[("say", "Let me check."), writing, call("search_web", query="rain")], [sentence("It will rain.")]]
+        self.commit("Will it rain?")
+        await until(lambda: self.heard() == ["Let me check."] and not self.mouth.lines)
+        self.assertEqual(self.talk.running, [])
+        writing.set()
+        await self.rest()
+        self.assertEqual(self.heard(), ["Let me check.", "It will rain."])
+        self.assertEqual(arguments(self.model_inputs[1], "search_web")["say"], "Let me check.")
+        self.assertEqual(content(self.model_inputs[1], "assistant"), [])
+
+    async def test_the_words_for_a_tools_start_are_dropped_when_it_is_over_before_they_sound(self):
+        self.scripts = [[sentence(RAINBOW), call("search_web", say="Let me check.", query="rain")], [sentence("It will rain.")]]
+        self.commit("What makes a rainbow, and will we see one?")
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual(self.heard(), [RAINBOW, "It will rain."])
+        self.assertEqual(arguments(self.model_inputs[1], "search_web")["say"], "")
+        self.assertNotIn("Let me check.", json.dumps(self.model_inputs[1]))
+
+    async def test_only_the_two_newest_pictures_are_sent(self):
+        self.scripts = [[call("look", name, say="")] for name in ("first", "second", "third")] + [[sentence("Nothing changed.")]]
+        self.commit("Look three times.")
+        await self.asked(4)
+        await self.rest()
+        _, oldest, *kept = content(self.model_inputs[3], "user")
+        self.assertTrue(oldest.startswith("Here is the current camera snapshot"))
+        self.assertTrue(oldest.endswith(PICTURE_GONE))
+        self.assertEqual([[part["type"] for part in views] for views in kept], [["input_text", "input_image"]] * 2)
+        self.assertNotIn("views", output(self.model_inputs[3], "third"))
+
+    # Stopping
+
+    async def test_stop_halts_everything_at_once(self):
+        self.found = {"rain": asyncio.Event()}
+        self.scripts = [
+            [call("move", say="", when="now", distance_meters=1), call("search_web", say="", query="rain")],
+            [sentence(RAINBOW), asyncio.Event(), sentence(BENDS)],
+            [sentence("Okay.")],
+            [call("turn", say="", when="now", degrees=90)],
+            [sentence("Turned.")],
+        ]
+        self.commit("Go forward, and will it rain?")
+        await until(lambda: not self.robot.move_end.done())
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("Stop.")
+        await until(lambda: "stop" in self.robot.names())
+        self.assertFalse(self.mouth.sounding())
+        self.assertEqual((self.talk.asking, self.talk.running, self.mouth.lines), (None, [], []))
+        self.assertEqual([details["result"] for kind, details in self.notes if kind == "tool_result"], [STOPPED, STOPPED])
+        self.assertEqual(len(self.model_inputs), 2)
+
+        self.commit("Stop.")
+        await self.rest()
+        self.assertEqual(self.heard(), ["—", "Okay."])
+        ended = [text for text in content(self.model_inputs[2], "developer") if "finished" in text]
+        self.assertEqual([re.sub(r"^\[.*?\] ", "", text) for text in ended],
+                         [f"{name} finished: {json.dumps(STOPPED)}" for name in ("move", "search_web")])
+
+        self.commit("Turn left.")
+        await until(lambda: self.robot.moves[-1]["tool"] == "turn")
+        await self.robot.end_move()
+        await self.asked(5)
+        await self.rest()
+        self.assertTrue(output(self.model_inputs[4], "turn")["ok"])
+
+    async def test_stop_ends_a_trip(self):
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [sentence("Okay.")]]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        self.commit("Stop!")
+        await self.rest()
+        self.assertEqual(self.robot.goal["state"], "cancelled")
+        self.assertEqual(output(self.model_inputs[1], "navigate_to"), STOPPED)
+
+    # Limits
+
+    async def test_past_the_most_steps_the_model_may_only_say_where_things_stand(self):
+        self.talk.max_steps = 2
+        self.scripts = [[call("check_health", "one")], [call("check_health", "two")], [sentence("That is as far as I got.")], [sentence("Hello.")]]
+        self.commit("Check yourself forever.")
+        await self.asked(3)
+        await self.rest()
+        self.assertEqual(self.tool_choices, ["auto", "auto", "none"])
+        self.assertEqual(content(self.model_inputs[2], "developer")[-1], LIMIT)
+        self.assertNotIn(LIMIT, content(self.model_inputs[1], "developer"))
+        self.commit("Hello.")
+        await self.rest()
+        self.assertEqual(self.tool_choices[3], "auto")
+
+    async def test_past_the_most_minutes_the_model_may_only_say_where_things_stand(self):
+        self.talk.max_minutes = 0.1 / 60
+        self.found = {"rain": asyncio.Event(), "snow": asyncio.Event()}
+        self.scripts = [
+            [call("search_web", "one", say="", query="rain"), call("search_web", "two", say="", query="snow")],
+            [sentence("Still looking.")],
+        ]
+        self.commit("Rain or snow?")
+        await until(lambda: len(self.talk.running) == 2)
+        await asyncio.sleep(0.1)
+        self.found["rain"].set()
+        await self.asked(2)
+        self.assertEqual(self.tool_choices, ["auto", "none"])
+        self.assertEqual(content(self.model_inputs[1], "developer")[-1], LIMIT)
+        self.found["snow"].set()
+        await until(lambda: not self.talk.running)
+        await self.rest()       # and the other result asks for nothing more
+
+    # Timers
+
+    async def test_a_timer_is_told_after_what_is_being_said(self):
+        self.scripts = [[sentence(RAINBOW)], [sentence("Your tea is ready.")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.talk.timers.append({"note": "tea", "rings_at": time.time()})
+        self.talk.timers.append({"note": "cake", "rings_at": time.time() + 60})
+        await self.rest()
+        self.assertEqual([timer["note"] for timer in self.talk.timers], ["cake"])
+        self.assertRegex(content(self.model_inputs[1], "developer")[-1], r"^\[\d\d:\d\d:\d\d\] A timer you set has gone off: tea$")
+        self.assertEqual(self.heard(), [RAINBOW, "Your tea is ready."])
+
+    # The end of a session
+
+    async def test_a_goodbye_is_said_to_its_end_and_nothing_more_is_asked(self):
+        goodbye = "Goodbye, it was lovely to talk with you today."
+        self.scripts = [[sentence(goodbye), call("end_session")]]
+        self.commit("That is all, thanks.")
+        await self.midway(goodbye)
+        self.assertTrue(self.talk.ending)
+        self.partial("Oh and")
+        self.commit("Oh and one more thing.")
+        await until(lambda: not self.mouth.lines)
+        await asyncio.sleep(0.05)
+        self.assertEqual(self.heard(), [goodbye])
+        self.assertEqual(len(self.model_inputs), 1)
+
+    async def test_a_timer_that_rings_during_the_goodbye_is_not_lost(self):
+        goodbye = "Goodbye, it was lovely to talk with you today."
+        self.scripts = [[sentence(goodbye), call("end_session")]]
+        self.commit("That is all, thanks.")
+        await self.midway(goodbye)
+        self.talk.timers.append({"note": "tea", "rings_at": time.time()})
+        await until(lambda: not self.mouth.lines)
+        self.assertEqual([timer["note"] for timer in self.talk.timers], ["tea"])     # still there for the service to ring
+
+    async def test_the_end_of_the_session_ends_what_was_running_and_the_log_says_so(self):
+        self.found = {"rain": asyncio.Event()}
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [call("search_web", say="", query="rain")]]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        self.commit("Will it rain?")
+        await until(lambda: len(self.talk.running) == 2)
+        tasks = [running.task for running in self.talk.running]
+        await self.end_session()
+        await asyncio.wait(tasks, timeout=1)
+        self.assertTrue(all(task.cancelled() for task in tasks))
+        ended = {"ok": False, "error": "the conversation ended"}
+        after = self.talk.render()
+        self.assertIn(f"navigate_to finished: {json.dumps(ended)}", content(after, "developer")[-1])
+        self.assertEqual(output(after, "search_web"), ended)
+
+    async def test_a_model_call_with_nothing_said_leaves_no_trace_when_the_session_ends(self):
+        self.scripts = [[asyncio.Event()]]
+        self.commit("Hello.")
+        await self.asked(1)
+        await self.end_session()
+        self.assertEqual(len(self.talk.log), 1)
+
+    # Busy
+
+    async def test_busy_while_hearing_thinking_and_speaking_but_not_for_a_trip_alone(self):
+        thinking = asyncio.Event()
+        self.scripts = [[thinking, call("navigate_to", **TO_THE_KITCHEN)]]
+        self.assertFalse(self.talk.busy())
+        self.partial("Go to")
+        await until(self.talk.busy)
+        self.commit("Go to the kitchen.")
+        await self.asked(1)
+        self.assertTrue(self.talk.busy())
+        thinking.set()
+        await until(self.mouth.sounding)
+        self.assertTrue(self.talk.busy())
+        await self.rest()
+        self.assertEqual([running.name for running in self.talk.running], ["navigate_to"])
+
+
+if __name__ == "__main__":
+    unittest.main()

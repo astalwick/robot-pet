@@ -1,0 +1,166 @@
+"""Voice3 put together inside the rehearsal room, with a scripted Scribe and a scripted model: no network, no money."""
+
+import asyncio
+import dataclasses
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import voice_rehearsal_engine
+from voice3 import tools, wheels
+from voice_rehearsal import Rehearsal, timeline
+
+TO_THE_KITCHEN = {"say": "On my way.", "when": "now", "place": "kitchen", "x": None, "y": None, "heading_degrees": None}
+
+
+def said(text):
+    return [SimpleNamespace(type="response.output_text.delta", delta=text), SimpleNamespace(type="response.output_text.done", text=text)]
+
+
+def called(name, **arguments):
+    item = SimpleNamespace(type="function_call", name=name, arguments=json.dumps(arguments), call_id=name)
+    return [
+        SimpleNamespace(type="response.function_call_arguments.delta", delta=item.arguments),
+        SimpleNamespace(type="response.output_item.done", item=item),
+    ]
+
+
+class FakeOpenAI:
+    """Answers each model call with the next script, and keeps what it was asked."""
+
+    def __init__(self, scripts):
+        self.scripts = scripts
+        self.requests = []
+        self.responses = self
+
+    async def create(self, **request):
+        self.requests.append(request)
+        return self.stream(self.scripts.pop(0))
+
+    async def stream(self, script):
+        for event in script:
+            yield event
+        usage = SimpleNamespace(input_tokens=100, output_tokens=10, input_tokens_details=SimpleNamespace(cached_tokens=0))
+        yield SimpleNamespace(type="response.completed", response=SimpleNamespace(usage=usage))
+
+
+class RehearsalTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.rehearsal = Rehearsal(Path(folder))
+        self.room = self.rehearsal.room
+        self.room.started = asyncio.get_running_loop().time()
+        await self.rehearsal.robot.start(folder)
+        self.addCleanup(self.rehearsal.robot.close)
+        body = asyncio.create_task(self.rehearsal.run_body())
+        self.addCleanup(body.cancel)
+
+        self.hears = asyncio.Queue()    # what the made-up Scribe makes of the mic
+        self.openai = FakeOpenAI([])
+        keys = {name: "none" for name in ("ELEVENLABS_API_KEY", "OPENAI_API_KEY") if name not in os.environ}
+        self.enterContext(mock.patch.dict(os.environ, keys))
+        self.enterContext(mock.patch.object(voice_rehearsal_engine, "AsyncOpenAI", lambda: self.openai))
+        self.enterContext(mock.patch.object(voice_rehearsal_engine.ears, "listen", self.listen))
+        self.enterContext(mock.patch.object(wheels, "TRIP_POLL_SECS", 0.05))
+        # The engine puts the room's own in their place for good. Here they are put back after each test.
+        for name in ("camera_jpeg", "read_telemetry_snapshot", "send_voice_command", "publish_message", "NOTES_PATH"):
+            self.enterContext(mock.patch.object(tools, name, getattr(tools, name)))
+
+    def start(self, *scripts):
+        self.openai.scripts = list(scripts)
+        self.engine = voice_rehearsal_engine.Engine(self.rehearsal)
+        self.addAsyncCleanup(self.engine.stop)
+
+    async def listen(self, frames, events, *_settings, **_more_settings):
+        async for _ in frames:
+            while not self.hears.empty():
+                events.put_nowait(self.hears.get_nowait())
+
+    def hear(self, text):
+        now = asyncio.get_running_loop().time()
+        self.hears.put_nowait(("partial", text, now, False))
+        self.hears.put_nowait(("commit", text, now, False))
+
+    async def until(self, happened):
+        async with asyncio.timeout(5):
+            while not happened():
+                await asyncio.sleep(0.01)
+
+    def lines_heard(self):
+        return [text for _, _, text, share in self.room.heard() if share > 0.98]
+
+    async def test_what_is_heard_is_answered_on_the_rooms_loudspeaker(self):
+        self.start(said("Hello."))
+        self.assertFalse(self.engine.busy())
+        self.hear("Hi, Bloop.")
+        await self.until(self.engine.busy)
+        await self.until(lambda: not self.engine.busy())
+        self.assertEqual(self.lines_heard(), ["Hello."])
+
+        prompt, opening, question = self.openai.requests[0]["input"]
+        self.assertTrue(prompt["content"].startswith("You are Bloop"))
+        self.assertIn("The places you can drive to: ", opening["content"])
+        self.assertIn("Hi, Bloop.", question["content"])
+        lines = timeline(self.rehearsal)
+        for what in ('partial {"text": "Hi, Bloop."', 'commit {"text": "Hi, Bloop."', "ask ", 'sentence {"text": "Hello."}', "“Hello.”"):
+            self.assertIn(what, lines)
+        self.assertEqual(dataclasses.asdict(self.engine.usage)["llm_input_tokens"], 100)
+
+        await self.engine.stop()
+        self.assertTrue(self.engine.session.cancelled())
+        self.assertTrue(self.engine.mic_off.is_set())
+
+    async def test_a_trip_drives_the_fake_robot_and_its_arrival_is_told(self):
+        await self.rehearsal.do("trip takes 1.5")
+        self.start(called("navigate_to", **TO_THE_KITCHEN), said("Here."))
+        self.hear("Go to the kitchen.")
+        await self.until(lambda: self.rehearsal.robot.goal and self.rehearsal.robot.goal["state"] == "navigating")
+        await self.until(lambda: not self.engine.busy())    # a trip under way is not being busy
+        self.assertEqual(self.rehearsal.robot.goal["state"], "navigating")
+        await self.until(lambda: "Here." in self.lines_heard())
+        await self.until(lambda: not self.engine.busy())
+        outcome = json.loads(self.openai.requests[1]["input"][-1]["output"])
+        self.assertEqual((outcome["goal"]["target"], outcome["goal"]["state"]), ("kitchen", "arrived"))
+        self.assertEqual(self.lines_heard(), ["On my way.", "Here."])
+
+    async def test_a_search_keeps_the_engine_busy_until_it_is_answered(self):
+        self.enterContext(mock.patch("voice_rehearsal.SEARCH_SECS", 0.8))
+        await self.rehearsal.do("search hockey: Montreal won.")
+        self.start(called("search_web", say="Hm.", query="hockey"), said("Montreal."))
+        self.hear("Who won the hockey?")
+        await self.until(self.engine.busy)
+        await self.until(lambda: not self.engine.busy())
+        self.assertEqual(self.lines_heard(), ["Hm.", "Montreal."])
+        self.assertEqual(json.loads(self.openai.requests[1]["input"][-1]["output"]), {"ok": True, "answer": "Montreal won."})
+
+    async def test_the_session_ends_once_the_goodbye_is_said(self):
+        self.start(said("Bye.") + called("end_session"))
+        self.hear("That is all.")
+        await self.until(self.engine.session.done)
+        self.assertEqual(self.lines_heard(), ["Bye."])
+        self.assertTrue(self.engine.mic_off.is_set())
+        self.assertIn('session_over {"why": "goodbye"}', timeline(self.rehearsal))
+        self.assertIn("stop", self.rehearsal.robot.names())
+        self.assertFalse(self.engine.busy())
+
+    async def test_the_engine_is_not_busy_after_a_goodbye_during_a_trip(self):
+        self.start(called("navigate_to", **TO_THE_KITCHEN), said("Bye.") + called("end_session"))
+        self.hear("Go to the kitchen.")
+        await self.until(lambda: "On my way." in self.lines_heard())
+        self.hear("That is all.")
+        await self.until(self.engine.session.done)
+        self.assertFalse(self.engine.busy())
+
+
+if __name__ == "__main__":
+    unittest.main()

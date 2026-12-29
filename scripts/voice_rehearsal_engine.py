@@ -14,17 +14,18 @@ The room (scripts/voice_rehearsal.py) makes one Engine for a scene, and asks thr
     rehearsal.folder                this run's own folder
     rehearsal.real_voice, rehearsal.real_search
 
-This one is Voice2. Its settings are a copy of the Pi's:
+This one is Voice3. Its settings are a copy of the Pi's:
 
     ssh pi@robot-pi.local cat .config/robot-pet/voice2.json > data/voice2-rehearsal/voice.json
 
-The wake word, the session ending after a silence and the timers ringing belong to the service, and are not here.
+A scene is one session, already woken. It ends as on the robot when the model ends it: the mic is closed and
+the wheels are halted. The wake word and the session ending after a silence belong to the service, and are not here.
 """
 
 import asyncio
 import functools
-import json
 import os
+import time
 from pathlib import Path
 
 from openai import AsyncOpenAI
@@ -32,84 +33,72 @@ from openai import AsyncOpenAI
 from config.voice2 import load_voice2_config
 from voice.doa import DoATracker
 from voice.personality import load_personalities, lookup_personality
-from voice2 import chain, conversation, flash, scribe, speaker, tools, usage, wheels
+from voice3 import conversation, ears, flash, model, mouth, tools, usage, wheels
 
 SETTINGS = Path(__file__).resolve().parent.parent / "data" / "voice2-rehearsal" / "voice.json"
+LOOK_SECS = 0.05
+ENDING_SECS = 2.0   # the longest the end waits for its stops to reach the wheels
 
 
 class Engine:
     def __init__(self, rehearsal):
         config = load_voice2_config(str(SETTINGS))
-        self.rehearsal = rehearsal
-        self.note = rehearsal.note
         self.usage = usage.UsageTotals()
-        self.session_over = asyncio.Event()
         self.mic_off = asyncio.Event()
         _name, voice_id, prose = lookup_personality(config.personality, load_personalities())
         key = os.environ["ELEVENLABS_API_KEY"]
+        client = AsyncOpenAI()
         synthesize = rehearsal.room.voice
         if rehearsal.real_voice:
             synthesize = functools.partial(flash.synthesize, api_key=key, voice_id=voice_id, usage=self.usage)
 
-        events = asyncio.Queue()
-        self.wheels = wheels.Wheels(events, rehearsal.robot.motion_socket, rehearsal.robot.nav_socket)
-        self.speaker = speaker.Speaker(rehearsal.room, synthesize)
-        self.conversation = conversation.Conversation(events, self.speaker, self.wheels, None)
-        self.conversation.think = functools.partial(
-            chain.think, self.conversation, AsyncOpenAI(), config.openai_model, prose, self.run_tool, self.usage,
-            config.max_steps, config.max_minutes,
-        )
         tools.camera_jpeg = rehearsal.camera_jpeg
         tools.read_telemetry_snapshot = rehearsal.telemetry
         tools.send_voice_command = tools.publish_message = rehearsal.face   # never the real eyes or head
         tools.NOTES_PATH = str(rehearsal.folder / "notes.txt")   # its own notes, which start empty: never the robot's
-        if not rehearsal.real_search:   # the hosted search becomes a function, which `run_tool` answers
-            tools.TOOLS = [tools.tool("web_search", "Search the web.", query={"type": "string"}), *tools.TOOLS[1:]]
-        self.note_what_happens(events)
-        self.tasks = [
-            asyncio.create_task(self.conversation.run()),
-            asyncio.create_task(scribe.listen(
-                rehearsal.room.mic_frames(self.mic_off), events, key, config.vad_silence_threshold_secs, self.usage,
-                upload_rms_min=scribe.UPLOAD_RMS_MIN * config.mic_board_gain / 10,
-            )),
-        ]
 
-    async def run_tool(self, request, name, arguments):
-        self.note("tool", name=name, arguments=arguments, request=request.text)
-        if name == "web_search":
-            result = {"found": await self.rehearsal.search(json.loads(arguments)["query"])}
-        else:
-            result = await tools.run(self.conversation, self.session_over, DoATracker(), request, name, arguments)
-        self.note("tool_result", name=name, result={key: value for key, value in result.items() if key != "views"})
-        return result
+        events = asyncio.Queue()
+        self.mouth = mouth.Mouth(rehearsal.room, synthesize)
+        self.wheels = wheels.Wheels(rehearsal.robot.motion_socket, rehearsal.robot.nav_socket)
+        self.conversation = conversation.Conversation(
+            events, self.mouth, self.wheels, functools.partial(model.reply, client, config.openai_model, self.usage),
+            rehearsal.note, [], f"{model.PROMPT}\n{prose}",
+        )
+        self.conversation.max_steps, self.conversation.max_minutes = config.max_steps, config.max_minutes
+        self.conversation.direction = DoATracker()
+        self.conversation.search = rehearsal.search
+        if rehearsal.real_search:
+            self.conversation.search = functools.partial(model.search, client, config.openai_model, self.usage)
+        hearing = ears.listen(rehearsal.room.mic_frames(self.mic_off), events, key, config.vad_silence_threshold_secs,
+                              self.usage, mic_board_gain=config.mic_board_gain)
+        self.session = asyncio.create_task(self.hold_session(hearing, rehearsal.note))
 
-    def note_what_happens(self, events):
-        """Put the times that explain a delay on the timeline: what Scribe heard, and each sentence the model wrote."""
-        put, say = events.put_nowait, chain.say
-
-        def noted_put(event):
-            match event:
-                case ("partial" | "commit" as kind, text, *_):
-                    self.note(kind, text=text)
-                case ("work_ended", request, why, *_):
-                    self.note("work_ended", request=request.text, why=why)
-                case (kind, *_):
-                    self.note(kind)
-            put(event)
-
-        def noted_say(speaker, request, text):
-            self.note("sentence", text=text, request=request.text)
-            say(speaker, request, text)
-
-        events.put_nowait, chain.say = noted_put, noted_say
+    async def hold_session(self, hearing, note):
+        """One session: from the wake word, which the scene leaves out, until the model ends it or the scene is over."""
+        talk = self.conversation
+        talk.log.append(await conversation.opening(talk.timers))
+        parts = [asyncio.create_task(part) for part in (self.mouth.run(), talk.run(), hearing)]
+        try:
+            while not (talk.ending and not talk.asking and not self.mouth.lines):
+                await asyncio.sleep(LOOK_SECS)
+                for part in parts:
+                    if part.done():
+                        part.result()   # a part only ends by failing
+            note("session_over", why="goodbye")
+        except Exception as error:
+            note("fault", error=repr(error))
+            raise
+        finally:
+            self.mic_off.set()
+            self.wheels.halt(time.monotonic())
+            for part in parts:
+                part.cancel()
+            await asyncio.wait([*parts, *self.wheels.stop_sends], timeout=ENDING_SECS)
 
     def busy(self):
-        """Is an answer still being thought of or said? A trip under way is not that."""
-        return bool(self.speaker.playing or self.speaker.lines or self.speaker.person_speaking
-                    or any(not request.task.done() for request in self.conversation.requests))
+        """Is an answer still being thought of or said, or a tool it waits for still running? A trip under way is not that."""
+        return self.conversation.busy() or any(call.name != "navigate_to" for call in self.conversation.running)
 
     async def stop(self):
-        self.mic_off.set()
-        for task in self.tasks:
-            task.cancel()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
+        self.session.cancel()
+        await asyncio.gather(self.session, return_exceptions=True)

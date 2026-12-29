@@ -202,6 +202,10 @@ class SearchTest(ToolCase):
         self.assertEqual(await self.call("search_web"), {"ok": True, "answer": "Five degrees."})
         self.conversation.search.assert_awaited_once_with("weather in Longueuil")
 
+    async def test_a_search_for_nothing_is_not_made(self):
+        self.assertEqual(await self.call("search_web", query=" "), {"ok": False, "error": "nothing to search for"})
+        self.conversation.search.assert_not_awaited()
+
     async def test_a_search_that_breaks_is_a_result_too(self):
         self.conversation.search.side_effect = ConnectionError("no route")
         with self.assertLogs(tools.log, "WARNING"):

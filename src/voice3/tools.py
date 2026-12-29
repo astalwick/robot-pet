@@ -52,7 +52,10 @@ REFUSAL_NOTES = {
 }
 
 # The first parameter of every tool that takes time. The conversation speaks it.
-SAY = {"type": "string", "description": "A few words to say aloud as this starts."}
+SAY = {
+    "type": "string",
+    "description": "A few words to say aloud as this tool starts. Words about anything else go in your reply, not here.",
+}
 # The second parameter of every tool that turns the wheels.
 WHEN = {
     "type": "string",
@@ -328,6 +331,8 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
 
 
 async def search_web(conversation, query: str) -> dict:
+    if not query.strip():
+        return {"ok": False, "error": "nothing to search for"}
     try:
         return {"ok": True, "answer": await conversation.search(query)}
     except Exception as error:      # whatever went wrong at the provider, the person is told the search failed

@@ -30,6 +30,7 @@ class Line:
     heard_at: float
     began_at: float | None = None       # when its first sound came out
     over: bool = False                  # said to the end, cut, dropped or failed
+    said: str = ""                      # once it is over: the words that came out
     sound: bytearray = field(default_factory=bytearray, repr=False)     # everything the synthesizer has sent
     synthesis: asyncio.Task | None = field(default=None, repr=False)    # the task filling `sound`
     synthesized: bool = False           # `sound` is the whole line
@@ -43,6 +44,8 @@ class Line:
 
     def sounded(self) -> str:
         """The words that have come out so far, with a dash where they break off."""
+        if self.over:
+            return self.said
         played = self.played()
         if self.synthesized and played == len(self.sound):
             return self.text
@@ -60,6 +63,14 @@ class Line:
         if self.over or sounded == self.text:
             return ""
         return self.text[len(sounded.removesuffix("—")):]
+
+    def end(self) -> None:
+        """Nothing more of this line will sound. The words that did are kept, and the sound is let go."""
+        self.said = self.sounded()
+        self.over = True
+        self.sound = bytearray()
+        if self.synthesis:
+            self.synthesis.cancel()
 
 
 class Mouth:
@@ -95,9 +106,9 @@ class Mouth:
                     with suppress(TimeoutError):
                         await asyncio.wait_for(self.changed.wait(), line.playing_until - time.monotonic())
                 elif line.synthesis.done():
-                    line.over = True
+                    line.end()
                     self.lines.remove(line)
-                    log.info("speech ends %r", line.sounded())
+                    log.info("speech ends %r", line.said)
                 else:
                     await self.changed.wait()
         finally:
@@ -153,20 +164,16 @@ class Mouth:
         """End the line in the air where it is, and drop every line waiting."""
         self.pause()
         for line in self.lines:
-            line.over = True
+            line.end()
             if line.began_at is not None:
-                log.info("speech cut %r", line.sounded())
-            if line.synthesis:
-                line.synthesis.cancel()
+                log.info("speech cut %r", line.said)
         self.lines.clear()
         self.paused = False
 
     def drop(self, line: Line) -> None:
         """Take out a line that has not begun to sound. One that has begun is left alone."""
         if line in self.lines and line.began_at is None:
-            line.over = True
-            if line.synthesis:
-                line.synthesis.cancel()
+            line.end()
             self.lines.remove(line)
             self.changed.set()
 

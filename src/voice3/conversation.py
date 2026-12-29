@@ -1,0 +1,404 @@
+"""The conversation: one log of what was heard, said and done, and one model call at a time.
+
+Everything that happens arrives as an event: words from the ears, a tool that
+ended, a model call that ended. After each event, and ten times a second
+anyway, the conversation looks at the clock and the log. If it holds something the model has not seen, the model is
+asked, with the whole log, what to say and do now. That one rule is the whole
+engine: a question asked during a trip, a tool's result, a timer and a second
+request are all just something new in the log. A tool that is still running is
+nothing new, so the model rests until it ends or someone speaks.
+
+The log holds only what happened. Of a reply it keeps the words that came out
+of the loudspeaker, so the model is never told it said something nobody heard.
+
+Three things are decided here without the model, because they cannot wait for
+it: "stop" halts everything at once, the mouth pauses while the person talks,
+and "mm-hmm" while the robot talks does not pause it. What an "mm-hmm" or a
+"yes" means is still the model's to say: it is asked, and the mouth talks on.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from lib.log import setup_logging
+from voice3 import tools, words
+from voice3.mouth import Line
+
+log = setup_logging("robot-voice")
+
+TICK_SECS = 0.1             # how often the clock is looked at when nothing happens
+TOGETHER_SECS = 0.5         # a result waits this long for the tools started with it, so the model is asked once about them
+PERSON_QUIET_SECS = 3.0     # the ears heard half a sentence and then nothing for this long: the person is not talking
+WAIT_SECS = 10.0            # the longest the mouth holds its words for the person, or for an answer to them
+PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big
+UNSPOKEN_TOOLS = ("say_nothing", "end_session")     # they change the conversation itself, and are done as they are called
+
+RUNNING = "Still running. You will be told when it finishes."
+FINISHED = "[{}] {} finished: {}"
+WAITING = (
+    "You stopped speaking there to listen. Answer what was said to you. If it needs no answer, call say_nothing "
+    'and you carry on from where you stopped. Not yet said aloud: "{}"'
+)
+STILL_SAYING = 'You are still saying this. Not yet said aloud: "{}"'
+TIMER = "[{}] A timer you set has gone off: {}"
+LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
+PICTURE_GONE = " (The picture is no longer kept.)"
+STOPPED = {"ok": False, "error": "the person said stop"}
+ENDED = {"ok": False, "error": "the conversation ended"}
+
+
+@dataclass(eq=False)
+class Message:
+    """Words the model is shown as they are."""
+
+    role: str                   # "user" for what the mic heard, "developer" for what the robot tells its model
+    text: str
+    views: list | None = None   # a picture that goes with it
+
+
+@dataclass(eq=False)
+class Call:
+    """One tool call the model made."""
+
+    call_id: str
+    name: str
+    arguments: dict
+    heard_at: float
+    line: Line | None = None            # the few words said as it starts
+    task: asyncio.Task | None = None
+    result: dict | None = None
+    ended_at: float | None = None
+    views: list | None = None           # the picture it took
+    shown_running: bool = False         # the model has seen it still running, so its result is told in a line of its own
+
+
+@dataclass(eq=False)
+class Reply:
+    """What one model call said and did."""
+
+    heard_at: float             # when the words it answers were heard. The wheels obey a stop by it
+    lines: list[Line] = field(default_factory=list)     # everything it said, in order: its sentences and its tools' few words
+    calls: list[Call] = field(default_factory=list)
+
+
+def clock(at: float) -> str:
+    """A moment on the monotonic clock as the time of day."""
+    return f"{datetime.fromtimestamp(time.time() - time.monotonic() + at):%H:%M:%S}"
+
+
+async def opening(timers: list[dict]) -> Message:
+    """What the model is told as a session starts: the day, its notes, where it can go, and its timers."""
+    text = f"Someone called you. It is {datetime.now():%A %-d %B %Y, %H:%M}."
+    if notes := tools.read_notes():
+        text += "\nYour notes from earlier conversations:\n" + "\n".join(f"- {note}" for note in notes)
+    if places := tools.where_am_i(await tools.snapshot()).get("places_on_map"):
+        text += "\nThe places you can drive to: " + ", ".join(place["name"] for place in places) + "."
+    if timers:
+        text += "\nThe timers you have set:\n"
+        text += "\n".join(f"- {datetime.fromtimestamp(timer['rings_at']):%H:%M:%S}: {timer['note']}" for timer in timers)
+    return Message("developer", text)
+
+
+class Conversation:
+    def __init__(self, events: asyncio.Queue, mouth, wheels, think, note, log: list, prompt: str) -> None:
+        self.events = events
+        self.mouth = mouth
+        self.wheels = wheels
+        self.think = think      # think(model_input, tool_choice) yields the model's sentences and calls
+        self.note = note        # note(kind, **details) puts a line on the timeline
+        self.log = log          # Messages and Replies, in the order they happened. It outlives the session
+        self.prompt = prompt
+        self.max_steps = 60     # the most model calls one request may take
+        self.max_minutes = 7.0  # and the longest it may go on
+        self.search = None      # search(query) looks something up on the web
+        self.timers: list[dict] = []    # each a note and when it rings. They outlive the session, so the list is the service's
+        self.direction = None   # where the person's voice comes from
+
+        self.asking: asyncio.Task | None = None     # the model call under way
+        self.reply: Reply | None = None             # what that call has said and done so far
+        # What the model has not seen yet. Either is a reason to ask it.
+        self.unseen_at: float | None = None         # when the newest words it has not seen were heard
+        self.ended: list[Call] = []                 # tools whose result it has not seen
+        self.asked = (None, [])                     # those two as the call under way found them, to put back if it is dropped
+        self.spent: set[float] = set()              # the requests that reached their limit
+        self.running: list[Call] = []
+        # The person and the mouth.
+        self.person_since: float | None = None      # the person is in the middle of saying something, since then
+        self.person_heard = 0.0                     # when the ears last sent words of it
+        self.waited_out = False                     # they went on longer than the mouth waits: nothing is held until they finish
+        self.answering: float | None = None         # words heard then have no answer yet: its first words take the mouth
+        self.waiting_since: float | None = None     # the mouth is holding its words for that answer
+        self.failures = 0                           # model calls that failed in a row
+        self.error: str | None = None
+        self.ending = False                         # the model ended the session: it is over once the mouth is empty
+
+    async def run(self) -> None:
+        try:
+            while True:
+                with suppress(TimeoutError):
+                    self.take(await asyncio.wait_for(self.events.get(), TICK_SECS))
+                self.look_again()
+        finally:
+            self.end()
+
+    def take(self, event: tuple) -> None:
+        match event:
+            case ("partial", text, _, quiet):
+                self.note("partial", text=text, quiet=quiet)
+                self.hear_partial(text, quiet)
+            case ("commit", text, heard_at, quiet):
+                self.note("commit", text=text, quiet=quiet)
+                self.hear(text, heard_at, quiet)
+            case ("tool_ended", call, result):
+                if call in self.running:    # a stop may have ended it first
+                    self.finish(call, result)
+            case ("reply_ended", reply, failed):
+                if self.asking and reply is self.reply:     # it may have been dropped just as it ended
+                    self.reply_ended(reply, failed)
+
+    # Hearing
+
+    def hear_partial(self, text: str, quiet: bool) -> None:
+        """The person is part-way through saying something."""
+        if words.is_stop(text):
+            self.stop()
+        elif quiet or self.waited_out or self.mouth.lines and words.is_acknowledgement(text):
+            return
+        self.person_since = self.person_since or time.monotonic()
+        self.person_heard = time.monotonic()
+        self.drop_unbegun_reply()   # it would answer half of what they are saying
+        self.settle()
+
+    def hear(self, text: str, heard_at: float, quiet: bool) -> None:
+        """The person finished saying something."""
+        self.person_since = None
+        self.waited_out = False
+        if words.is_stop(text):
+            self.stop()
+        self.log.append(Message("user", f"[{clock(heard_at)}{', quiet' if quiet else ''}] {text}"))
+        self.unseen_at = heard_at
+        # "Mm-hmm" while the robot talks does not take the mouth. If the model answers it, the answer waits its turn.
+        if not (self.mouth.lines and words.is_acknowledgement(text)):
+            self.answering = heard_at
+            if not quiet:
+                self.waiting_since = time.monotonic()
+        self.drop_unbegun_reply()
+        self.settle()
+
+    def stop(self) -> None:
+        """The person said stop. The wheels halt, the mouth falls silent, and what was being thought and done is dropped."""
+        self.note("stop")
+        self.wheels.halt(time.monotonic())
+        self.mouth.cut()
+        if self.asking:
+            self.asking.cancel()
+            self.asking = None
+            if not self.reply.lines and not self.reply.calls:
+                self.log.remove(self.reply)
+        for call in list(self.running):
+            call.task.cancel()
+            self.finish(call, dict(STOPPED))
+
+    def settle(self) -> None:
+        """Hold the mouth while the person talks or waits for their answer. Otherwise let it talk."""
+        hold = bool(self.person_since or self.waiting_since) and not self.ending
+        if hold and not self.mouth.paused:
+            self.mouth.pause()
+        if not hold and self.mouth.paused:
+            self.mouth.resume()
+
+    # Asking the model
+
+    def look_again(self) -> None:
+        """Let go of waits that have run out, ring the timers, and ask the model if there is something it has not seen."""
+        now = time.monotonic()
+        if self.person_since and now - self.person_since > WAIT_SECS:
+            self.person_since, self.waited_out = None, True
+        if self.person_since and now - self.person_heard > PERSON_QUIET_SECS:
+            self.person_since = None
+        if self.waiting_since and now - self.waiting_since > WAIT_SECS:
+            self.waiting_since = None
+        self.settle()
+        if self.ending:     # a timer due now is left to ring once the session is over, and wake the robot again
+            return
+        for timer in [timer for timer in self.timers if timer["rings_at"] <= time.time()]:
+            self.timers.remove(timer)
+            # A timer does not take the mouth: its reply waits its turn behind what is being said.
+            self.log.append(Message("developer", TIMER.format(clock(now), timer["note"])))
+            self.unseen_at = self.unseen_at or now
+        if self.asking or self.person_since:
+            return
+        if self.unseen_at:
+            self.ask(self.unseen_at)
+        # A tool the model has not seen running was started together with the one that ended, and may end in a moment too.
+        elif self.ended and (now - self.ended[0].ended_at > TOGETHER_SECS or all(call.shown_running for call in self.running)):
+            self.ask(max(call.heard_at for call in self.ended))
+
+    def ask(self, heard_at: float) -> None:
+        """Start a model call for the request heard at `heard_at`. Past the request's limit, it may only say where things stand."""
+        steps = sum(isinstance(entry, Reply) and entry.heard_at == heard_at for entry in self.log)
+        tool_choice = "auto"
+        if steps >= self.max_steps or time.monotonic() - heard_at >= self.max_minutes * 60:
+            self.spent.add(heard_at)
+            self.log.append(Message("developer", LIMIT))
+            tool_choice = "none"
+        self.asked = (self.unseen_at, self.ended)
+        self.unseen_at, self.ended = None, []
+        model_input = self.render()
+        self.reply = Reply(heard_at)
+        self.log.append(self.reply)
+        self.note("ask", step=steps + 1, tool_choice=tool_choice)
+        self.asking = asyncio.create_task(self.answer(self.reply, model_input, tool_choice))
+
+    async def answer(self, reply: Reply, model_input: list[dict], tool_choice: str) -> None:
+        """One model call: its sentences go to the mouth and its tools start as they arrive."""
+        failed = False
+        said = None     # the few words the next tool call starts with: they arrive ahead of it
+        try:
+            async for piece in self.think(model_input, tool_choice):
+                match piece:
+                    case ("sentence", text):
+                        reply.lines.append(self.say(reply, text))
+                    case ("say", text):
+                        said = self.say(reply, text)
+                        reply.lines.append(said)
+                    case ("call", name, arguments, call_id):
+                        self.start(reply, Call(call_id, name, arguments, reply.heard_at, said))
+                        said = None
+        except Exception:
+            log.exception("the model call failed")
+            failed = True
+        self.events.put_nowait(("reply_ended", reply, failed))
+
+    def reply_ended(self, reply: Reply, failed: bool) -> None:
+        self.asking = None
+        if not reply.lines and not reply.calls:
+            self.log.remove(reply)
+        if failed:
+            self.failures += 1
+            self.note("fault", error="the model call failed")
+            if self.failures < 2:
+                self.put_back()     # and so it is asked again, and sees what the broken call did say and start
+                return
+        self.error = "The model is not answering." if failed else None
+        self.failures = 0
+        # It said nothing and looks nothing up to answer with, so the mouth goes on with what it had.
+        if self.answering == reply.heard_at and all(call.name in UNSPOKEN_TOOLS for call in reply.calls):
+            self.answering = self.waiting_since = None
+
+    def drop_unbegun_reply(self) -> None:
+        """Take back the model call under way, if it has said and done nothing yet."""
+        if self.asking and not self.reply.lines and not self.reply.calls:
+            self.asking.cancel()
+            self.asking = None
+            self.log.remove(self.reply)
+            self.put_back()
+
+    def put_back(self) -> None:
+        """What the dropped call was to see is unseen again."""
+        unseen_at, ended = self.asked
+        self.unseen_at = self.unseen_at or unseen_at
+        self.ended = ended + self.ended
+
+    # Saying and doing
+
+    def say(self, reply: Reply, text: str) -> Line:
+        if self.answering == reply.heard_at:    # the first words of an answer take the place of whatever was being said
+            self.mouth.cut()
+            self.answering = self.waiting_since = None
+            self.settle()
+        self.note("sentence", text=text)
+        return self.mouth.say(text, reply.heard_at)
+
+    def start(self, reply: Reply, call: Call) -> None:
+        reply.calls.append(call)
+        self.note("tool", name=call.name, arguments=call.arguments)
+        if call.name in UNSPOKEN_TOOLS:
+            call.result = {"ok": True}
+            self.ending = self.ending or call.name == "end_session"
+            return
+        call.task = asyncio.create_task(self.work(call))
+        self.running.append(call)
+
+    async def work(self, call: Call) -> None:
+        try:
+            result = await tools.run(self, call.heard_at, call.name, call.arguments)
+        except Exception:   # a tool is the robot's hardware and the network: whatever broke, the model is told it failed
+            log.exception("tool %s failed", call.name)
+            result = {"ok": False, "error": "the tool failed"}
+        self.events.put_nowait(("tool_ended", call, result))
+
+    def finish(self, call: Call, result: dict) -> None:
+        """A tool is over, and its result is something the model has not seen.
+
+        The result goes where the call is in the log. If the model has already been shown the call still
+        running, that place is taken, and the result is told in a line of its own.
+        """
+        self.running.remove(call)
+        views = result.pop("views", None)
+        call.result, call.ended_at = result, time.monotonic()
+        self.note("tool_result", name=call.name, result=result)
+        if call.line:
+            self.mouth.drop(call.line)  # words for its start, not yet begun, would now come after its end
+        if call.shown_running:
+            self.log.append(Message("developer", FINISHED.format(clock(call.ended_at), call.name, json.dumps(result)), views))
+        else:
+            call.views = views
+        if call.heard_at not in self.spent:
+            self.ended.append(call)
+
+    # What the model is sent
+
+    def render(self) -> list[dict]:
+        """The log as model input. Of each reply, only the words that came out of the loudspeaker."""
+        model_input = [{"role": "developer", "content": self.prompt}]
+        pictures = []   # where in the input each picture is
+        for entry in self.log:
+            if isinstance(entry, Message):
+                model_input.append({"role": entry.role, "content": entry.text})
+                if entry.views:
+                    pictures.append(len(model_input))
+                    model_input.append({"role": "user", "content": entry.views})
+                continue
+            tools_words = [call.line for call in entry.calls]    # they are shown with their calls
+            if said := " ".join(filter(None, (line.sounded() for line in entry.lines if line not in tools_words))):
+                model_input.append({"role": "assistant", "content": said})
+            for call in entry.calls:
+                arguments = {**call.arguments, "say": call.line.sounded()} if call.line else call.arguments
+                call.shown_running = call.shown_running or call.result is None
+                model_input.append({"type": "function_call", "call_id": call.call_id, "name": call.name, "arguments": json.dumps(arguments)})
+                output = RUNNING if call.shown_running else json.dumps(call.result)
+                model_input.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
+                if call.views:
+                    pictures.append(len(model_input))
+                    model_input.append({"role": "user", "content": call.views})
+            # Words still in the mouth are not in the log. The model is told of them only for as long as they are there.
+            if unsaid := " ".join(filter(None, (line.unsaid().strip() for line in entry.lines))):
+                model_input.append({"role": "developer", "content": (WAITING if self.mouth.paused else STILL_SAYING).format(unsaid)})
+        for place in pictures[:-PICTURES_KEPT]:
+            model_input[place] = {"role": "user", "content": model_input[place]["content"][0]["text"] + PICTURE_GONE}
+        return model_input
+
+    # What the service asks
+
+    def busy(self) -> bool:
+        """Something is being heard, thought or said, or the model is about to be asked."""
+        return bool(self.asking or self.mouth.lines or self.person_since or self.unseen_at or self.ended)
+
+    def end(self) -> None:
+        """The session is over. Whatever was still running is ended, and the log says so."""
+        if self.asking:
+            self.asking.cancel()
+            if not self.reply.lines and not self.reply.calls:
+                self.log.remove(self.reply)
+        for call in list(self.running):
+            call.task.cancel()
+            self.finish(call, dict(ENDED))
+        self.asking = self.unseen_at = self.person_since = None     # nothing is left waiting to be asked
+        self.ended = []

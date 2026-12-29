@@ -811,6 +811,70 @@ eight cents.
 left out, and change what the notes are asked to keep. If the fold lands while someone is talking, or an
 answer is late because of it, the quiet moment is not quiet enough. If no fold shows, I count the letters.
 
+**What happened.** $0.027, and it was over at 6:13 of fifteen minutes. "Okay, that's enough. Thanks.", said
+over the story, got "You're welcome, Sam. That was fun." with `end_session`, and the room played the other
+nine minutes to nobody. No fold: the log never got long enough.
+
+The six minutes that were heard:
+
+- No trip's or search's few words were said again in new ones (five slow starts, five `say_nothing`).
+- First piece: median 0.62 s in minutes 0 to 5, worst 1.59 s. 5,316 input tokens a call, 94% from cache.
+- "Who won the hockey game last night?" got "Which team or league do you mean?" as the search's few words,
+  and then the answer six seconds later without waiting for one. A question nobody was given time to answer.
+- "Mm-hmm." in the second sentence of the rainbow, and when the answer was over the model took it for a yes
+  to the offer it ended on ("I can go deeper into why the arc is curved, if you'd like."), and went deeper.
+  The log puts the murmur after the whole answer, because that is when the model is asked about it. Put to
+  Luna again: 3 of 12 here, 0 of 12 on run 19's same moment. With the line marked as said while the robot was
+  talking: 1 of 12 and 0 of 12. Too small a difference to build on, so it is on the list and not changed.
+
+**Why it ended, and what I changed.** Put to Luna again, "Okay, that's enough. Thanks." ends the session on
+this moment 7, 7 and 5 times in 16, and on run 19's same moment 6, 3 and 12 times in 16. Run 19 was luck. The
+earlier trial that showed it kept 24 times in 24 (run 5) used a short made-up log; in a real one, said over a
+story, it reads as leave-taking about a third of the time.
+
+Wording did not move it. Each was tried 16 times on both moments, and the unchanged wording gave 5 to 7, and
+3 to 12:
+
+| What was changed | Ended, run 21's moment | Ended, run 19's moment |
+|---|---|---|
+| Tool: "Puts you to sleep: you stop listening and hear nothing more until your wake word is said again." | 1 | 12 |
+| Prompt: "…only when the person says goodbye or sends you to sleep." | 2 | 9 |
+| Prompt: "A conversation ends by itself when nobody has spoken for a while. Call end_session… only when the person says goodbye." | 2 | 9 |
+| Prompt: "…when the person says goodbye or sends you away. Once it has ended you hear nothing until you are woken again, so when it is not clear that they mean it, stay." | 12 | 13 |
+| Prompt: "Being told to stop, or that it is enough, is about what you were doing or saying: stop that, and stay. Call end_session… only when the person says goodbye." | 7 | 16 |
+| Prompt: no line about ending at all | 0 | 9 |
+| The clock moved from the small hours to the afternoon | 7 | 12 |
+| More thinking (`reasoning.effort` medium), as a check only | 1 | 4 |
+
+Sixteen calls sent together do not look independent (0 and 16 of 16 from the same question), so none of
+these rows proves a wording better or worse. What they show is that no wording makes it safe. The prompt and
+the tool description stay as they were.
+
+So the mistake is made cheap instead, the way it is between people: a goodbye is not final until the other
+has let it be. After its goodbye has sounded the robot listens for three more seconds (`LEAVING_SECS`), for
+as long as the person is part-way through a sentence, and if they say anything aloud to the end the session
+carries on. The `end_session` call then shows `{"ok": false, "reason": "the person went on talking, so the
+conversation carries on"}`, and the model is asked about what they said. That result matters: with
+`{"ok": true}` left in place Luna answered the next question 2 times in 16 and stayed silent the rest; with
+the true result, 16 times in 16. Quiet words do not take a goodbye back. A person who says nothing for three
+seconds and then speaks must wake the robot again, and it then remembers the evening.
+
+The cause is not removed. Luna still takes "that's enough, thanks" for leave-taking about one time in three,
+and says "That was fun. Goodbye!" to someone who is not leaving.
+
+Probes for this: $0.18 in 25 kept logs, outside the room's ledger.
+
+## Run 22: `long_evening` once more
+
+**Expected.** As run 21 was expected, with one addition. At "Okay, that's enough. Thanks." the robot either
+stays, or says a goodbye and a `stayed` shows in the timeline when "Tu as combien de batterie ?" is heard;
+either way the French is answered and the evening runs its fifteen minutes. A fold after minute twelve, the
+end questions answered from the notes, about eight cents.
+
+**If not.** If the session ends at a goodbye again, the person's next words came later than three seconds
+after it or were heard as quiet, and I read the timeline for which. If the model stays silent after a
+goodbye was taken back, the result it is shown is not saying enough. For the fold, as written for run 21.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

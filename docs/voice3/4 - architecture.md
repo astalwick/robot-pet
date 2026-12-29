@@ -43,7 +43,7 @@ nothing to reconcile.
 |---|---|---|---|
 | Ears | `voice3/ears.py` | The Scribe connection. Turns mic frames into `partial` and `commit` events, each with how loud the words were. | Decide what words mean. |
 | Conversation | `voice3/conversation.py` | The list (the "log"), how it is shown to the model, and every decision: when to ask the model, what a reply replaces, when the session is over. One task reads one queue of events, so no two decisions race. | Talk to a provider or a socket. |
-| Model | `voice3/model.py` | One call to Luna: streams the reply as pieces (a sentence, a tool's few opening words, a tool call) as each is complete. The search's own call. | Know about the log or the mouth. |
+| Model | `voice3/model.py` | One call to Luna: streams the reply as pieces (a sentence, a tool's few opening words, a tool call) as each is complete. The search's own call, and the call that writes notes on a long log. | Know about the log or the mouth. |
 | Mouth | `voice3/mouth.py` | The speech queue and the loudspeaker. Knows by the clock what has sounded. Pauses, resumes, cuts. | Decide what to say. |
 | Tools | `voice3/tools.py` | The table of tools and what each does. A tool is a plain async function that returns its result. | Know about turns or speech. |
 | Wheels | `voice3/wheels.py` | The motion and nav sockets, the order wheel work runs in, and the stop rule. | Move for anything heard before a stop. |
@@ -421,7 +421,9 @@ done by it as they are called; the rest are functions in `tools.py`.
 - A picture from `look` goes in the log after its result. Only the two newest pictures are kept as pictures;
   older ones become a line saying a picture was taken.
 - A tool description says what the tool does and what it returns. When to use it is the model's business.
-- Adding an ability is adding a function and a row. It joins the cached prefix; it slows nothing.
+- Adding an ability is adding a function and a row. It joins the cached prefix, so it costs little; like
+  everything the model is sent it costs time, about a hundredth of a second per thousand tokens. The 25
+  tools are about 2,300 tokens.
 
 The body: `set_expression` takes its seconds and goes back to neutral by itself. The head faces the person from
 the wake word on (`gaze.py`, unchanged); `move_head` wins for its seconds, then the head looks back.

@@ -67,6 +67,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         for module, name, fake in (
             (conversation, "TICK_SECS", 0.01),
             (conversation, "QUICK_SECS", 0.05),
+            (conversation, "LEAVING_SECS", 0.15),
             (wheels, "TRIP_POLL_SECS", 0.02),
             (tools, "read_telemetry_snapshot", lambda _socket: self.robot.telemetry),
             (tools, "send_voice_command", self.robot.ask_face),
@@ -791,18 +792,32 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     # The end of a session
 
-    async def test_a_goodbye_is_said_to_its_end_and_nothing_more_is_asked(self):
+    async def test_a_goodbye_is_said_to_its_end_and_a_moment_later_the_session_is_over(self):
         goodbye = "Goodbye, it was lovely to talk with you today."
         self.scripts = [[sentence(goodbye), call("end_session")]]
         self.commit("That is all, thanks.")
         await self.midway(goodbye)
-        self.assertTrue(self.talk.ending)
-        self.partial("Oh and")
-        self.commit("Oh and one more thing.")
+        self.assertFalse(self.talk.gone())
+        self.commit("He said goodbye to it.", quiet=True)
         await until(lambda: not self.mouth.lines)
-        await asyncio.sleep(0.05)
+        self.assertFalse(self.talk.gone())
+        await until(self.talk.gone)
         self.assertEqual(self.heard(), [goodbye])
         self.assertEqual(len(self.model_inputs), 1)
+
+    async def test_the_person_who_talks_on_after_a_goodbye_is_not_left(self):
+        self.scripts = [[sentence("You are welcome."), call("end_session", say="")], [sentence("Fifty-six.")]]
+        self.commit("Okay, that is enough. Thanks.")
+        await self.rest()
+        self.partial("Oh and")
+        await asyncio.sleep(conversation.LEAVING_SECS * 2)
+        self.assertFalse(self.talk.gone())      # they are part-way through saying something
+        self.commit("Oh and what is seven times eight?")
+        await self.rest()
+        self.assertEqual(self.heard(), ["You are welcome.", "Fifty-six."])
+        self.assertEqual(output(self.model_inputs[1], "end_session"), conversation.STAYED)
+        await asyncio.sleep(conversation.LEAVING_SECS * 2)
+        self.assertFalse(self.talk.gone())
 
     async def test_a_goodbye_carried_by_the_end_of_the_session_is_heard(self):
         self.scripts = [[call("end_session", say="Goodbye!")]]

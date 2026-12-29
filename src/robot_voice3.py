@@ -408,7 +408,7 @@ class RobotVoice3Service:
         while not self.end_now.is_set():
             await asyncio.sleep(LOOK_SECS)
             now = time.monotonic()
-            if conversation.ending and not conversation.asking and not conversation.mouth.lines:
+            if conversation.gone():
                 return "goodbye"
             if conversation.mouth.lines or conversation.running:
                 active_at = now

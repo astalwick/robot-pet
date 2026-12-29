@@ -85,7 +85,7 @@ class Engine:
         talk.log.append(await conversation.opening(talk.timers))
         parts = [asyncio.create_task(part) for part in (self.mouth.run(), talk.run(), hearing)]
         try:
-            while not (talk.ending and not talk.asking and not self.mouth.lines):
+            while not talk.gone():
                 await asyncio.sleep(LOOK_SECS)
                 for part in parts:
                     if part.done():

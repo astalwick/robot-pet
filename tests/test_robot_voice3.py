@@ -158,6 +158,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             "robot_voice3.publish_message": lambda _socket, message: self.published.append(message),
             "voice3.conversation.TICK_SECS": 0.01,
             "voice3.conversation.QUICK_SECS": 0.05,
+            "voice3.conversation.LEAVING_SECS": 0.05,
             "voice3.wheels.TRIP_POLL_SECS": 0.02,
             "voice3.gaze.FOLLOW_SECS": 0.01,
             "voice3.gaze.send_voice_command": self.ask_head,

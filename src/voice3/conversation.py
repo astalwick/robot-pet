@@ -45,6 +45,8 @@ LONG_LOG = 40_000           # letters. A log longer than this has its older half
 OWN_TOOLS = ("say_nothing", "not_for_me", "end_session")    # they change the conversation itself, and are done as they are called
 
 RUNNING = "Started. It goes on by itself, and you will be told when it finishes."
+LEAVING_SECS = 3.0          # after its goodbye it listens this long, and stays if the person goes on talking
+STAYED = {"ok": False, "reason": "the person went on talking, so the conversation carries on"}
 RUNNING_SAID = "Started, and the person has heard: “{}” It goes on by itself, and you will be told when it finishes."
 STARTED = "[{}] {} started."
 FINISHED = "[{}] {} finished: {}"
@@ -145,7 +147,8 @@ class Conversation:
         self.folding: asyncio.Task | None = None    # notes on its older half are being written
         self.failures = 0                           # model calls that failed in a row
         self.error: str | None = None
-        self.ending = False                         # the model ended the session: it is over once the mouth is empty
+        self.ending: Call | None = None             # the model ended the session with this call
+        self.leaving_at = 0.0                       # and it is over then, unless the person goes on talking
 
     async def run(self) -> None:
         try:
@@ -198,6 +201,10 @@ class Conversation:
         self.waited_out = False
         if words.is_stop(text):
             self.stop()
+        if self.ending and not quiet:   # a goodbye is not the end when the person goes on talking
+            self.note("stayed")
+            self.ending.result = STAYED
+            self.ending = None
         self.log.append(Message("user", f"[{clock(heard_at)}{', quiet' if quiet else ''}] {text}"))
         self.unseen_at = heard_at
         # "Mm-hmm" while the robot talks does not stop the mouth: the model is asked about it once the mouth is done.
@@ -230,6 +237,10 @@ class Conversation:
         if not hold and self.mouth.paused:
             self.mouth.resume()
 
+    def gone(self) -> bool:
+        """The model ended the session, its goodbye has sounded, and the person let it go."""
+        return bool(self.ending) and time.monotonic() > self.leaving_at
+
     # Asking the model
 
     def look_again(self) -> None:
@@ -243,6 +254,8 @@ class Conversation:
             self.waiting_since = None
         self.settle()
         if self.ending:     # a timer due now is left to ring once the session is over, and wake the robot again
+            if self.asking or self.mouth.lines or self.person_since:
+                self.leaving_at = now + LEAVING_SECS
             return
         for timer in [timer for timer in self.timers if timer["rings_at"] <= time.time()]:
             self.timers.remove(timer)
@@ -363,7 +376,8 @@ class Conversation:
         self.note("tool", name=call.name, arguments=call.arguments)
         if call.name in OWN_TOOLS:
             call.result = {"ok": True}
-            self.ending = self.ending or call.name == "end_session"
+            if call.name == "end_session":
+                self.ending, self.leaving_at = call, time.monotonic() + LEAVING_SECS
             return
         call.task = asyncio.create_task(self.work(call))
         self.running.append(call)

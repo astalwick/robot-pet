@@ -307,6 +307,7 @@ class WakeAndSessionTest(ServiceTest):
         await self.armed()
         self.service.session_ended_at -= robot_voice3.REMEMBER_SECS
         await self.awake()
+        await until(lambda: self.service.log)      # it listens before its opening note is written
         opening, = self.service.log
         self.assertTrue(opening.text.startswith("You have just been woken."))
 
@@ -454,7 +455,7 @@ class WakeAndSessionTest(ServiceTest):
         await self.configure(session_idle_secs=0.2)
         await self.awake()
         self.hear("commit", "Go to the kitchen.")
-        await until(lambda: len(self.model_inputs) == 2 and self.robot.goal["state"] == "navigating")
+        await until(lambda: len(self.model_inputs) == 2 and self.robot.goal and self.robot.goal["state"] == "navigating")
         await asyncio.sleep(0.5)
         self.assertTrue(self.service.conversation)
         self.robot.goal = {**self.robot.goal, "state": "arrived"}

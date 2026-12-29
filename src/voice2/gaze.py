@@ -111,6 +111,7 @@ async def follow_speaker(direction, words_at) -> None:
             gaze.update(heard, faces)
             if gaze.target != was:
                 log.info("head toward %s: a voice from %s, faces at %s", gaze.target, heard, faces)
+                continue    # the head is told now, not a second from now
             await asyncio.sleep(FOLLOW_SECS)
     finally:
         publish_message(DEFAULT_HEAD_SOCKET, {"follow": None})

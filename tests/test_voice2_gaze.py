@@ -156,6 +156,13 @@ class FollowSpeakerTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait([task])
         self.assertIsNone(self.asked[-1])       # the head is let go
 
+    async def test_the_head_is_told_of_a_new_place_at_once(self):
+        self.enterContext(mock.patch("voice2.gaze.FOLLOW_SECS", 5.0))
+        self.hear(60)
+        task = await self.follow()
+        self.assertEqual(self.asked, [[0, 30], [60, 30]])
+        task.cancel()
+
     async def test_a_noise_that_scribe_made_no_words_of_turns_nothing(self):
         task = await self.follow()
         self.hear(-90, words=False)

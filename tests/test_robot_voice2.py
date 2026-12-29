@@ -511,6 +511,17 @@ class SettingsAndFaultsTest(ServiceTest):
             await asyncio.sleep(0.1)
             self.assertIsNone(self.service.direction.stable_angle)
 
+    async def test_in_a_session_the_log_says_what_became_of_the_mics_readings(self):
+        around = {"sources": {"head": {"stale": False}}, "head": {"moving": True}}
+        logging.disable(logging.NOTSET)
+        with self.assertLogs("robot-voice2") as log, mock.patch("voice2.tools.read_telemetry_snapshot", return_value=around):
+            await self.awake()
+            await self.until(lambda: sum("of the mic's last" in line for line in log.output) == 2)
+        self.assertIn(
+            "of the mic's last 20 readings: 20 with the head moving, 0 with Bloop speaking, 20 louder than the room, "
+            "20 the board called speech, 20 in its voice beams.", [line for line in log.output if "of the mic's" in line][1],
+        )
+
     async def test_the_head_does_not_turn_to_what_the_microphones_cannot_place(self):
         await self.awake()
         self.audio.raw_mics = np.zeros((4096, 4), dtype=np.int16)   # the board still says someone is speaking

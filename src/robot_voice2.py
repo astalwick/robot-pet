@@ -64,6 +64,7 @@ LOOK_SECS = 0.05            # how often `watch` looks at the conversation
 SESSION_PUBLISH_SECS = 0.2
 QUIET_PUBLISH_SECS = 1.0
 DIRECTION_POLL_SECS = 0.1   # how often the ReSpeaker is asked where the voice is coming from
+DIRECTION_LOG_READINGS = 20 # in a session, the log says what became of the mic's readings, this many at a time: two seconds of them
 ENDING_SECS = 2.0           # the longest a session waits for its stops to be sent and Scribe to close
 # What Scribe is given of the mic from before the wake: 0.16 s, for a person who runs straight on.
 # The wake fires a little after "Hey Bloop" ends, and any more than this has the end of "Bloop" in it.
@@ -429,6 +430,7 @@ class RobotVoice2Service:
         The mic board says whether someone is speaking, and the angle is worked out here from its four microphones.
         """
         working = True
+        readings: deque[tuple] = deque(maxlen=DIRECTION_LOG_READINGS)   # what stood in the way of each, for the log
         while True:
             await asyncio.sleep(DIRECTION_POLL_SECS if working else RETRY_SECS)
             if not self.audio:
@@ -445,8 +447,9 @@ class RobotVoice2Service:
             working = True
             # The robot's own sounds do not count: its voice, and its head's servos, which are right beside the microphones.
             around = await tools.snapshot()
-            head_moving = bool(around) and tools.part(around, "head", "head", "moving").get("moving")
-            robot_speaking = head_moving or (self.conversation is not None and is_sounding(self.conversation.speaker))
+            head_moving = bool(around and tools.part(around, "head", "head", "moving").get("moving"))
+            bloop_speaking = self.conversation is not None and is_sounding(self.conversation.speaker)
+            robot_speaking = head_moving or bloop_speaking
             if robot_speaking:
                 self.bearing.fit.fill(0)    # what it added up is the robot's own sound, and would point at it once it stops
             angle_before = self.direction.stable_angle
@@ -459,6 +462,14 @@ class RobotVoice2Service:
                     "a voice at %+d degrees, left of ahead; the board's own angle says %+d",
                     to_relative_degrees(self.direction.stable_angle), to_relative_degrees(reading.angle_degrees),
                 )
+            readings.append((head_moving, bloop_speaking, heard is not None, reading.speech_detected, reading.focused_speech))
+            if self.conversation is not None and len(readings) == DIRECTION_LOG_READINGS:
+                log.info(
+                    "of the mic's last %d readings: %d with the head moving, %d with Bloop speaking, %d louder than the room, "
+                    "%d the board called speech, %d in its voice beams. The newest direction is %.1f seconds old",
+                    len(readings), *(sum(column) for column in zip(*readings)), time.monotonic() - self.direction.stable_at,
+                )
+                readings.clear()
 
     async def watch(self) -> None:
         """Look at the conversation, and publish often enough for the dashboard to follow it."""

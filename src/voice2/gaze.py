@@ -3,7 +3,8 @@
 The mic says which way a voice came from, roughly, and only how far left or right. It is fooled by other
 sound. The camera is in the head, so it says where a face is once the head has turned far enough to see it.
 So the head goes the way the mic says, then to the face it finds there. After that it keeps to the face, and
-the mic moves it again only once the face is gone. When the robot's body turns, the head turns back by as much.
+the mic moves it again only once the face is gone. With no face found, a voice has it look again every ten
+seconds or so. When the robot's body turns, the head turns back by as much.
 
 robot-head does the pointing. A look somewhere else wins for a while, and an expression leans the head from
 wherever this has it look: see "Following" in docs/head.md.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from pathlib import Path
 
 from lib.log import setup_logging
 from telemetry.paths import DEFAULT_HEAD_SOCKET
@@ -24,11 +26,15 @@ FOLLOW_SECS = 0.25          # how often the head is told where the speaker is. I
                             # robot-vision takes a picture as often in a conversation: conversation_rate_hz
 RETRY_SECS = 10.0           # before asking again after the head refused, as it does when its servos have no power
 WORDS_SECS = 2.0            # the mic's direction counts when Scribe heard words this close to it: other sound is not a speaker
+WAKE_SECS = 4.0             # and for the wake word, this close: "Hey Bloop" is sometimes said twice before it wakes
 UP_GUESSES = [30, 55, 30]   # degrees up to look for a face, when only the mic knows the way. People stand over the robot
 EMPTY_PICTURES = 8          # pictures without a face before the next guess, or before a face it followed counts as gone.
                             # Two seconds of them
 SAME_PERSON_DEGREES = 30    # a face this close to where a voice came from is taken to be the one speaking
 SAME_PLACE_DEGREES = 20     # a voice from this close to where the head points already moves nothing: the mic is rough
+LOOK_AGAIN_PICTURES = 40    # unless this many pictures there showed no face. Ten seconds of them
+# What the camera saw at a height where no face was found, to learn why. The newest for each height.
+NO_FACE_PICTURE = "/tmp/robot-pet-no-face-up-{:.0f}.jpg"
 SMALLEST_TURN = 8           # degrees. A face nearer than this to where the head points is left alone
 
 log = setup_logging("robot-voice2")
@@ -71,7 +77,7 @@ class Gaze:
                 self.face, self.empty = False, 0    # gone. The head stays, and the mic may move it again
             elif self.empty == EMPTY_PICTURES and self.guesses:
                 self.target, self.empty = [self.target[0], self.guesses.pop(0)], 0
-        if heard is not None and not self.face and apart(heard, self.target[0]) > SAME_PLACE_DEGREES:
+        if heard is not None and not self.face and (apart(heard, self.target[0]) > SAME_PLACE_DEGREES or self.empty >= LOOK_AGAIN_PICTURES):
             self.target, self.guesses, self.empty = [heard, UP_GUESSES[0]], UP_GUESSES[1:], 0
 
 
@@ -81,7 +87,10 @@ async def follow_speaker(direction, words_at) -> None:
     direction is the service's DoATracker, and words_at() is when Scribe last heard words, on the same clock.
     """
     gaze = Gaze()
-    heard_at = time.monotonic() - WORDS_SECS    # the wake word counts
+    heard_at = time.monotonic()
+    if direction.stable_at > heard_at - WAKE_SECS and abs(words_at() - direction.stable_at) <= WAKE_SECS:
+        gaze.update(to_relative_degrees(direction.stable_angle), None)      # the wake word counts
+        log.info("head toward %s: the wake word came from there", gaze.target)
     pointing, still_at, seen_at, yaw = None, 0.0, 0.0, None
     try:
         while True:
@@ -113,6 +122,11 @@ async def follow_speaker(direction, words_at) -> None:
             gaze.update(heard, faces)
             if gaze.target != was:
                 log.info("head toward %s: a voice from %s, faces at %s", gaze.target, heard, faces)
+                if faces == [] and gaze.target[0] == was[0]:    # on to the next height: no face at this one
+                    try:
+                        Path(NO_FACE_PICTURE.format(pointing[1])).write_bytes(await asyncio.to_thread(tools.camera_jpeg))
+                    except OSError as exc:
+                        log.warning("no picture kept of where no face was found: %s", exc)
                 continue    # the head is told now, not a second from now
             await asyncio.sleep(FOLLOW_SECS)
     finally:

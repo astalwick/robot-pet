@@ -1,7 +1,8 @@
 # Voice3: the architecture
 
-Written before any code. Where a choice rests on something measured, the measurement is in
-`2 - research.md` and the review of it in `3 - research review.md`.
+Written before any code, then changed where two independent reviews were right (`5 - architecture review.md`
+says what changed and why). Where a choice rests on something measured, the measurement is in `2 - research.md`,
+`3 - research review.md` or the review of this document.
 
 ## The idea in one paragraph
 
@@ -9,7 +10,8 @@ There is **one conversation**, and it is a list: what the person said, what the 
 did and how it turned out, in the order it happened. The model is shown that list and nothing else. Every tool
 call is a piece of work that runs beside the conversation, and its result is one more line in the list. The model
 is asked **whenever the list holds something it has not seen**, and never otherwise. Speech is a queue fed by
-the model's words. Hearing turns sound into words, and only words ever change what the robot does.
+the model's words, and the list holds only the words that came out of the loudspeaker. Hearing turns sound into
+words, and only words ever change what the robot does.
 
 Everything below follows from those four sentences. Voice2 made each utterance a job with a private conversation of
 its own; its repeats, its overlapping replies and its slow tools came from reconciling those jobs. Here there is
@@ -22,7 +24,7 @@ nothing to reconcile.
 | Ears | `voice3/ears.py` | The Scribe connection. Turns mic frames into `partial` and `commit` events, each with how loud the words were. | Decide what words mean. |
 | Conversation | `voice3/conversation.py` | The list (the "log"), and every decision: when to ask the model, what a reply replaces, when the session is over. One task reads one queue of events, so no two decisions race. | Talk to a provider or a socket. |
 | Model | `voice3/model.py` | One call to Luna: builds the input from the log, streams the reply, hands sentences to the mouth and calls to the conversation as they arrive. | Run more than one call at a time. |
-| Mouth | `voice3/mouth.py` | The speech queue and the loudspeaker. Knows, to the sample, what has sounded. Pauses, resumes, cuts. | Decide what to say. |
+| Mouth | `voice3/mouth.py` | The speech queue and the loudspeaker. Knows by the clock what has sounded. Pauses, resumes, cuts. | Decide what to say. |
 | Tools | `voice3/tools.py` | The table of tools and what each does. A tool is a plain async function that returns its result. | Know about turns or speech. |
 | Wheels | `voice3/wheels.py` | The motion and nav sockets, the order wheel work runs in, and the stop rule. | Move for anything heard before a stop. |
 | Words | `voice3/words.py` | Two phrase lists: stops, and acknowledgements. | Anything else. |
@@ -32,42 +34,58 @@ nothing to reconcile.
 
 ## The log
 
-The log is a Python list of the items the Responses API takes, in the order things happened:
+The log is a Python list, in the order things happened, of three kinds of entry:
 
 - **What the person said**: a `user` message. It begins with the time and, when the words were quiet, says so:
   `[14:05:32] Go to the kitchen.` or `[14:05:40, quiet] Now there's nine of them.`
-- **What the robot said**: an `assistant` message holding only words that came out of the loudspeaker. A sentence
-  cut short is kept up to the last word heard and ends in a dash. A sentence that never sounded is not there.
-- **What the robot did**: the model's `function_call`, followed by its `function_call_output`.
-- **What happened by itself**: a `developer` message. A session starting (the date, the notes file, timers still
-  running), a timer going off, and the late result of a tool (see below).
+- **A reply of the robot's**: the sentences it wrote and the tool calls it made. It is shown to the model as an
+  `assistant` message holding only the words that came out of the loudspeaker, then each `function_call` with
+  its `function_call_output`. A sentence cut short is shown up to the last word heard and ends in a dash. A
+  sentence that never sounded is not shown.
+- **What happened by itself**: a `developer` message. A session starting (the date, the notes file, the saved
+  places, timers still running), a timer going off, and the late result of a tool (see below).
 
 The model is given: one `developer` message with the prompt, then the log. That is all. Nothing is appended to
 the prompt, so the prompt and the tool list are the same bytes on every call and the provider's cache covers
 them and every older line of the log (measured: 1,941 of 1,944 tokens read from cache). Calls are stateless
-(`store=False`, no `previous_response_id`), because the log has to be editable: a sentence the person talked
-over must be shortened, and a stored chain cannot be.
+(`store=False`, no `previous_response_id`), because the log has to say what was heard, and a stored chain says
+what was written.
 
 Time, notes, the to-do list and timers used to be pasted into the instructions on every call, which made every
-call miss the cache. Here they are ordinary lines: the time is on each thing heard, notes and running timers are
-told once when a session starts, and the to-do list is the model's own `update_todos` call, which it can see.
+call miss the cache. Here they are ordinary lines: the time is on each thing heard, notes, places and running
+timers are told once when a session starts, and the to-do list is the model's own `update_todos` call, which it
+can see.
 
-### Words that are about to be said
+### Words not yet said
 
-A reply's words are in the log from the moment the model writes them, shown as said, because a second call made
-while they are still playing must not say them again (problem 2). The item holds its sentences, and each sentence
-renders as its full text until it has sounded, and from then on as exactly what was heard. A sentence that is
-dropped renders as nothing. So the log is always "what was said, or is about to be", and it becomes "what was said"
-as the loudspeaker catches up. The one inexact moment is a call made between a sentence being written and its
-being cut off; the next call sees the truth.
+At every call the log shows exactly what has sounded up to that instant. What the mouth still holds follows the
+reply it belongs to as one `developer` line that is made for that call and never stored:
+
+```
+assistant   A rainbow forms when sunlight—
+developer   You stopped speaking there to listen. Not yet said aloud: "passes through raindrops in the
+            air. Each drop bends the light and splits it into colours."
+user        [14:05:35] Why?
+```
+
+When the mouth is not waiting (a search came back during a joke) the line reads `You are still saying this. Not
+yet said aloud: "…"`. Either way the model knows what the person has heard, what they have not, and so what
+there is to answer from, say again, or leave to carry on. Nothing is ever shown as said that was not.
+
+The first version of this design showed a reply's words as said from the moment they were written. Both
+reviewers found the same fault: asked "Why?" two words into an answer, the model would see its whole answer as
+already given. Measured with the line above, placed before the person's words, 4 calls each: "Why?" answered
+(3, and once a face first); "What time is it?" answered 4; "Wait, sunlight or any light?" answered 4; "Wow."
+and "Mm, okay, that's cool." left alone so the answer carries on, 7 of 8; an aside, quiet or loud, left alone 8
+of 8. The same line placed after the person's words did much worse (the time question ignored 3 of 4), so the
+order is part of the design.
 
 ### A tool still running
 
 The API wants an output for every call it is shown. When the model is asked while a call is still running, that
 call's output reads `Still running. You will be told when it finishes.`, and when it does finish its result
 arrives as a `developer` line: `[14:07:02] navigate_to finished: arrived at kitchen.` A call that finished before
-the model was next asked simply has its result as its output. Nothing in the log is ever rewritten after the model
-has seen it, except a sentence shrinking to what was heard.
+the model was next asked simply has its result as its output.
 
 ## When the model is asked
 
@@ -78,34 +96,54 @@ ask when:   no call to the model is in flight
 something new is:   words from the person               -> ask at once
                     a tool's result, a timer             -> ask once the other calls made in the same
                                                             reply are done too, or after one second
+never new:          the result of say_nothing or end_session
 ```
 
-That is the whole agent loop. It has no notion of a "turn" or a "request". Three behaviours fall out of it:
+That is the whole agent loop, and it is the ordinary one (call, result, ask again) with one difference: it does
+not wait for a tool that is still running. Four behaviours fall out of it:
 
 - **Tools at once.** Every call in a reply starts as the stream delivers it, each as its own task. Nothing waits
   for another, except the wheels (below).
-- **Several steps.** Luna often makes one call per reply (measured: asked to dance, it set a face first and drove
-  in the next reply, 16 of 16). After a result comes back it is asked again, so the work goes on until a reply
-  makes no call. The one-second wait is so that tools called together are answered together.
-- **Walking and talking.** "Go to the kitchen" gets a few words and `navigate_to`. Nothing is new, so the model
-  rests. "Tell me a joke" is new, so it is asked; `navigate_to` shows as still running, and it tells the joke.
-  The arrival is new, so it is asked, and it says it has arrived, and dances if that was asked. A search, a move
-  and a timer work the same way. There is no class of "slow tool": a tool is slow if the person speaks before it
-  is done.
+- **Several steps.** With thinking off, Luna nearly always writes one thing per reply: one call, or words
+  (measured for this review, first replies to four requests that need a tool: words beside the call in 0 of 24, 10
+  of 24 and 0 of 16 under three wordings of the prompt, and never for a search). So a request is usually several replies: "Go to the kitchen" is `where_am_i`, then `navigate_to`;
+  "How are you doing?" can be a smile, then the words. Each reply takes about 0.4 s. After a result comes back
+  the model is asked again, so the work goes on until a reply makes no call. The one-second wait is so that tools
+  called together are answered together.
+- **Words at the start of slow work.** Because Luna does not write words beside a call, and the brief already
+  knew a prompt cannot make it, the tools that take time (`search_web`, `navigate_to`, `move`, `turn`, `drive`,
+  `look`) each take a first argument `say`: a few words to say aloud as the work starts. The schema makes it
+  required, so the words are the model's own and arrive in the same reply as the call (measured: 14 of 14 calls
+  carried sensible words, such as "I'll check tomorrow's forecast."). They go to the mouth as the call arrives.
+- **Walking and talking.** `navigate_to` says "On my way" and starts. Nothing is new, so the model rests. "Tell
+  me a joke" is new, so it is asked; `navigate_to` shows as still running, and it tells the joke. The arrival is
+  new, so it is asked, and it says it has arrived, and dances if that was asked. A search, a move and a timer work
+  the same way.
 
-A reply that asks for nothing new and says nothing ends the loop until something happens. Luna was measured
-giving a status line when asked again with only a running search to look at (4 of 5). The cure has two halves:
-it is not asked again when nothing has come back (the rule above), and when it is asked for another reason, the
-prompt has told it in general terms that a running tool is not news (9 of 10 silent, measured).
+A reply that makes no call ends the loop until something happens. So does `say_nothing`: silence is a whole
+answer, and asking "what next?" after it would only invite words.
+
+**One call at a time, and the person does not wait for it.** If the person speaks while a call to the model is
+in flight and that call has produced nothing yet (no sentence, no tool call), it is cancelled and the model is
+asked again with the new words in the log. Luna's first word was seen taking 3.2 s in a bad moment; an aside
+being judged must not hold up a real request for that long. A call that has already begun to speak or act
+finishes, which takes about a second, and then the new words are judged.
+
+**Which words a reply answers.** Every reply carries `heard_at`: the time of the newest words of the person (or
+timer) in what it was shown for the first time, or, when it was asked only because of a result, the `heard_at`
+of the call that result belongs to. Its calls and its sentences carry the same time. This one number says what a
+stop forbids (see Wheels) and whose speech gives way (see Mouth).
 
 **Limits.** `max_steps` and `max_minutes` from the dashboard bound the work done for one thing the person said:
-calls to the model, and minutes, since the robot last answered the person. Past either, the model is asked once
-more with `tool_choice="none"`, to say how far it got, and then rests until the person speaks.
+calls to the model, and minutes, with the same `heard_at`. Past either, the model is asked once more with
+`tool_choice="none"` and a line saying it has reached the limit and should say where things stand, and then
+rests until the person speaks. (Without the line, Luna with its tools switched off says "I can't do that right
+now", measured 17 of 24.)
 
-**Thinking.** `reasoning.effort` is `none` on every call. Conversation needs the speed (first words in 0.30 to
-0.45 s). Switching effort between calls would change the cached prefix, so it is one setting for all. For a long
-job the model's thinking is its steps and its to-do list. If rehearsals show it fumbling multi-step work, this is
-the setting to revisit, and the cost is known: reasoning items must then be replayed in the log.
+**Thinking.** `reasoning.effort` is `none` on every call. Conversation needs the speed (a reply in 0.4 to 0.6 s
+whole). `low` was measured for this review: it costs 0.1 to 0.5 s and it answers asides it should leave alone (7
+of 8 answered, against 0 of 8 with thinking off), so it is not a free improvement. For a long job the model's
+thinking is its steps and its to-do list.
 
 ## The path from the microphone to an answer and the wheels
 
@@ -122,9 +160,10 @@ mic frame ──> Ears ──(Scribe)──> partial / commit ──> Conversati
 
 A request that is spoken, in times measured on this computer: the person stops talking; Scribe commits 0.8 s
 later (its silence setting of 0.6 s is the dashboard's); Luna's first words come 0.3 to 0.45 s after that; the
-first sentence goes to Flash as soon as it ends; Flash's first sound is 0.35 s later. So about **1.7 s from the
-last word to the first sound**, and a tool named in the same reply starts about when the first sentence is
-complete, before it has been spoken. Voice2's median was 3.2 s.
+first sentence (or a slow tool's `say`) goes to Flash as soon as it is complete; Flash's first sound is 0.35 s
+later. So about **1.7 s from the last word to the first sound** when the first reply speaks, and about 0.4 s
+more for each quick tool the model calls first. A slow tool starts when its call arrives, before its words have
+been spoken. Voice2's median was 3.2 s.
 
 ### Ears
 
@@ -171,7 +210,11 @@ There is no list for "be quiet" or "wait". The mouth's rule below covers them as
 ### Mouth
 
 Sentences are cut from the model's stream as they end, synthesized one ahead, and played in order. The mouth
-writes each sentence's sound to the loudspeaker and knows by the clock how much of it has played.
+writes each sentence's sound to the loudspeaker and knows by the clock how much of it has played. To pause it
+stops the loudspeaker and keeps the sound that has not played; to resume it plays the rest. (Neither the room's
+loudspeaker nor the ReSpeaker driver has a pause; both have "stop now" and "play this".) How many words that is
+comes from the share of the sentence's sound that played, so on the real loudspeaker "what was heard" is right
+to a word or so, not to a sample.
 
 The rules for being spoken to while speaking:
 
@@ -179,41 +222,52 @@ The rules for being spoken to while speaking:
    robot can make out: the sentence in the air carries on and the next one starts on time. This is the cure for
    problem 5, where any partial held every reply.
 2. **An acknowledgement changes nothing.** A commit that is only "mm-hmm", "okay", "yeah", "right", "uh-huh", "I
-   see" (or French "oui", "d'accord"), heard while the robot is speaking, is noted on the timeline and dropped.
-   It is not sent to the model. The same words when the robot is silent are an answer ("Shall I go?" "Okay."),
-   and go to the model like anything else (measured: acted on 12 of 12).
+   see" (or French "oui", "d'accord"), arriving while the mouth still has speech to play, is noted on the
+   timeline and dropped. It is not sent to the model. When the mouth is empty the same words are an answer
+   ("Shall I go?" "Yeah.", even said over the last syllable) and go to the model like anything else (measured:
+   acted on 12 of 12).
 3. **Loud words that are not an acknowledgement make the mouth wait.** When a partial or a commit is loud and is
-   not an acknowledgement, the sentence in the air pauses where it is and no new one starts. The model is asked
-   as soon as the commit arrives. If it calls `say_nothing`, the speech picks up where it paused and nothing is
-   lost. If it answers, the paused sentence is cut there, the sentences behind it are dropped, and the answer is
-   spoken. A pause lasts three seconds at most, and one utterance can cause only one, so steady loud talk in the
-   room cannot hold the robot silent.
-4. **Quiet words do not make it wait.** They are still judged. If the model answers them, its answer replaces the
-   speech as in rule 3, a moment later.
+   not an acknowledgement, the sentence in the air pauses where it is and no new one starts. The wait lasts
+   while the person goes on talking (each new partial renews it) and until the model has answered their words.
+   Then one of two things happens. If the answer has words, the paused sentence is cut there, what was queued
+   behind it is dropped, and the answer is spoken. If the answer has none (`say_nothing`, or tools that finish
+   without a word), the speech picks up where it paused and nothing is lost. A wait also ends three seconds
+   after the ears last heard anything new, and ten seconds after it began whatever is being heard, so steady
+   loud talk in the room cannot hold the robot silent.
+4. **Quiet words do not make it wait.** They are still judged. If the model answers them, its answer replaces
+   the speech as in rule 3, a moment later.
 
 So "Why?" in the middle of an answer is answered, "mm-hmm" costs nothing, and an aside across the room costs
-nothing. What the person heard is exact in every case: the mouth shortens the log's sentence to the samples
-played.
+nothing.
 
-Who replaces whom: a reply to **the person's words** replaces whatever speech has not sounded, because the person
-took the floor. A reply to **a result** (the search came back during the joke) queues behind what is being said.
-Nothing is ever said twice, because nothing is in two queues.
+Who gives way to whom: when the person says something that is not dropped by rule 2, they have taken the floor.
+The first words the robot has **in answer to those words** (the reply's `heard_at` is theirs) replace whatever
+speech has not sounded. Every other reply (to a result, to a timer) queues behind what is being said. Nothing
+is said twice, because nothing is in two queues, and nothing is lost unseen, because what was dropped was shown
+to the model as not yet said.
 
 ### Wheels
 
-One piece of wheel work runs at a time. Each wheel call carries `heard_at`: when the person said the words the
-robot was answering when the call was made. Calls made by a reply to the person carry those words' time; calls
-made after a result carry the time of the last words the robot answered.
+One piece of wheel work runs at a time. The four wheel tools (`move`, `turn`, `drive`, `navigate_to`) each take
+`when`:
 
-- Calls with **the same** `heard_at` run in the order they were made. If one fails or is refused, those waiting
-  behind it are not run, and each is told why. This is "go forward, then turn left", in one reply or over several.
-- A call with a **newer** `heard_at` takes the wheels: the work under way ends and is told "a newer request took
-  the wheels".
-- **Stop.** `halt(heard_at)` records `stopped_at` and sends the stop to both receivers. A call may move only if
-  its `heard_at` is after the last stop. The motion service and the nav node apply the same test themselves, so a
-  call already on its way is refused there. After a stop, only words heard after it can move the robot: a result
-  arriving later, a timer, or a reply already in flight carry an older time and are refused. This is Voice2's
-  rule, kept, and `tests/test_stop_ordering.py` asks its seven questions of this `Wheels`.
+- `now` ends whatever the wheels are doing, which is told "replaced by a newer move", and starts at once. This
+  is "Go to the kitchen… no, the office" (measured: `navigate_to(now)` 5 of 5).
+- `after` waits for the wheel work before it to finish, and is not run if that failed, was stopped or was
+  replaced; it is told which. This is "go forward, then turn left" and "dance when you get there", whether the
+  second step is written in the same reply, after the first one's result, or in the middle of a chat.
+
+The first version let the time of the words decide: a call answering newer words took the wheels. A reviewer
+showed that a chat during a move then turns the next step into a takeover, and a probe found it (the owed turn
+sent in the reply to "How are you doing?", 2 of 5). Only the model knows whether a step replaces or follows, so
+it says so.
+
+- **Stop.** `halt(at)` records `stopped_at` and sends the stop to both receivers. A call may move only if its
+  `heard_at` is after the last stop, and the motion service and the nav node apply the same test themselves, so
+  a call already on its way is refused there. A stop heard from the person halts at the moment it is acted on.
+  So after a stop only words heard after it can move the robot: a result arriving later carries the time of the
+  words that began that work, and the step that would follow it is refused, however much talk came between.
+  This is Voice2's rule, kept, and `tests/test_stop_ordering.py` asks its seven questions of this `Wheels`.
 
 A trip is a tool call like any other: `navigate_to` returns when the trip is over. If the trip is refused, the
 result says so at once, the model is asked, and it tells the person. "Go to the kitchen, then dance" needs
@@ -222,8 +276,8 @@ so and the model sees there is nothing to dance about.
 
 ### Telling the truth about what it did
 
-Words about an action come in two places: before it ("Okay, watch this"), in the same reply as the call, and
-after it, in the reply that has the result in front of it. A refused dance was measured being reported as refused
+Words about an action come in two places: before it, in the call's own `say`, and after it, in the reply that
+has the result in front of it. A refused dance was measured being reported as refused
 3 times of 4. There is no path by which a result fails to reach the model, and no path by which the model is told
 something sounded that did not.
 
@@ -251,6 +305,7 @@ General ones only, each a plain function, listed in one table with its schema:
 `add_note`, `remove_note`, `update_todos`.
 
 - Voice2's `start_job` is gone: it was a way to speak, and the model can speak.
+- The six tools that take time carry `say`, and the four that turn the wheels carry `when` (both above).
 - `search_web(query)` is a function. It makes its own call to Luna with the provider's web search and returns a
   short answer. Declaring the hosted search in the main tool list made every call about 0.3 s slower and blocked
   the reply while it ran (measured by Voice2's builders: first words 1.72 s against 0.53 s).
@@ -267,12 +322,17 @@ the wake word on (`gaze.py`, unchanged); `move_head` wins for its seconds, then 
 Short, and about the situation, not about bugs. In substance:
 
 - Who it is and that its words are spoken aloud: short sentences, numbers as words, no markup. The personality.
-- It hears the whole room through one microphone as a transcript; each line says when it was heard and whether it
-  was quiet; answer what is said to you, stay out of what is not, and for those and for half-sentences call
-  `say_nothing`.
-- When you act, say a few words and call the tools in the same reply. A tool that takes time shows as still
-  running; you are told when it finishes, and until then there is nothing new to say about it.
+- It hears the whole room through one microphone as a transcript: the person talking to it, people talking to
+  each other, the television, half-words. Each line says when it was heard and whether it was quiet. Do as
+  anyone in a room does: answer what is said to you, also while busy with something else, and stay out of what
+  is not; for that and for half-sentences call `say_nothing`.
+- A tool that takes time shows as still running, and you are told when it finishes.
 - Say goodbye and call `end_session` when the person is done.
+
+It does not ask for words before a tool call: the `say` argument does that. It does not say that a running tool
+is not news: the model is no longer asked when nothing is new, so the sentence has no work left. "Also while
+busy" is there because without it "How are you doing?" during a move was left alone 11 times of 11, and with it
+answered 4 of 5.
 
 ## The session's edges
 
@@ -331,6 +391,10 @@ stay silent. Six in a row did not (24 of 24 answered). The long scene has to sho
   none, so the gain is small and uneven, and a wrong guess has to be unsaid.
 - **Letting the provider keep the conversation (`previous_response_id`).** What was said cannot be corrected when
   the person talks over it.
+- **Asking for a few words before a tool call in the prompt.** Voice2 did, the brief says it failed, and it
+  failed here: 10 replies in 64 had words beside the call, none of them a search. Asking the model a second time
+  with its tools switched off, so that it must speak, got "I can't check the forecast right now" (17 of 24). So
+  the words are an argument of the slow tools.
 - **Phrase lists for more than stop and acknowledgements.** Lists are fast and blind. Stop earns one because
   wheels must stop at once; acknowledgements earn one because asking the model costs the pause it would decide
   about. Everything else the model reads.
@@ -340,17 +404,23 @@ stay silent. Six in a row did not (24 of 24 answered). The long scene has to sho
 ## What can still go wrong, said now
 
 1. **A television, or two people talking steadily.** Every sentence Scribe commits costs one cheap call that ends
-   in `say_nothing`, about one a second at worst. The robot stays usable (no rule waits for quiet), but a real
-   request arriving while such a call is in flight waits for it, up to half a second. Untestable in the room
-   beyond a few `aside` lines.
+   in `say_nothing`, about one a second at worst. The robot stays usable (no rule waits for quiet, and a real
+   request cancels a judging call that has not begun to answer). If the talk is as loud as a person beside the
+   robot, rule 3 makes the robot's speech halting: it waits, is told to carry on, and waits again at the next
+   sentence. Untestable in the room beyond a few `aside` lines.
 2. **Short words over the robot.** "Why?" has no partial, so the robot talks on until the commit, about 0.8 s
-   after the word, and only then pauses or answers. A person would stop sooner.
-3. **The loudness hint on the real mic.** A guess at one gain in one room. If it is wrong the robot either pauses
-   for an aside (up to three seconds) or talks on over an interruption for a second longer. Neither loses a
-   request.
-4. **A reply in flight when the person speaks** is left to finish (about a second) before the new words are
-   judged. It keeps the loop to one call at a time; it costs that second in the worst case.
-5. **The robot's own voice.** The floor rests on three recordings. If the echo canceller does worse in another
+   after the word, and only then waits and answers. A person would stop sooner.
+3. **The loudness hint on the real mic.** A guess at one gain in one room. If it is wrong the robot either waits
+   for an aside or talks on over an interruption for a second longer. Neither loses a request.
+4. **The model's judgement is not steady.** Everything about who is being spoken to, and whether an interruption
+   needs an answer, is one call with thinking off. The probes are 4 to 34 calls each and moved a lot with small
+   changes of wording. Rehearsals will show misses; the honest fix is wording and evidence, never a rule per miss.
+5. **Several short replies in place of one.** A request that needs a quick tool first costs 0.4 s per step
+   before the first word. Telling the saved places at the start of a session removes the commonest one.
+6. **A trip that is accepted and then held** (the lidar starting, the position not yet known) shows as still
+   running while the robot has said "On my way" and stands still. `check_navigation` gives the reason when the
+   person asks. The room's trips leave at once, so rehearsal cannot show this.
+7. **The robot's own voice.** The floor rests on three recordings. If the echo canceller does worse in another
    room, the robot will hear itself, as quiet lines it should leave alone.
 
 ## Where this lives in the repository

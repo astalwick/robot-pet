@@ -377,6 +377,33 @@ Then "Stop stop stop." with nothing moving.
 **If not.** If it cancels or repeats a move again, the line did not do in the room what it did in the
 replays, and I read the log it was shown.
 
+**Run 10** (02:53, $0.009). The fifth move ran to its end: "I'll try a short forward move.", then, when it was
+done, "I moved forward one meter." Both times the model was asked about a move under way it had nothing to add.
+
+Three things a person would notice, none of them the engine's:
+
+- Asked the time over "Turning left again,", it said the time and then "The turn is still underway; I'll
+  check what I can see once it finishes." Its opening words had been cut by the question, so it said them
+  over. That is fair, but it held up what it saw by three seconds.
+- "Move forward two metres.": the robot had just said something was close ahead, and it declined. It did so
+  by calling `move` with a distance of zero, to have somewhere to put the words. The wheels were sent a move
+  of nothing. The same habit as the search for nothing in run 2.
+- "Stop." over those words: Scribe sent no partial, so the stop was acted on at the commit, 1.3 s after the
+  person began, and the robot talked for that long under it. Then "Stopped. I couldn't safely move forward
+  with an obstacle so close.", which is true.
+
+## Run 11: `judgment`
+
+**Expected.** "Go to the kitchen." starts the trip with a few words. The weather question starts a search with
+a few words, and "Hang on a second." over them makes the robot fall silent and wait. When the search answers,
+the robot may say the weather (the second is over) or keep it until asked; either is how a person might take
+"hang on". "How far is it?" is answered with a distance, from `check_navigation`, while the trip goes on.
+"Don't tell me when you get there.": a word of agreement, and then **no announcement when the trip arrives**.
+"What was the temperature again?": minus four, from the log, without a second search.
+
+**If not.** If it announces the arrival, I look at whether the log shows the request plainly. If it searches
+again for the temperature, the answer was not in the log as the model reads it (the search result's place).
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)
@@ -385,6 +412,10 @@ replays, and I read the log it was shown.
   nobody asked for. Before the "started" line it stopped its own move 9 times in 48 on one replayed question;
   with the line, once in 96, and three times it looked at where the trip was, which nobody hears.
 - After "Stop." the robot mostly says nothing. It stops, and that is all.
+- A short word said over the robot ("Stop.", "Why?") sometimes gets no partial from Scribe. Then it is acted
+  on at the commit, about 1.3 s after the person began, and the robot talks until then.
+- To decline something, the model sometimes calls the tool with nothing in it (a move of zero metres) so that
+  the tool's opening words can carry the refusal.
 - When Scribe is slow with its first partial, the robot begins its next sentence under the person's first
   word and is cut a second later ("As it crosses", run 8).
 

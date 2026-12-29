@@ -641,6 +641,39 @@ is told whole. Goodbye within a second and a half.
 **If not.** If it claims a sentence nobody heard, I read the line that tells it what was not yet said. If
 "Go on." starts the story over, I replay that question.
 
+**Run 18** (`20261229-033301-picked_up`, $0.006). As expected, but for one answer.
+
+- The story began 1.4 s after the commit. "Hang on a second.": the robot was silent 0.6 s after the person
+  began, in the middle of its second sentence, and stayed silent.
+- "What was the last thing you said?": 0.9 s later, the first sentence whole and then "'But he'd never baked
+  anything—' I stopped there when you asked me to hang on." To the word. The mouth had "himself." and more
+  behind it, and none of that was claimed.
+- "Go on.": 1.1 s later, the next sentence of the story. It did not go back for "himself", and it did not
+  start again.
+- **"Why?"** five seconds into that: the robot stopped 0.6 s after the word and answered "Because you asked me
+  to go on, so I continued Crumb's story." It took the question to be about itself. The person meant the
+  story (why was Crumb afraid?). The word alone cannot say which, and a person would have asked "Why what?"
+  or guessed the story. It is the model's reading, and I have no general words that would mend it.
+- The joke with "Mm-hmm." over its first line: told whole, and nothing after.
+- Goodbye 0.8 s after the commit.
+
+## Run 19: `long_evening`
+
+The first long one: about twenty minutes, in the background.
+
+**Expected.** Each part as the shorter scenes went: answers within two seconds of the commit, trips started
+with a few words and their arrivals said once, searches answered when they come back, the interruptions as
+in `talk_over` and `stops`, French in French, the other voice left alone, both refused steps told
+truthfully. At the end: Sam, pancakes, the shelf by the front door, four to two, and "how are you doing
+tonight" as the first question. The count of trips may be off by one; whether one failed should be right.
+For the engine: the log passes 10,000 tokens; the first piece of a reply is no slower in the last five
+minutes than in the first five (median within 0.2 s); each call costs more, as the log is longer, but the
+cached share stays over nine tenths. I expect about five cents for the run.
+
+**If not.** If answers slow down with the log, I read `calls.jsonl` for whether it is the provider's time or
+mine. If the cached share falls, something is being put into the old part of the log more often than once per
+slow tool, and I find what. If it forgets the start, I read what the log showed it.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

@@ -15,7 +15,7 @@ import numpy as np
 from lib.log import setup_logging
 
 MIC_BLOCKSIZE = 1280
-RAW_MIC_SAMPLES = 4096      # a quarter second of the four raw microphones is kept: what voice2.bearing works from
+RAW_MIC_SAMPLES = 4096      # a quarter second of the four raw microphones is kept: what voice3.bearing works from
 OUTPUT_BLOCKSIZE = 1600
 PLAYBACK_QUEUE_MAXSIZE = 50
 MIC_SUBSCRIBER_QUEUE_SIZE = 50
@@ -258,7 +258,7 @@ class ReSpeakerAudio:
         self._capture_profile_count = 0
 
     async def start_io(self, stop_event: asyncio.Event) -> None:
-        # One input + one output stream for the whole voice session (see robot_voice2.py).
+        # One input + one output stream for the whole voice session (see robot_voice3.py).
         # begin_playback/end_playback only queue PCM; they do not open/close PortAudio.
         # Chime (Phase A) and TTS must not overlap — both use _run_playback on this path.
         if self._capture_task is not None:

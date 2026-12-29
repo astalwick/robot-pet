@@ -13,8 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from voice.doa import ROBOT_FRONT_RAW_DEGREES, DoATracker
-from voice2 import gaze, tools
-from voice2.gaze import EMPTY_PICTURES, LOOK_AGAIN_PICTURES, Gaze
+from voice3 import gaze, tools
+from voice3.gaze import EMPTY_PICTURES, LOOK_AGAIN_PICTURES, Gaze
 
 
 class GazeTest(unittest.TestCase):
@@ -125,13 +125,13 @@ class FollowSpeakerTest(unittest.IsolatedAsyncioTestCase):
         self.words_at = 0.0
         self.direction = DoATracker()
         self.kept = self.enterContext(tempfile.TemporaryDirectory())    # the pictures of where no face was found
-        self.enterContext(mock.patch("voice2.gaze.NO_FACE_PICTURE", self.kept + "/up-{:.0f}.jpg"))
-        self.enterContext(mock.patch("voice2.tools.camera_jpeg", lambda: b"what the camera sees"))
-        self.enterContext(mock.patch("voice2.gaze.FOLLOW_SECS", 0.01))
-        self.enterContext(mock.patch("voice2.gaze.RETRY_SECS", 0.01))
-        self.enterContext(mock.patch("voice2.gaze.send_voice_command", self.ask_head))
-        self.enterContext(mock.patch("voice2.gaze.publish_message", lambda _socket, message: self.asked.append(message["follow"])))
-        self.enterContext(mock.patch("voice2.tools.read_telemetry_snapshot", self.snapshot))
+        self.enterContext(mock.patch("voice3.gaze.NO_FACE_PICTURE", self.kept + "/up-{:.0f}.jpg"))
+        self.enterContext(mock.patch("voice3.tools.camera_jpeg", lambda: b"what the camera sees"))
+        self.enterContext(mock.patch("voice3.gaze.FOLLOW_SECS", 0.01))
+        self.enterContext(mock.patch("voice3.gaze.RETRY_SECS", 0.01))
+        self.enterContext(mock.patch("voice3.gaze.send_voice_command", self.ask_head))
+        self.enterContext(mock.patch("voice3.gaze.publish_message", lambda _socket, message: self.asked.append(message["follow"])))
+        self.enterContext(mock.patch("voice3.tools.read_telemetry_snapshot", self.snapshot))
 
     def ask_head(self, _socket, message, _timeout):
         self.asked.append(message["follow"])
@@ -177,7 +177,7 @@ class FollowSpeakerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.asked[-1])       # the head is let go
 
     async def test_the_head_is_told_of_a_new_place_at_once(self):
-        self.enterContext(mock.patch("voice2.gaze.FOLLOW_SECS", 5.0))
+        self.enterContext(mock.patch("voice3.gaze.FOLLOW_SECS", 5.0))
         self.person = [20, 40]
         task = await self.follow()
         self.assertEqual(self.asked, [[0, 30], [20, 40]])

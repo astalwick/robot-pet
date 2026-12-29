@@ -1,4 +1,4 @@
-"""Fakes for Voice2's tests: the loudspeaker, the voice, the robot's sockets, face, camera and telemetry, and the three providers.
+"""Fakes for the voice's tests: the robot's sockets, face, camera and telemetry, the mic's audio, and Flash.
 
 The fake motion socket behaves like the real motion bridge and motion service
 together (`tests/test_voice2_sim.py` holds it up against them): one move runs,
@@ -13,39 +13,8 @@ import base64
 import json
 import os
 import threading
-from types import SimpleNamespace
 
 import numpy
-import websockets
-
-
-class FakeAudio:
-    """The loudspeaker. A line stays in the air until `finish` is set."""
-
-    def __init__(self):
-        self.heard = []     # lines that played to the end
-        self.in_air = None
-        self.finish = asyncio.Event()
-        self.finish.set()
-
-    async def begin_playback(self):
-        self.in_air = ""
-        return 1
-
-    async def write_output(self, pcm):
-        self.in_air += pcm.decode()
-
-    async def end_playback(self, playback_id):
-        await self.finish.wait()
-        self.heard.append(self.in_air)
-        self.in_air = None
-
-    def stop_playback_now(self):
-        self.in_air = None
-
-
-async def synthesize(text):
-    yield text.encode()
 
 
 LEAVE_SECS = 0.05   # how long a trip is held before it leaves; the real nav node takes up to half a second
@@ -188,145 +157,6 @@ class FakeRobot:
             server.close()
 
 
-# The providers. Each fake answers only what it was actually sent, so a dropped
-# upload, a missing flush or a lost tool result fails the test that needs it.
-
-FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "voice2")
-ENDS = "ends"   # in a model script: the stream ends here, without completing
-
-
-class FakeModel:
-    """The OpenAI client, for `client.responses.create(..., stream=True)`.
-
-    `answers` maps a few words of a request to the scripts of its model calls,
-    in order. The longest words found in the request pick its scripts. A script is a list of events, as `said`, `called`, `searched` and
-    `captured` build them. An asyncio.Event in a script holds the stream there
-    until it is set. An exception in it is raised there, and an exception in
-    place of a whole script is raised by `create` itself. Every stream ends
-    with `response.completed`, unless the script ends with ENDS.
-    """
-
-    def __init__(self, answers=None):
-        self.answers = answers or {}
-        self.calls = []         # every create's keyword arguments, in order
-        self.chains = {}        # response id -> (words, how many calls that request has made)
-        self.responses = self
-
-    async def create(self, **request):
-        self.calls.append(request)
-        if request["previous_response_id"]:
-            words, count = self.chains[request["previous_response_id"]]
-        else:
-            words = max((words for words in self.answers if words in request["input"][-1]["content"]), key=len)
-            count = 0
-        response_id = f"resp_{len(self.calls)}"
-        self.chains[response_id] = (words, count + 1)
-        script = self.answers[words][count]
-        if isinstance(script, Exception):
-            raise script
-        return self.stream(script, response_id)
-
-    async def stream(self, script, response_id):
-        for event in script:
-            if isinstance(event, asyncio.Event):
-                await event.wait()
-            elif isinstance(event, Exception):
-                raise event
-            elif event == ENDS:
-                return
-            else:
-                yield event
-        usage = SimpleNamespace(input_tokens=100, output_tokens=10, input_tokens_details=SimpleNamespace(cached_tokens=0))
-        yield SimpleNamespace(type="response.completed", response=SimpleNamespace(id=response_id, usage=usage))
-
-
-def said(text, item_id="msg_1"):
-    """One message item, streamed a word at a time as the model does."""
-    words = text.split(" ")
-    deltas = [word if i == 0 else " " + word for i, word in enumerate(words)]
-    return [SimpleNamespace(type="response.output_text.delta", delta=delta, item_id=item_id) for delta in deltas] + [
-        SimpleNamespace(type="response.output_text.done", text=text, item_id=item_id)
-    ]
-
-
-def to_place(name):
-    """The arguments of a navigate_to that goes to a saved place."""
-    return json.dumps({"place": name, "x": None, "y": None, "heading_degrees": None})
-
-
-def called(name, arguments="{}", call_id="call_1"):
-    item = SimpleNamespace(type="function_call", name=name, arguments=arguments, call_id=call_id)
-    return [SimpleNamespace(type="response.output_item.done", item=item)]
-
-
-def searched(heads_up, answer, hold=None):
-    """A hosted search inside one response: a heads-up item, the search, then the answer item."""
-    events = said(heads_up, "msg_1") if heads_up else []
-    events.append(SimpleNamespace(type="response.web_search_call.in_progress", item_id="ws_1"))
-    if hold:
-        events.append(hold)
-    events.append(SimpleNamespace(type="response.web_search_call.completed", item_id="ws_1"))
-    return events + said(answer, "msg_2")
-
-
-def captured(name):
-    """A response captured from the real provider in milestone 0, without its completion."""
-    with open(os.path.join(FIXTURES, "responses", f"{name}.json")) as file:
-        events = json.load(file, object_hook=lambda fields: SimpleNamespace(**fields)).events
-    return [event for event in events if event.type != "response.completed"]
-
-
-class FakeScribe:
-    """Scribe's websocket. A scripted message is sent once enough audio has been uploaded to have heard it.
-
-    `script` is a list of (seconds of audio uploaded, message_type, text).
-    With `commits_when_asked`, a request to commit gets the last partial back, as the real one does.
-    """
-
-    def __init__(self, script=(), drop_at=None, commits_when_asked=False):
-        self.script = list(script)
-        self.commits_when_asked = commits_when_asked
-        self.last_text = ""
-        self.drop_at = drop_at      # the connection drops after this much audio
-        self.uploaded = bytearray()
-        self.inbox = asyncio.Queue()
-        self.closed = False
-
-    async def recv(self):
-        return json.dumps({"message_type": "session_started"})
-
-    async def send(self, message):
-        if self.closed:
-            raise websockets.exceptions.ConnectionClosedError(None, None)
-        message = json.loads(message)
-        self.uploaded += base64.b64decode(message["audio_base_64"])
-        while self.script and len(self.uploaded) / 32000 >= self.script[0][0]:
-            _secs, kind, text = self.script.pop(0)
-            self.inbox.put_nowait(json.dumps({"message_type": kind, "text": text}))
-            self.last_text = text
-        if message["commit"] and self.commits_when_asked:
-            self.inbox.put_nowait(json.dumps({"message_type": "committed_transcript", "text": self.last_text}))
-        if self.drop_at is not None and len(self.uploaded) / 32000 >= self.drop_at:
-            self.drop()
-
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        message = await self.inbox.get()
-        if message is None:
-            raise StopAsyncIteration
-        return message
-
-    async def close(self):
-        self.drop()
-
-    def drop(self):
-        """The connection ends, from either side."""
-        self.closed = True
-        self.inbox.put_nowait(None)
-
-
 def tone(level, seconds):
     """Mic audio: a constant level, as 16 kHz PCM. Level 0 is silence."""
     return numpy_int16([level, -level] * round(seconds * 8000))
@@ -334,13 +164,6 @@ def tone(level, seconds):
 
 def numpy_int16(samples):
     return numpy.array(samples, dtype=numpy.int16).tobytes()
-
-
-async def mic(audio, pace=0.0, frame_bytes=3200):
-    """Mic audio as 0.1 s frames, as fast as they are taken unless paced."""
-    for start in range(0, len(audio), frame_bytes):
-        yield audio[start:start + frame_bytes]
-        await asyncio.sleep(pace)
 
 
 class FakeFlash:
@@ -371,47 +194,3 @@ class FakeFlash:
 
     async def recv(self):
         return await self.outbox.get()
-
-
-class FakeStream:
-    def __init__(self, callback, blocksize, **settings):
-        self.callback = callback
-        self.blocksize = blocksize
-
-    def start(self):
-        pass
-
-    def stop(self):
-        pass
-
-    def close(self):
-        pass
-
-
-class FakeSoundDevice:
-    """A stand-in for the sounddevice module. The output stream has no pump: `tick` plays one device block."""
-
-    def __init__(self):
-        self.played = bytearray()   # everything the output callback put out, block by block
-        self.output = None
-
-    def RawInputStream(self, **settings):
-        return FakeStream(**settings)
-
-    def RawOutputStream(self, **settings):
-        self.output = FakeStream(**settings)
-        return self.output
-
-    def tick(self):
-        block = bytearray(self.output.blocksize * 2)
-        self.output.callback(block, self.output.blocksize, None, None)
-        self.played += block
-
-    def phrases(self, levels):
-        """What came out of the loudspeaker, as the phrases whose levels it heard, in order."""
-        names = {level: phrase for phrase, level in levels.items()}
-        heard = []
-        for sample in numpy.frombuffer(bytes(self.played), dtype=numpy.int16):
-            if sample and (not heard or heard[-1] != names[sample]):
-                heard.append(names[sample])
-        return heard

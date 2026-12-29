@@ -7,7 +7,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from voice2.bearing import MIC_POSITIONS, SAMPLE_RATE, SPEED_OF_SOUND, WINDOW_SAMPLES, MicBearing
+from voice3.bearing import MIC_POSITIONS, SAMPLE_RATE, SPEED_OF_SOUND, WINDOW_SAMPLES, MicBearing
 from voice.doa import circular_distance
 
 SECOND = SAMPLE_RATE

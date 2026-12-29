@@ -72,8 +72,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from voice2.flash import ELEVEN_FLASH_MODEL
-from voice2.usage import TTS_USD_PER_1K_CHARS, cost_snapshot
+from voice3.flash import ELEVEN_FLASH_MODEL
+from voice3.usage import TTS_USD_PER_1K_CHARS, cost_snapshot
 from voice2_capture import PERSON_VOICE, ROBOT_VOICE, SAMPLE_RATE, SPEECH_DIR, read_wav, speech_end_secs, tts, write_wav
 from voice2_sim import FakeRobot
 

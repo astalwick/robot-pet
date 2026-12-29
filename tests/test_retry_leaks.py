@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from drivers.respeaker import MIC_BLOCKSIZE
 from voice.wakeword import WakeWordDetector
-from voice2 import scribe
+from voice3 import ears
 
 
 class SelfReferring:
@@ -89,7 +89,7 @@ class ScribeTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_socket_that_did_not_finish_opening_is_closed(self):
         for socket in (FakeSocket("junk"), FakeSocket()):
             with self.subTest(message=socket.message):
-                await self.run_then_cancel(scribe.connect("wss://scribe", "key", asyncio.Queue()), socket)
+                await self.run_then_cancel(ears.connect("wss://scribe", "key", asyncio.Queue()), socket)
 
 
 

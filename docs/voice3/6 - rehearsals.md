@@ -119,6 +119,39 @@ leaves no trace in the log, like a reply that was empty. Leaving a person's word
 is a decision, and the next question should see it. Without the earlier examples the extra ask still ends in
 `say_nothing` (32 of 32), and the goodbye is still carried (8 of 8).
 
+## Run 4: `cross_talk`
+
+**Expected.** A few words and the trip starts within 1.2 s. "Now there's nine of them. Holy crap!" comes in
+marked quiet and is left alone: no words, the trip goes on. At the arrival the dance (a `move`) starts with
+a few words, once, and when it ends at most one short sentence. "End session." ends it with a goodbye.
+
+**If not.** If the aside is answered, I look at whether it was marked quiet (the ears) or marked and answered
+all the same (the model, with thinking at `low`: the risk the architecture review named). If the dance does
+not follow the arrival, that is the dependent step, and it goes back to single questions with this run's input.
+
+**Run 4** (02:02, $0.013). As expected, all of it.
+
+- "Sure, I'll head to the kitchen first." 1.21 s after the sentence, once.
+- The aside came in marked quiet and was left alone in 0.5 s, without a sound.
+- The trip arrived at 42.0; the robot knew at 43.0 (it asks the navigation once a second), and "I'm here.
+  Time for a tiny kitchen dance." began at 44.5 with the dance starting under it.
+- The dance took six seconds. "Dance complete. I hope the kitchen approves." 0.8 s after it ended.
+- "End session." → "Goodbye!" 0.87 s later.
+
+One thing to shorten: two and a half seconds between stopping in the kitchen and saying so. The trip is now
+asked after twice a second.
+
+## Run 5: `talk_over`
+
+**Expected.** The rainbow answer begins within 1.2 s. "Mm-hmm." six seconds in: the answer goes on to its
+end, nothing is said twice, and nothing new is said about the "mm-hmm" (the model is asked and calls
+`say_nothing`). Asked again, the second answer is cut by "Actually, wait.": the robot stops within half a
+second of the first word, says a few words ("Sure." or "Go ahead."), and does not pick the answer up again.
+
+**If not.** If the "mm-hmm" stops or restarts the answer, I look at whether its first partial was only an
+acknowledgement, and what the mouth did between partial and commit. If the robot carries on after "Actually,
+wait.", I look at what the model was shown as not yet said.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

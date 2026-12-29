@@ -19,7 +19,7 @@ log = setup_logging("robot-voice")
 
 MOTION_REPLY_SECS = 40.0    # the bridge answers a move when the move is over
 NAV_REPLY_SECS = 3.0
-TRIP_POLL_SECS = 1.0
+TRIP_POLL_SECS = 0.5
 NAV_LOCK_POLL_SECS = 0.25   # the nav node holds its lock for a moment after a voice move
 NAV_LOCK_POLLS = 20
 TRIP_POLLS_MISSED = 5       # the nav node silent for this many polls in a row, and nobody knows how the trip is going

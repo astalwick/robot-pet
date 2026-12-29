@@ -9,12 +9,8 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from config.vision import (
     MAX_DETECTION_MAX_WIDTH,
     MAX_DETECTION_RATE_HZ,
-    MAX_HAAR_MIN_SIZE,
-    MAX_HAAR_SCALE_FACTOR,
     MIN_DETECTION_MAX_WIDTH,
     MIN_DETECTION_RATE_HZ,
-    MIN_HAAR_MIN_SIZE,
-    MIN_HAAR_SCALE_FACTOR,
     VisionConfig,
     VisionConfigError,
     load_vision_config,
@@ -37,8 +33,6 @@ class VisionConfigTest(unittest.TestCase):
                     enabled=False,
                     detection_rate_hz=4.0,
                     detection_max_width=480,
-                    haar_scale_factor=1.2,
-                    haar_min_size=32,
                 ),
                 path,
             )
@@ -48,8 +42,6 @@ class VisionConfigTest(unittest.TestCase):
         self.assertFalse(config.enabled)
         self.assertEqual(config.detection_rate_hz, 4.0)
         self.assertEqual(config.detection_max_width, 480)
-        self.assertEqual(config.haar_scale_factor, 1.2)
-        self.assertEqual(config.haar_min_size, 32)
 
     def test_malformed_file_raises_clear_config_error(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -80,24 +72,16 @@ class VisionConfigTest(unittest.TestCase):
         too_low = VisionConfig.from_dict(
             {
                 "detection_max_width": 1,
-                "haar_scale_factor": 1.0,
-                "haar_min_size": 1,
             }
         )
         too_high = VisionConfig.from_dict(
             {
                 "detection_max_width": 9999,
-                "haar_scale_factor": 9.0,
-                "haar_min_size": 9999,
             }
         )
 
         self.assertEqual(too_low.detection_max_width, MIN_DETECTION_MAX_WIDTH)
-        self.assertEqual(too_low.haar_scale_factor, MIN_HAAR_SCALE_FACTOR)
-        self.assertEqual(too_low.haar_min_size, MIN_HAAR_MIN_SIZE)
         self.assertEqual(too_high.detection_max_width, MAX_DETECTION_MAX_WIDTH)
-        self.assertEqual(too_high.haar_scale_factor, MAX_HAAR_SCALE_FACTOR)
-        self.assertEqual(too_high.haar_min_size, MAX_HAAR_MIN_SIZE)
 
     def test_enabled_is_parsed_as_bool(self):
         truthy = VisionConfig.from_dict({"enabled": 1})

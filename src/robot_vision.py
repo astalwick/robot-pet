@@ -11,7 +11,6 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 from config.vision import (
@@ -26,7 +25,10 @@ from telemetry.paths import DEFAULT_PUBLISH_SOCKET, DEFAULT_SUBSCRIBE_SOCKET
 from telemetry.socket_client import publish_message, read_telemetry_snapshot
 
 
-DEFAULT_CAMERA_URL = "http://127.0.0.1:8081/vision.gray"
+DEFAULT_CAMERA_URL = "http://127.0.0.1:8081/snapshot.jpg"
+# YuNet, from github.com/opencv/opencv_zoo. Its licence sits beside it.
+FACE_MODEL_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "face", "face_detection_yunet_2023mar.onnx")
+FACE_SCORE = 0.6    # how sure YuNet must be, from 0 to 1, for a find to count as a face
 DEFAULT_SNAPSHOT_TIMEOUT = 3.0
 # The telemetry hub calls a source stale after a second without a message. So the service wakes twice a second,
 # and between two pictures it sends its last result again.
@@ -36,17 +38,7 @@ log = setup_logging("robot-vision")
 
 PixelBox = tuple[int, int, int, int]
 DetectorResult = tuple[list[PixelBox], int, int]
-
-
-@dataclass(frozen=True)
-class GrayFrame:
-    data: bytes
-    width: int
-    height: int
-
-
-CameraFrame = bytes | GrayFrame
-Detector = Callable[[CameraFrame], DetectorResult]
+Detector = Callable[[bytes], DetectorResult]
 
 
 class CameraFetchError(RuntimeError):
@@ -69,24 +61,16 @@ def normalize_box(box: PixelBox, image_width: int, image_height: int) -> dict[st
     }
 
 
-def fetch_snapshot_http(url: str, timeout: float = DEFAULT_SNAPSHOT_TIMEOUT) -> CameraFrame:
+def fetch_snapshot_http(url: str, timeout: float = DEFAULT_SNAPSHOT_TIMEOUT) -> bytes:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
-            body = response.read()
-            if response.headers.get("X-Frame-Format") != "gray8":
-                return body
-
-            width = int(response.headers["X-Frame-Width"])
-            height = int(response.headers["X-Frame-Height"])
-            if len(body) != width * height:
-                raise CameraFetchError("gray frame size did not match dimensions")
-            return GrayFrame(body, width, height)
-    except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
+            return response.read()
+    except (urllib.error.URLError, OSError) as exc:
         raise CameraFetchError(str(exc)) from exc
 
 
-class HaarFaceDetector:
-    """OpenCV Haar cascade face detector. Imports cv2 lazily so tests don't need it."""
+class YuNetFaceDetector:
+    """OpenCV's YuNet face detector. Imports cv2 lazily so tests don't need it."""
 
     def __init__(self):
         try:
@@ -95,77 +79,47 @@ class HaarFaceDetector:
         except ImportError as exc:
             raise DetectorUnavailable(f"OpenCV not installed: {exc}") from exc
 
-        cascade_name = "haarcascade_frontalface_default.xml"
-        cascade_paths = [
-            os.path.join("/usr/share/opencv4/haarcascades", cascade_name),
-            os.path.join("/usr/share/opencv/haarcascades", cascade_name),
-        ]
-        cv2_data = getattr(cv2, "data", None)
-        if cv2_data is not None:
-            cascade_paths.insert(0, os.path.join(cv2_data.haarcascades, cascade_name))
-
-        cascade_path = next((path for path in cascade_paths if os.path.exists(path)), cascade_paths[0])
-        cascade = cv2.CascadeClassifier(cascade_path)
-        if cascade.empty():
-            raise DetectorUnavailable(f"could not load Haar cascade at {cascade_path}")
+        # On the Pi more threads find faces no sooner, and use twice the CPU.
+        cv2.setNumThreads(1)
+        try:
+            self._yunet = cv2.FaceDetectorYN.create(FACE_MODEL_PATH, "", (0, 0), score_threshold=FACE_SCORE)
+        except cv2.error as exc:
+            raise DetectorUnavailable(f"could not load the face model at {FACE_MODEL_PATH}: {exc}") from exc
 
         self._cv2 = cv2
         self._numpy = numpy
-        self._cascade = cascade
-        defaults = VisionConfig()
-        self.detection_max_width = defaults.detection_max_width
-        self.haar_scale_factor = defaults.haar_scale_factor
-        self.haar_min_size = defaults.haar_min_size
+        self.detection_max_width = VisionConfig().detection_max_width
         self.last_profile: dict[str, float] = {}
 
-    def __call__(self, frame: CameraFrame) -> DetectorResult:
+    def __call__(self, jpeg: bytes) -> DetectorResult:
         cv2 = self._cv2
-        numpy = self._numpy
 
         prep_started = time.perf_counter()
-        if isinstance(frame, GrayFrame):
-            gray = numpy.frombuffer(frame.data, dtype=numpy.uint8).reshape((frame.height, frame.width))
-            width = frame.width
-            height = frame.height
-        else:
-            buffer = numpy.frombuffer(frame, dtype=numpy.uint8)
-            gray = cv2.imdecode(buffer, cv2.IMREAD_GRAYSCALE)
-            if gray is None:
-                raise CameraFetchError("could not decode jpeg")
-            height, width = gray.shape[:2]
+        picture = cv2.imdecode(self._numpy.frombuffer(jpeg, dtype=self._numpy.uint8), cv2.IMREAD_COLOR)
+        if picture is None:
+            raise CameraFetchError("could not decode jpeg")
+        height, width = picture.shape[:2]
         prep_seconds = time.perf_counter() - prep_started
 
-        detect_gray = gray
+        resize_started = time.perf_counter()
         scale = 1.0
-        resize_seconds = 0.0
         if width > self.detection_max_width:
-            resize_started = time.perf_counter()
             scale = self.detection_max_width / width
-            detect_gray = cv2.resize(
-                gray,
-                (self.detection_max_width, max(1, int(height * scale))),
+            picture = cv2.resize(
+                picture,
+                (self.detection_max_width, round(height * scale)),
                 interpolation=cv2.INTER_AREA,
             )
-            resize_seconds = time.perf_counter() - resize_started
+        resize_seconds = time.perf_counter() - resize_started
 
         detect_started = time.perf_counter()
-        rects = self._cascade.detectMultiScale(
-            detect_gray,
-            scaleFactor=self.haar_scale_factor,
-            minNeighbors=4,
-            minSize=(self.haar_min_size, self.haar_min_size),
-        )
+        self._yunet.setInputSize((picture.shape[1], picture.shape[0]))
+        # With no face this is None. Else a row for each: its box in the small picture, then five points on the
+        # face and its score.
+        found = self._yunet.detect(picture)[1]
         detect_seconds = time.perf_counter() - detect_started
-        faces = []
-        for x, y, w, h in rects:
-            faces.append(
-                (
-                    int(x / scale),
-                    int(y / scale),
-                    int(w / scale),
-                    int(h / scale),
-                )
-            )
+
+        faces = [] if found is None else [tuple(int(value / scale) for value in face[:4]) for face in found]
         self.last_profile = {
             "prep": prep_seconds,
             "resize": resize_seconds,
@@ -183,7 +137,7 @@ class VisionService:
         config_path: str,
         camera_url: str,
         publish: Callable[[dict[str, Any]], Any],
-        fetch_snapshot: Callable[[str], CameraFrame],
+        fetch_snapshot: Callable[[str], bytes],
         detector_factory: Callable[[], Detector],
         faces_wanted: Callable[[], bool] = lambda: False,
         time_fn: Callable[[], float] = time.time,
@@ -304,10 +258,6 @@ class VisionService:
     def _configure_detector(self, detector: Detector) -> None:
         if hasattr(detector, "detection_max_width"):
             detector.detection_max_width = self.config.detection_max_width
-        if hasattr(detector, "haar_scale_factor"):
-            detector.haar_scale_factor = self.config.haar_scale_factor
-        if hasattr(detector, "haar_min_size"):
-            detector.haar_min_size = self.config.haar_min_size
 
     def _maybe_log_profile(
         self,
@@ -427,7 +377,7 @@ def main() -> None:
         camera_url=args.camera_url,
         publish=lambda message: publish_message(args.telemetry_socket, message),
         fetch_snapshot=fetch_snapshot_http,
-        detector_factory=HaarFaceDetector,
+        detector_factory=YuNetFaceDetector,
         faces_wanted=voice_wants_faces,
         profile_every=args.profile_every,
     )

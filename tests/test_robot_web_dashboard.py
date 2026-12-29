@@ -260,8 +260,6 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
                 "enabled",
                 "detection_rate_hz",
                 "detection_max_width",
-                "haar_scale_factor",
-                "haar_min_size",
             },
         )
         types = {field["key"]: field["type"] for field in payload["fields"]}
@@ -271,23 +269,17 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
                 "enabled": "boolean",
                 "detection_rate_hz": "number",
                 "detection_max_width": "number",
-                "haar_scale_factor": "number",
-                "haar_min_size": "number",
             },
         )
         self.assertIn("enabled", payload["values"])
         self.assertIn("detection_rate_hz", payload["values"])
         self.assertIn("detection_max_width", payload["values"])
-        self.assertIn("haar_scale_factor", payload["values"])
-        self.assertIn("haar_min_size", payload["values"])
 
     async def test_post_config_vision_writes_file_to_disk(self):
         body = {
             "enabled": False,
             "detection_rate_hz": 1.5,
             "detection_max_width": 480,
-            "haar_scale_factor": 1.2,
-            "haar_min_size": 32,
         }
         async with self.client.post("/config/vision", json=body) as resp:
             self.assertEqual(resp.status, 200)
@@ -302,8 +294,6 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
                 "enabled": False,
                 "detection_rate_hz": 1.5,
                 "detection_max_width": 480,
-                "haar_scale_factor": 1.2,
-                "haar_min_size": 32,
             },
         )
 

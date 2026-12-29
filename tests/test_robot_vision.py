@@ -13,9 +13,8 @@ from config.vision import VisionConfig
 from robot_vision import (
     CameraFetchError,
     DetectorUnavailable,
-    GrayFrame,
-    HaarFaceDetector,
     VisionService,
+    YuNetFaceDetector,
     fetch_snapshot_http,
     normalize_box,
     voice_wants_faces,
@@ -68,7 +67,7 @@ def make_service(
 
     service = VisionService(
         config_path=config_path,
-        camera_url="http://camera/vision.gray",
+        camera_url="http://camera/snapshot.jpg",
         publish=published.append,
         fetch_snapshot=fetch_snapshot or default_fetch,
         detector_factory=detector_factory or default_factory,
@@ -94,14 +93,8 @@ class NormalizeBoxTest(unittest.TestCase):
 
 
 class FetchSnapshotHttpTest(unittest.TestCase):
-    def test_gray8_response_returns_frame_with_dimensions(self):
+    def test_the_cameras_jpeg_is_returned(self):
         class FakeResponse:
-            headers = {
-                "X-Frame-Format": "gray8",
-                "X-Frame-Width": "2",
-                "X-Frame-Height": "2",
-            }
-
             def __enter__(self):
                 return self
 
@@ -109,150 +102,116 @@ class FetchSnapshotHttpTest(unittest.TestCase):
                 return False
 
             def read(self):
-                return b"\x00\x01\x02\x03"
+                return b"jpeg"
 
         with mock.patch("robot_vision.urllib.request.urlopen", return_value=FakeResponse()):
-            frame = fetch_snapshot_http("http://camera/vision.gray")
+            self.assertEqual(fetch_snapshot_http("http://camera/snapshot.jpg"), b"jpeg")
 
-        self.assertEqual(frame, GrayFrame(b"\x00\x01\x02\x03", 2, 2))
+    def test_a_camera_that_does_not_answer_is_a_fetch_error(self):
+        with mock.patch("robot_vision.urllib.request.urlopen", side_effect=OSError("refused")):
+            with self.assertRaises(CameraFetchError):
+                fetch_snapshot_http("http://camera/snapshot.jpg")
 
 
-class HaarFaceDetectorTest(unittest.TestCase):
-    def test_missing_cv2_data_reports_detector_unavailable(self):
-        class FakeCascade:
-            def __init__(self, _path):
-                pass
+class FakeImage:
+    def __init__(self, height, width):
+        self.shape = (height, width, 3)
 
-            def empty(self):
-                return True
 
-        fake_cv2 = type(
-            "FakeCv2",
-            (),
-            {"CascadeClassifier": FakeCascade},
-        )()
+class FakeYuNet:
+    """Stands in for cv2.FaceDetectorYN: it finds what the test says, in a picture of the size it was told."""
 
-        with mock.patch.dict(
-            sys.modules, {"cv2": fake_cv2, "numpy": object()}
-        ), self.assertRaises(DetectorUnavailable) as context:
-            HaarFaceDetector()
+    def __init__(self, found):
+        self.found = found
+        self.detected = []
 
-        self.assertIn("could not load Haar cascade", str(context.exception))
+    def setInputSize(self, size):
+        self.size = size
 
-    def test_uses_system_cascade_path_when_cv2_data_is_missing(self):
-        used_paths: list[str] = []
+    def detect(self, image):
+        self.detected.append((self.size, image.shape))
+        return 1, self.found
 
-        class FakeCascade:
-            def __init__(self, path):
-                used_paths.append(path)
 
-            def empty(self):
-                return False
+class FakeCv2:
+    IMREAD_COLOR = 1
+    INTER_AREA = 3
+    error = RuntimeError
 
-        fake_cv2 = type(
-            "FakeCv2",
-            (),
-            {"CascadeClassifier": FakeCascade},
-        )()
+    def __init__(self, yunet, picture=FakeImage(720, 1280)):
+        self.yunet = yunet
+        self.picture = picture
+        self.threads = None
+        self.FaceDetectorYN = self
 
-        with mock.patch.dict(sys.modules, {"cv2": fake_cv2, "numpy": object()}), mock.patch(
-            "robot_vision.os.path.exists",
-            lambda path: path == "/usr/share/opencv4/haarcascades/haarcascade_frontalface_default.xml",
-        ):
-            HaarFaceDetector()
+    def setNumThreads(self, threads):
+        self.threads = threads
 
-        self.assertEqual(
-            used_paths,
-            ["/usr/share/opencv4/haarcascades/haarcascade_frontalface_default.xml"],
-        )
+    def create(self, model_path, _config, _size, score_threshold):
+        self.model_path = model_path
+        if self.yunet is None:
+            raise self.error("no such file")
+        return self.yunet
 
-    def test_large_images_are_downscaled_for_detection(self):
-        detect_shapes = []
+    def imdecode(self, _buffer, _mode):
+        return self.picture
 
-        class FakeImage:
-            def __init__(self, height, width, channels=None):
-                self.shape = (height, width) if channels is None else (height, width, channels)
+    def resize(self, _image, size, interpolation=None):
+        return FakeImage(size[1], size[0])
 
-        class FakeCascade:
-            def __init__(self, _path):
-                pass
 
-            def empty(self):
-                return False
+class FakeNumpy:
+    uint8 = object()
 
-            def detectMultiScale(self, image, **_kwargs):
-                detect_shapes.append(image.shape)
-                return [(50, 60, 40, 30)]
+    def frombuffer(self, data, dtype=None):
+        return data
 
-        class FakeCv2:
-            IMREAD_GRAYSCALE = 0
-            INTER_AREA = 3
 
-            def CascadeClassifier(self, path):
-                return FakeCascade(path)
+class YuNetFaceDetectorTest(unittest.TestCase):
+    def detector(self, cv2):
+        with mock.patch.dict(sys.modules, {"cv2": cv2, "numpy": FakeNumpy()}):
+            return YuNetFaceDetector()
 
-            def imdecode(self, _buffer, _mode):
-                return FakeImage(720, 1280)
+    def test_the_model_is_the_one_in_the_repo_and_runs_on_one_thread(self):
+        cv2 = FakeCv2(FakeYuNet(None))
 
-            def resize(self, _image, size, interpolation=None):
-                return FakeImage(size[1], size[0])
+        self.detector(cv2)
 
-        class FakeNumpy:
-            uint8 = object()
+        self.assertEqual(cv2.model_path, os.path.join(ROOT, "models", "face", "face_detection_yunet_2023mar.onnx"))
+        self.assertTrue(os.path.exists(cv2.model_path))
+        self.assertEqual(cv2.threads, 1)
 
-            def frombuffer(self, data, dtype=None):
-                return data
+    def test_a_model_that_will_not_load_reports_detector_unavailable(self):
+        with self.assertRaises(DetectorUnavailable) as context:
+            self.detector(FakeCv2(None))
 
-        with mock.patch.dict(
-            sys.modules, {"cv2": FakeCv2(), "numpy": FakeNumpy()}
-        ), mock.patch("robot_vision.os.path.exists", lambda _path: True):
-            detector = HaarFaceDetector()
-            faces, image_width, image_height = detector(b"jpeg")
+        self.assertIn("could not load the face model", str(context.exception))
 
-        self.assertEqual(detect_shapes, [(360, 640)])
+    def test_a_large_picture_is_made_small_for_the_detector_and_its_boxes_scaled_back(self):
+        # A row is the box, five points on the face, and the score.
+        yunet = FakeYuNet([[50.0, 60.0, 40.0, 30.0] + [0.0] * 10 + [0.9]])
+
+        faces, image_width, image_height = self.detector(FakeCv2(yunet))(b"jpeg")
+
+        self.assertEqual(yunet.detected, [((320, 180), (180, 320, 3))])
         self.assertEqual((image_width, image_height), (1280, 720))
-        self.assertEqual(faces, [(100, 120, 80, 60)])
+        self.assertEqual(faces, [(200, 240, 160, 120)])
 
-    def test_gray_frames_skip_jpeg_decode(self):
-        detect_shapes = []
+    def test_a_small_picture_is_left_as_it_is(self):
+        yunet = FakeYuNet([[10.0, 20.0, 30.0, 40.0] + [0.0] * 10 + [0.9]])
 
-        class FakeCascade:
-            def __init__(self, _path):
-                pass
+        faces, image_width, image_height = self.detector(FakeCv2(yunet, FakeImage(180, 320)))(b"jpeg")
 
-            def empty(self):
-                return False
-
-            def detectMultiScale(self, image, **_kwargs):
-                detect_shapes.append(image.shape)
-                return [(10, 20, 30, 40)]
-
-        class FakeCv2:
-            INTER_AREA = 3
-
-            def CascadeClassifier(self, path):
-                return FakeCascade(path)
-
-        class FakeBuffer:
-            def reshape(self, shape):
-                self.shape = shape
-                return self
-
-        class FakeNumpy:
-            uint8 = object()
-
-            def frombuffer(self, _data, dtype=None):
-                return FakeBuffer()
-
-        with mock.patch.dict(
-            sys.modules, {"cv2": FakeCv2(), "numpy": FakeNumpy()}
-        ), mock.patch("robot_vision.os.path.exists", lambda _path: True):
-            detector = HaarFaceDetector()
-            faces, image_width, image_height = detector(GrayFrame(b"\x00" * (320 * 180), 320, 180))
-
-        self.assertEqual(detect_shapes, [(180, 320)])
+        self.assertEqual(yunet.detected, [((320, 180), (180, 320, 3))])
         self.assertEqual((image_width, image_height), (320, 180))
         self.assertEqual(faces, [(10, 20, 30, 40)])
+
+    def test_a_picture_with_no_face_has_no_boxes(self):
+        self.assertEqual(self.detector(FakeCv2(FakeYuNet(None)))(b"jpeg"), ([], 1280, 720))
+
+    def test_a_jpeg_that_will_not_decode_is_a_fetch_error(self):
+        with self.assertRaises(CameraFetchError):
+            self.detector(FakeCv2(FakeYuNet(None), picture=None))(b"damaged")
 
 
 class VisionServiceTest(unittest.TestCase):
@@ -325,7 +284,7 @@ class VisionServiceTest(unittest.TestCase):
             service, published, fetched = make_service(config_path)
             sleep_seconds = service.tick()
 
-        self.assertEqual(fetched, ["http://camera/vision.gray"])
+        self.assertEqual(fetched, ["http://camera/snapshot.jpg"])
         self.assertEqual(len(published), 1)
         message = published[0]
         self.assertEqual(message["status"], "detecting")
@@ -395,14 +354,10 @@ class VisionServiceTest(unittest.TestCase):
         seen = {}
 
         class ConfigurableDetector:
-            detection_max_width = 640
-            haar_scale_factor = 1.1
-            haar_min_size = 24
+            detection_max_width = 320
 
             def __call__(self, _frame):
                 seen["detection_max_width"] = self.detection_max_width
-                seen["haar_scale_factor"] = self.haar_scale_factor
-                seen["haar_min_size"] = self.haar_min_size
                 return [], 1000, 800
 
         def factory():
@@ -416,8 +371,6 @@ class VisionServiceTest(unittest.TestCase):
                     "enabled": True,
                     "detection_rate_hz": 2.0,
                     "detection_max_width": 480,
-                    "haar_scale_factor": 1.2,
-                    "haar_min_size": 32,
                 },
             )
 
@@ -425,8 +378,6 @@ class VisionServiceTest(unittest.TestCase):
             service.tick()
 
         self.assertEqual(seen["detection_max_width"], 480)
-        self.assertEqual(seen["haar_scale_factor"], 1.2)
-        self.assertEqual(seen["haar_min_size"], 32)
 
     def test_camera_fetch_failure_publishes_camera_unavailable(self):
         def failing_fetch(_url):
@@ -464,7 +415,7 @@ class VisionServiceTest(unittest.TestCase):
             service, published, fetched = make_service(config_path, detector_factory=factory)
             service.tick()
 
-        self.assertEqual(fetched, ["http://camera/vision.gray"])
+        self.assertEqual(fetched, ["http://camera/snapshot.jpg"])
         self.assertEqual(len(published), 1)
         self.assertEqual(published[0]["status"], "camera_unavailable")
         self.assertEqual(published[0]["error"], "could not decode jpeg")

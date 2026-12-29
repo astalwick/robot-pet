@@ -32,36 +32,26 @@ class CameraDriverTest(unittest.TestCase):
 
     def run_until_unplugged(self, driver, *frames):
         self.capture.read.side_effect = [(True, frame) for frame in frames] + [(False, None)]
-        jpegs, grays = [], []
-        driver.start(jpegs.append, lambda *gray: grays.append(gray))
+        jpegs = []
+        driver.start(jpegs.append)
         driver._thread.join(timeout=2.0)
-        return jpegs, grays
+        return jpegs
 
-    def test_the_cameras_own_jpeg_is_passed_through_with_its_gray_pixels(self):
-        jpegs, grays = self.run_until_unplugged(CameraDriver(), self.jpeg)
+    def test_the_cameras_own_jpeg_is_passed_through(self):
+        jpegs = self.run_until_unplugged(CameraDriver(), self.jpeg)
 
         self.assertEqual(jpegs, [self.jpeg.tobytes()])
-        pixels, width, height = grays[0]
-        self.assertEqual((len(pixels), width, height), (24, 6, 4))
 
     def test_extra_frames_are_skipped(self):
-        jpegs, _ = self.run_until_unplugged(CameraDriver(fps=0.01), self.jpeg, self.jpeg, self.jpeg)
+        jpegs = self.run_until_unplugged(CameraDriver(fps=0.01), self.jpeg, self.jpeg, self.jpeg)
 
         self.assertEqual(len(jpegs), 1)
 
     def test_frames_are_skipped_while_the_exposure_settles(self):
         with mock.patch("drivers.camera.WARMUP_SECONDS", 60.0):
-            jpegs, grays = self.run_until_unplugged(CameraDriver(), self.jpeg, self.jpeg)
+            jpegs = self.run_until_unplugged(CameraDriver(), self.jpeg, self.jpeg)
 
-        self.assertEqual((jpegs, grays), ([], []))
-
-    def test_a_damaged_frame_is_skipped(self):
-        damaged = np.zeros((1, 10), np.uint8)
-
-        jpegs, grays = self.run_until_unplugged(CameraDriver(fps=1e9), damaged, self.jpeg)
-
-        self.assertEqual(len(jpegs), 1)
-        self.assertEqual(len(grays), 1)
+        self.assertEqual(jpegs, [])
 
     def test_an_unplugged_camera_is_released_and_no_longer_running(self):
         driver = CameraDriver()

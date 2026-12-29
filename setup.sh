@@ -76,7 +76,7 @@ sudo systemctl restart zramswap.service
 
 # Install base packages (idempotent - apt handles already-installed)
 echo "[2/17] Installing base packages..."
-sudo apt install -y git curl vim htop tmux python3-pip python3-venv python3-opencv opencv-data alsa-utils sox portaudio19-dev i2c-tools avahi-daemon python3-lgpio bluez
+sudo apt install -y git curl vim htop tmux python3-pip python3-venv python3-opencv alsa-utils sox portaudio19-dev i2c-tools avahi-daemon python3-lgpio bluez
 
 
 # Add user to dialout group for serial port access (idempotent)

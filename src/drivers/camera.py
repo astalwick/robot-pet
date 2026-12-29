@@ -39,14 +39,10 @@ class CameraDriver:
         self._thread: threading.Thread | None = None
         self._stopping = threading.Event()
 
-    def start(
-        self,
-        sink: Callable[[bytes], None],
-        vision_sink: Callable[[bytes, int, int], None] | None = None,
-    ) -> None:
-        """Open the camera and stream JPEGs to `sink` and grayscale pixels to `vision_sink`.
+    def start(self, sink: Callable[[bytes], None]) -> None:
+        """Open the camera and stream JPEGs to `sink`.
 
-        Both are called from the capture thread, so they must be thread-safe.
+        It is called from the capture thread, so it must be thread-safe.
         """
         try:
             import cv2
@@ -64,9 +60,7 @@ class CameraDriver:
         capture.set(cv2.CAP_PROP_CONVERT_RGB, 0)
 
         self._stopping.clear()
-        self._thread = threading.Thread(
-            target=self._stream, args=(capture, sink, vision_sink), name="camera-capture", daemon=True
-        )
+        self._thread = threading.Thread(target=self._stream, args=(capture, sink), name="camera-capture", daemon=True)
         self._thread.start()
 
     def is_running(self) -> bool:
@@ -81,14 +75,7 @@ class CameraDriver:
         self._thread.join()
         self._thread = None
 
-    def _stream(
-        self,
-        capture: Any,
-        sink: Callable[[bytes], None],
-        vision_sink: Callable[[bytes, int, int], None] | None,
-    ) -> None:
-        import cv2
-
+    def _stream(self, capture: Any, sink: Callable[[bytes], None]) -> None:
         next_frame_time = time.monotonic() + WARMUP_SECONDS
         try:
             while not self._stopping.is_set():
@@ -103,12 +90,6 @@ class CameraDriver:
                     continue
                 next_frame_time = max(next_frame_time + 1 / self.fps, now)
 
-                if vision_sink is not None:
-                    gray = cv2.imdecode(jpeg, cv2.IMREAD_GRAYSCALE)
-                    if gray is None:
-                        log.warning("skipping a damaged camera frame")
-                        continue
-                    vision_sink(gray.tobytes(), gray.shape[1], gray.shape[0])
                 sink(jpeg.tobytes())
         finally:
             capture.release()

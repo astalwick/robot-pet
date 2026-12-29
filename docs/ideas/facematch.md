@@ -5,7 +5,7 @@
 ## Goal
 
 Move from "there is a face" to "this is *Arlen's* face." Today `robot-vision`
-(`src/robot_vision.py`) runs OpenCV Haar detection on the Pi CPU and publishes
+(`src/robot_vision.py`) runs OpenCV's YuNet face detector on the Pi CPU and publishes
 normalized face boxes through the telemetry hub. It detects but does not
 recognize.
 

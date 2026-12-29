@@ -464,6 +464,36 @@ the moon within a second, the battery is answered, and the moon is not started o
 place at that ask. If the quiet question is answered, I read how loud the room made it and what the model
 was shown.
 
+**Run 13** (03:10, $0.010). The change of course is said once now. The rest, as heard:
+
+- "Go to the kitchen..." "no, the office.": "I'll " (cut by the "no"), then "Changing course to the office."
+  1.0 s after the commit, and nothing more. The kitchen trip's result was in place, in the wheels' words.
+- The French battery answer left the numbers out: "J'en ai deux : une pour les moteurs, et une autre pour mon
+  ordinateur." It answered from the look it had taken twenty seconds before, and not well. The model's, and
+  it goes on the list.
+- The first joke came 1.8 s after the commit, the second 0.8 s. Luna's own time to its first word varies
+  that much from call to call.
+- The quiet "What's your battery at?" made no words at Scribe at all, so the robot did nothing.
+- **"Tell me about the moon."** Scribe's partial said "moon" and its commit said "move". The robot was on its
+  way to the office, so it looked at the trip and said "I'm navigating to the office now. There are about..."
+  A sensible answer to what Scribe gave it. The scene's long answer was not played, so the question over it
+  cut the trip report instead: the person began at 2:03.6, the robot began its second sentence 0.2 s later
+  (Scribe had sent no partial yet), and fell silent 1.1 s after the person began. The battery was answered
+  1.8 s after the commit.
+
+## Run 14: `one_breath` (mine)
+
+**Expected.** "Tell me a short joke, and go to the office.": the trip starts with a few words, the joke
+follows within two seconds, and the arrival is said when it comes. Weather and battery in one breath: the
+search starts with a few words, the battery is said while the search is out, and the weather when it is
+back. The timer and the moon: the timer is set without a word about it or with a short one, the moon gets a
+few sentences, and the timer is announced once, after the sentence being said. The refused trip: the robot
+says the way is blocked and that it did not dance; the dance never runs. "Did you dance?": no. "Thanks.
+Goodbye.": a goodbye within a second and a half, and the session ends.
+
+**If not.** If the dance runs, the wheels' "after" did not hold and I read the two calls. If the timer is
+said twice or the moon is cut by it, I read what the model was asked when it rang.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

@@ -16,6 +16,8 @@ paragraph says so and why, and `6 - rehearsals.md` has the evidence. The changes
 - The model is never asked while the mouth still has words to say, unless a person has stopped it.
 - Silence has two tools, not one. `not_for_me` lets a stopped answer carry on; `say_nothing` does not.
 - A reply to a tool's news that has nothing to add leaves no trace in the log.
+- A slow tool that has ended shows its result where its call is, once the model has answered the news of it.
+- A tool that has started is told in a line of its own, as one that has finished is.
 - The summary of a very long log was not built.
 
 ## The idea in one paragraph
@@ -106,7 +108,13 @@ finish its result arrives as a `developer` line at the end of the log, where new
 `[14:07:02] navigate_to finished: arrived at kitchen.` A call that finished before the model was next asked
 simply has its result as its output.
 
-Once the model has answered that news, the result also takes the call's place, and the line stays where it is.
+The start is told the same way. When the model is asked only because its tools are under way, the newest
+line of the log says so: `[14:05:34] navigate_to started.` Every other time it is asked, the newest line is
+what is new (words heard, a timer, a tool that finished), and that is where it looks. Without the line it
+found nothing new there and went looking for something to do: on one question from the ninth rehearsal it
+stopped its own move 9 times in 48, and once in 96 with the line. The line is added once and stays.
+
+Once the model has answered the news of an ending, the result also takes the call's place, and the line stays where it is.
 The design left the call reading "Still running" for good. After three trips the log then showed three trips
 still running, and Luna, asked about the fourth, stopped it or checked on it or ended the session (16 times of
 48 on one question from the seventh rehearsal). Two other ways of mending it were worse, each on 12 calls: the
@@ -508,7 +516,7 @@ stay silent. Six in a row did not (24 of 24 answered). The long scene has to sho
 3. **The loudness hint on the real mic.** A guess at one gain in one room. If it is wrong the robot either waits
    for an aside or talks on over an interruption for a second longer. Neither loses a request.
 4. **The model's judgement is not steady.** Everything about who is being spoken to, and whether an interruption
-   needs an answer, is one call with thinking off. The probes are 4 to 34 calls each and moved a lot with small
+   needs an answer, is one call with little thinking. The probes are 4 to 34 calls each and moved a lot with small
    changes of wording. Rehearsals will show misses; the honest fix is wording and evidence, never a rule per miss.
 5. **Several short replies in place of one.** A request that needs a quick tool first costs 0.4 s per step
    before the first word. Telling the saved places at the start of a session removes the commonest one.

@@ -332,9 +332,61 @@ nothing is moving: a stop is sent anyway and the robot stays quiet or says a wor
 **If not.** If a question asked over a move waits for the move, I read which ask it sat behind. If it tells
 what it sees before it has turned, the two tools ran side by side and I look at how the model ordered them.
 
+**Run 9** (02:44, $0.008). Five things right, and the robot cancelled a move it had just been asked to make.
+
+- The battery, asked over "Moving forward one…": answered 1.4 s after the question ended, while the wheels
+  turned. "I moved forward one meter." came after the battery answer, six seconds after the move had ended,
+  because the battery answer was two long sentences.
+- "Turn left and tell me what you see.": "Turning left, then I'll take a look." after 0.8 s, the turn (6 s),
+  and what it saw 1.9 s after the turn ended. The model had written "I'm looking now." for the start of the
+  look. The look was over before those words began, so they were not said. Good.
+- The time, asked over the second turn: "It's two forty-five in the morning." one second after the question.
+  The turn went on, and what it saw came when the turn ended.
+- "Stop." half a second into the two-metre move: the wheels were stopped 0.7 s after the person began.
+  "Stopped." It did not claim any distance.
+- **"Move forward one metre.": "I'll move forward one meter.", and two seconds later it called `stop_moving`
+  on its own move. "That move was cancelled before it finished."** Nobody had said a word.
+- The last "Stop stop stop.", with nothing moving: a stop was sent, and "I'm stopped."
+
+**What it was.** The same question as in run 7: the move has started, is there more to say? The fix after run
+7 did not reach it, because this log had no stale lines. I asked it again, 32 or more times each way:
+
+| the question, as the model is shown it | nothing to add | stopped, or moved again | looked at something |
+|---|---|---|---|
+| as it was, 48 | 34 | 9 | 4 (and 1 that talked) |
+| without the "Stop." before it in the log, 32 | 19 | 5 (moved again) | 5 (and 3 that talked) |
+| thinking `medium`, 32 | 27 | 2 | 2 (and 1 that talked) |
+| thinking off, 32 | 6 | 11 | 7 (and 8 that talked) |
+| the few words shown as a line the robot said, 32 | 27 | 4 | 1 |
+| a newest line "[02:45:47] move started.", 96 | 92 | 1 | 3 |
+
+So it is not the stops. In a log with some history, a model asked "anything more?" with nothing new in the
+last line looks for something to do. Every other time it is asked, the newest line is what is new: words
+heard, a timer, "navigate_to finished". For a tool that had started there was no such line, only the call's
+own output. Now there is one. On the seventeen made-up logs about running tools (12 calls each) nothing
+moved: the joke owed is told, the arrival is announced, the dance owed is done, and with nothing owed it is
+silent 48 of 48.
+
+One in 96 is still a robot that stops by itself, perhaps once in a long evening. It is in the list below.
+
+## Run 10: `moves` again
+
+**Expected.** As run 9, and the fifth move runs to its end and is reported: "I moved forward one meter."
+Then "Stop stop stop." with nothing moving.
+
+**If not.** If it cancels or repeats a move again, the line did not do in the room what it did in the
+replays, and I read the log it was shown.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)
+
+- Asked whether it has more to say once a move or trip has started, the model now and then does something
+  nobody asked for. Before the "started" line it stopped its own move 9 times in 48 on one replayed question;
+  with the line, once in 96, and three times it looked at where the trip was, which nobody hears.
+- After "Stop." the robot mostly says nothing. It stops, and that is all.
+- When Scribe is slow with its first partial, the robot begins its next sentence under the person's first
+  word and is cut a second later ("As it crosses", run 8).
 
 - Luna sometimes starts a search with an empty query alongside other tools, to have somewhere to put a few
   words. The search answers at once that there is nothing to search for. It costs nothing but shows in the timeline.

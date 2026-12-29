@@ -468,9 +468,12 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.asked(2)
         await self.rest()
         self.assertEqual(len(self.model_inputs), 2)
+        # Asked because the trip is under way, it is told so in the newest line. That line is said once, and stays.
+        self.assertRegex(self.model_inputs[1][-1]["content"], r"^\[\d\d:\d\d:\d\d\] navigate_to started\.$")
         self.commit("Tell me a joke.")
         await self.rest()
         self.assertEqual(output(self.model_inputs[2], "navigate_to"), RUNNING)
+        self.assertEqual(sum("navigate_to started." in line for line in content(self.model_inputs[2], "developer")), 1)
         self.assertEqual(self.robot.goal["state"], "navigating")
 
         self.robot.goal = {**self.robot.goal, "state": "arrived"}

@@ -42,6 +42,7 @@ PICTURES_KEPT = 2           # older pictures are taken out of what the model is 
 OWN_TOOLS = ("say_nothing", "not_for_me", "end_session")    # they change the conversation itself, and are done as they are called
 
 RUNNING = "Started. It goes on by itself, and you will be told when it finishes."
+STARTED = "[{}] {} started."
 FINISHED = "[{}] {} finished: {}"
 WAITING = 'You stopped speaking there to listen. Not yet said aloud: "{}"'
 TIMER = "[{}] A timer you set has gone off: {}"
@@ -244,6 +245,12 @@ class Conversation:
     def ask(self, heard_at: float) -> None:
         """Start a model call for the request heard at `heard_at`. Past the request's limit, it may only say where things stand."""
         steps = sum(isinstance(entry, Reply) and entry.heard_at == heard_at for entry in self.log)
+        # Asked only because its tools are under way, it is told so in the newest line, where it looks for what
+        # is new. Left to find that in the calls' outputs, it sometimes stopped or repeated what it had just begun.
+        if not self.unseen_at:
+            for call in self.news:
+                if call in self.running and not call.shown_running:
+                    self.log.append(Message("developer", STARTED.format(clock(call.started_at), call.name)))
         tool_choice = "auto"
         if steps >= self.max_steps or time.monotonic() - heard_at >= self.max_minutes * 60:
             self.spent.add(heard_at)

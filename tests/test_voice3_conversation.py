@@ -718,6 +718,25 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([[part["type"] for part in views] for views in kept], [["input_text", "input_image"]] * 2)
         self.assertNotIn("views", output(self.model_inputs[3], "third"))
 
+    async def test_words_left_alone_in_the_middle_of_a_job_do_not_end_it(self):
+        thinking = asyncio.Event()      # the model is deciding the job's next step when the television speaks
+        self.scripts = [[call("wait", seconds=0)], [thinking], [call("not_for_me")], [sentence("All tidy.")]]
+        self.commit("Tidy up.")
+        await self.asked(2)
+        self.commit("He felt messed up.", quiet=True)
+        await self.rest()
+        self.assertEqual(len(self.model_inputs), 4)     # the step is asked about again, by itself
+        self.assertEqual(self.heard(), ["All tidy."])
+
+    async def test_a_job_from_before_a_stop_is_not_asked_about_again(self):
+        self.scripts = [[call("wait", seconds=30)], [call("say_nothing")], [call("say_nothing")]]
+        self.commit("Wait there.")
+        await self.asked(2)
+        self.commit("Stop.")
+        await self.rest()
+        self.assertIn("the person said stop", content(self.model_inputs[2], "developer")[-1])
+        self.assertEqual(len(self.model_inputs), 3)     # the stop was answered, and the wait that it ended is left at that
+
     # Stopping
 
     @unittest.skip("its result depends on how fast the machine is")

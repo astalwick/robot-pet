@@ -1,0 +1,11 @@
+# A job of several steps, with other people in the room talking as a step ends. The job goes on to its end.
+trip takes 15
+
+say Go to the kitchen and have a look around, then go to the office and have a look there, then come back to the living room and tell me what you saw.
+wait 5
+wait arrived
+
+aside He felt messed up when he needs to be cleaned up.
+wait 3
+aside Then the kid asks what's next to do.
+wait 65

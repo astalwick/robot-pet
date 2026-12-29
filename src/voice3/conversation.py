@@ -139,6 +139,7 @@ class Conversation:
         self.asked = (None, [])                     # those two as the call under way found them, to put back if it is dropped
         self.spent: set[float] = set()              # the requests that reached their limit
         self.running: list[Call] = []
+        self.stopped_at = 0.0                       # the person said stop then: work asked for before it is over
         # The person and the mouth.
         self.person_since: float | None = None      # the person is in the middle of saying something, since then
         self.person_heard = 0.0                     # when the ears last sent words of it
@@ -244,7 +245,8 @@ class Conversation:
     def stop(self, result: dict = STOPPED) -> None:
         """The person said stop. The wheels halt, the mouth falls silent, and what was being thought and done is dropped."""
         self.note("stop")
-        self.wheels.halt(time.monotonic())
+        self.stopped_at = time.monotonic()
+        self.wheels.halt(self.stopped_at)
         self.mouth.cut()
         if self.asking:
             self.asking.cancel()
@@ -361,6 +363,11 @@ class Conversation:
                 return
         self.error = "The model is not answering." if failed else None
         self.failures = 0
+        # An answer to someone's words is not the next step of the work under way. The tools that ended are still
+        # owed their own call, or "not for me" to the television would be the end of the job. A stop does end it.
+        if self.asked[0]:
+            owed = [call for call in self.asked[1] if call.ended_at and call.heard_at >= self.stopped_at]
+            self.news = [call for call in owed if call not in self.news] + self.news
         # It has answered the news that these tools ended, so from here on each shows its result where its call is.
         # Left showing as running for good, a row of old trips reads as wheels still turning.
         for call in self.asked[1]:

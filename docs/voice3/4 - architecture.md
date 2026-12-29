@@ -202,6 +202,14 @@ Four behaviours fall out of the rule:
 A reply that makes no call ends the loop until something happens. So do `say_nothing` and `not_for_me`:
 silence is a whole answer, and asking "what next?" after it would only invite words.
 
+**An answer to words is not the next step of a job.** A job is a chain: a tool ends, the model is asked, and
+its reply starts the next tool. When words arrive just as a tool ends, the model is asked about both at once,
+and it answers the words: `not_for_me` to the television, or a spoken answer to a question. That reply starts
+no tool, and the chain used to end there (on the robot, a tour of two rooms died on "Then the kid asks what's
+next to do", and the session went idle without a goodbye). So a reply to words leaves the tools that ended
+still owed, and the model is asked about them once more, by themselves. "Stop" is the exception: tools asked
+for before a stop are over, and are not asked about again.
+
 **Nothing to add leaves no trace.** When the model is asked about its tools (a trip has started, a look is
 still running) and answers only `say_nothing`, that reply is not kept in the log. Kept, a row of them taught
 the model that tool news is answered with silence, and it said nothing when the trip arrived (the third

@@ -1,0 +1,9 @@
+# A job of several steps, changed as a step ends. The new plan is followed, and the old one is not.
+trip takes 15
+
+say Go to the kitchen and have a look around, then go to the office and have a look there, then come back to the living room and tell me what you saw.
+wait 5
+wait arrived
+
+say Actually, skip the office. Just come back to the living room.
+wait 45

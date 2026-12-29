@@ -1,0 +1,10 @@
+# A job of many short steps, with no trip under way to keep it going, and other people talking through it.
+say Look to your left, then to your right, then behind you, then down at the floor, and tell me what you see each way.
+wait 3
+
+aside He felt messed up when he needs to be cleaned up.
+wait 2
+aside Then the kid asks what's next to do.
+wait 2
+aside I told her we would be there by six.
+wait 45

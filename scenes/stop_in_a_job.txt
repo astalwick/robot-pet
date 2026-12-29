@@ -1,0 +1,9 @@
+# A job of several steps, stopped as a step ends. Nothing more of it is done.
+trip takes 15
+
+say Go to the kitchen and have a look around, then go to the office and have a look there, then come back to the living room and tell me what you saw.
+wait 5
+wait arrived
+
+say Stop.
+wait 30

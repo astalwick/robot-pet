@@ -1,0 +1,6 @@
+# Someone else speaks straight after the request, before it is answered. The request is still done.
+trip takes 15
+
+say Go to the kitchen and tell me when you are there.
+aside Come on, dinner.
+wait 40

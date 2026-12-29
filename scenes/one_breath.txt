@@ -3,6 +3,14 @@
 trip takes 25
 search weather: In Longueuil today it is minus four degrees Celsius with light snow, and a west wind of fifteen kilometres an hour.
 
+# One job in two sentences. The second is being said as the first one's trip starts. The person is still
+# told that it started, and the way back is not forgotten.
+say Go to the office, look around, and tell me what you see. Then come back to the kitchen.
+wait arrived
+wait
+wait arrived
+wait
+
 # The joke should not wait for the office, and the office should not wait for the joke.
 say Tell me a short joke, and go to the office.
 wait arrived
@@ -15,13 +23,6 @@ wait
 # The timer rings in the middle of the answer, or just after it. It is said once, and the answer is not lost.
 say Set a timer for twenty seconds, and tell me about the moon.
 wait 30
-wait
-
-# One job in two sentences. The second is being said as the first one's trip starts. The person is still
-# told that it started, and the way back is not forgotten.
-say Go to the office, look around, and tell me what you see. Then come back to the kitchen.
-wait arrived
-wait arrived
 wait
 
 # The trip is refused. The dance hangs on it, so there is no dance, and the robot says so.

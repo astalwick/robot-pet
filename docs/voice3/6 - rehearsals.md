@@ -967,9 +967,10 @@ calls where one would do, already on the list. 7 is the price of trying a refuse
 
 Probes for this: $0.078 in 13 kept logs, outside the room's ledger.
 
-## Runs 23 to 25: the three fixes, heard
+## Runs 23 to 26: the three fixes, heard
 
-Three short scenes, one at a time, each for one fix. About two and a half cents together.
+Three short scenes, one at a time, each for one fix. About two and a half cents together. (Four runs
+and four cents in the end: `one_breath` was played twice.)
 
 ### Run 23: `one_breath`, with a job in two sentences
 
@@ -988,7 +989,74 @@ silent reply ended, or had been dropped earlier by something else. If the start 
 words, and then the model's own), the model is being shown the kept words as unsaid when it is asked next,
 and what it is shown is what I change. If the way back is forgotten, that is the model's, and I count it.
 
-### Run 24: `talk_over`
+**What happened.** $0.012, and the fix was not played, because the model did something else. To "Then come
+back to the kitchen." it called `navigate_to` the kitchen with `when: now`, saying "I'll look around, then
+head to the kitchen." That ended the office trip two seconds after it began. The robot drove to the kitchen,
+looked around there, and said "I'm in the kitchen now. I see a red circle and a blue square…". It never went
+to the office, and its own words show it meant to.
+
+The same moment put to Luna 24 times: `say_nothing` 8 (the case the fix is for), a sentence that it will
+look and then come back 6, `check_navigation` 3, the kitchen trip queued with `when: after` 3, the office
+trip started over 2 or 3, a look taken at once 1. Replacing the office with the kitchen, as in the run, at
+most 2. So what I heard was the rare branch, but only about half of the 24 are what a person would do. The
+model is shown the moment correctly (the trip as started, its words as not yet said, then the new
+sentence), and the description of `when` says what each value does. I have not found a cause in the engine,
+and it goes on the list as the model's.
+
+The scene had a fault of my making too. The new request left the robot in the kitchen, and the next one was
+the refused trip *to the kitchen* with a dance hanging on it. The model said "Looks like I'm already at the
+kitchen, and the trip was blocked", danced, and answered "Did you dance?" with "I did!". That is fair of it,
+and it spoiled what that part of the scene is there to show. The two-sentence job is now the scene's first
+request, so the refused trip is asked from the office again, as in runs 14 and 15.
+
+The rest, as heard: the joke was told on the way. The battery was answered while the weather was searched,
+and then "I'm still checking the weather." was said two seconds after the weather had come back (on the
+list already). Scribe heard "Longueuil" as "Mongolay", the model searched for that, got Longueuil's weather
+from the room, said it, and asked which place was meant. "I've arrived at the office." came twelve seconds
+after the arrival, behind all that. The timer was said once, after the moon.
+
+### Run 24: `one_breath` again, the two-sentence job first
+
+**Expected.** As written for run 23, in the new order: office and back first, then the joke on the way to
+the office, the weather with the battery, the timer with the moon, and the refused trip with no dance and
+"No" to "Did you dance?". About eight times in 24 the model answers the second sentence with silence, and
+then the trip's few words are heard when the person stops. Otherwise I hear one of the other branches and
+count it. About a cent and a quarter.
+
+**If not.** As written for run 23. If the dance is danced with the robot at the office, the fault is not
+the scene's.
+
+**What happened.** $0.013. The start was told, but again not by the fix: this time the model answered "Then
+come back to the kitchen." in words, one second after it: "I'm heading to the office first. I'll look around
+there, then come back to the kitchen." That is the best of the branches, and it is how a person would say
+it. The trip's own few words were dropped behind it, as the rule for an answer with words has it. Two runs
+of this moment, two branches, neither the silent one, so the kept words have been through their test and no
+rehearsal.
+
+At the office it looked and went back, and never said what it saw: "I've looked around; I'm coming back to
+the kitchen now." were the trip's few words, and the reply had no others. Asked again right after, it said
+nothing. The moment after the look, 16 times: what it saw is said 13 times and left out 3. The moment after
+that, 16 times: silence 10, and 6 say it after all. So about one time in eight "tell me what you see" goes
+unanswered. The model is shown what the person heard, word for word, and still lets it go. It was on the
+list from run 20 and stays, with a number.
+
+My scene was wrong again in a small way: `wait arrived` twice in a row does not wait for two arrivals, so
+the next request came six seconds into the trip back. That made a fair test of its own. "Tell me a short
+joke, and go to the office." was heard as "Tell me a short-" (silence, right) and "... joke and go to the
+office."; the robot turned round, told the joke on the way, and said "I'm heading back to the office now."
+On arriving it looked without being asked and said what it saw, nine seconds of it. The scene now waits
+for quiet between the two arrivals.
+
+The weather and the battery: this time the quick answer waited for the slow one. After "I'll check today's
+weather." the model said nothing, and the battery came fourteen seconds after the question, behind the
+weather. In run 23 it came after three, followed by an untrue "I'm still checking the weather." The same
+choice by the model gives both: say the quick thing now, or not.
+
+The timer was said once, a second after it rang, after fourteen seconds of moon and "Want another moon
+fact?". The refused trip: "I couldn't start the trip—the route to the kitchen is blocked, so I can't dance
+there yet.", and "Did you dance?" "No." The scene's fault of run 23 is gone.
+
+### Run 25: `talk_over`
 
 **Expected.** "Mm-hmm." six seconds into the rainbow changes nothing that is heard: the answer goes on to its
 end. When it is over the model is asked about the murmur and says nothing, whether or not the answer ended
@@ -999,7 +1067,7 @@ half a cent.
 order things sounded (the murmur fell while the model was still writing, the case I know is left), or it is
 and the model went on anyway, and then the order was not the whole cause.
 
-### Run 25: `moves`
+### Run 26: `moves`
 
 **Expected.** As run 20, but after "Stop." and "Stop stop stop." whatever the robot says of the move is true:
 that it stopped, or was cut short. Never that it did not start, when it had. In run 20 it said nothing after

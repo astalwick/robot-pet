@@ -13,7 +13,6 @@ from voice.camera_overlay import (
     annotate_snapshot,
     nearest_forward_clearance_m,
 )
-from voice.tools import forward_clearances, forward_sensors_sentence
 
 try:
     import cv2
@@ -44,50 +43,6 @@ class AngleToXTest(unittest.TestCase):
         right = angle_to_x(-20.0, 640)
         self.assertLess(left, center)
         self.assertGreater(right, center)
-
-
-class ForwardClearancesTest(unittest.TestCase):
-    def test_maps_forward_readings_to_left_center_right(self):
-        clearances = forward_clearances(
-            {
-                "ok": True,
-                "sensors": {
-                    "readings": [
-                        {"name": "front_left", "role": "forward", "clearance_m": 0.42, "ok": True},
-                        {"name": "front_center", "role": "forward", "clearance_m": 0.90, "ok": True},
-                        {"name": "front_right", "role": "forward", "ok": False},
-                    ]
-                },
-            }
-        )
-        self.assertEqual(clearances["left"], 0.42)
-        self.assertEqual(clearances["center"], 0.90)
-        self.assertIsNone(clearances["right"])
-
-    def test_no_forward_readings_gives_all_none(self):
-        self.assertEqual(
-            forward_clearances({"ok": True, "sensors": {"readings": []}}),
-            {"left": None, "center": None, "right": None},
-        )
-
-    def test_no_object_in_range_maps_to_infinity(self):
-        clearances = forward_clearances(
-            {
-                "ok": True,
-                "sensors": {
-                    "readings": [
-                        {"name": "front_right", "role": "forward", "status": "no_object_in_range"},
-                    ]
-                },
-            }
-        )
-        self.assertEqual(clearances["right"], math.inf)
-
-    def test_sentence_covers_all_reading_states(self):
-        self.assertEqual(
-            forward_sensors_sentence({"left": 0.42, "center": math.inf, "right": None}),
-            " Forward sensors: left 0.42 meters, center clear beyond range, right unavailable.",
-        )
 
 
 class NearestClearanceTest(unittest.TestCase):

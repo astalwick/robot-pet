@@ -1,4 +1,3 @@
-import asyncio
 import json
 import math
 import os
@@ -8,7 +7,6 @@ import tempfile
 import threading
 import time
 import unittest
-from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -39,7 +37,6 @@ from control.motion_intent import (
     MotionIntentExecutor,
     request_motion_intent,
 )
-from voice.assistant import VoiceState, stream_openai_words
 
 
 class MotionIntentExecutorTest(unittest.TestCase):
@@ -1120,135 +1117,6 @@ class MotionIntentClientErrorTest(unittest.TestCase):
                 server.close()
 
         self.assertEqual(result, {"ok": False, "error": "no_response"})
-
-
-class MotionToolDispatchTest(unittest.TestCase):
-    def test_motion_tool_calls_caller_and_feeds_result_back(self):
-        async def run():
-            calls: list[tuple[str, dict]] = []
-
-            def fake_caller(tool, **params):
-                calls.append((tool, params))
-                return {"ok": True, "result": "completed"}
-
-            class FakeResponses:
-                def __init__(self):
-                    self.requests: list[dict] = []
-
-                async def create(self, **kwargs):
-                    self.requests.append(kwargs)
-                    if len(self.requests) == 1:
-                        events = [
-                            SimpleNamespace(
-                                type="response.output_item.done",
-                                item=SimpleNamespace(
-                                    type="function_call",
-                                    name="express",
-                                    arguments='{"kind": "wiggle"}',
-                                    call_id="call_1",
-                                ),
-                            ),
-                            SimpleNamespace(
-                                type="response.completed",
-                                response=SimpleNamespace(id="resp_1"),
-                            ),
-                        ]
-                    else:
-                        events = [
-                            SimpleNamespace(type="response.output_text.delta", delta="Wiggled."),
-                            SimpleNamespace(
-                                type="response.completed",
-                                response=SimpleNamespace(id="resp_2"),
-                            ),
-                        ]
-
-                    async def stream():
-                        for event in events:
-                            yield event
-
-                    return stream()
-
-            fake_responses = FakeResponses()
-
-            chunks = [
-                chunk
-                async for chunk in stream_openai_words(
-                    [{"role": "user", "content": "Wiggle please"}],
-                    SimpleNamespace(responses=fake_responses),
-                    VoiceState("test-voice"),
-                    motion_intent_caller=fake_caller,
-                )
-            ]
-
-            self.assertEqual(calls, [("express", {"kind": "wiggle"})])
-            self.assertEqual(chunks, ["Wiggled."])
-            second_input = fake_responses.requests[1]["input"]
-            self.assertEqual(second_input[0]["type"], "function_call_output")
-            self.assertEqual(second_input[0]["call_id"], "call_1")
-            self.assertEqual(
-                json.loads(second_input[0]["output"]),
-                {"ok": True, "result": "completed"},
-            )
-
-        asyncio.run(run())
-
-    def test_motion_tool_with_no_caller_reports_motion_caller_missing(self):
-        async def run():
-            class FakeResponses:
-                def __init__(self):
-                    self.requests: list[dict] = []
-
-                async def create(self, **kwargs):
-                    self.requests.append(kwargs)
-                    if len(self.requests) == 1:
-                        events = [
-                            SimpleNamespace(
-                                type="response.output_item.done",
-                                item=SimpleNamespace(
-                                    type="function_call",
-                                    name="move",
-                                    call_id="call_x",
-                                ),
-                            ),
-                            SimpleNamespace(
-                                type="response.completed",
-                                response=SimpleNamespace(id="resp_1"),
-                            ),
-                        ]
-                    else:
-                        events = [
-                            SimpleNamespace(type="response.output_text.delta", delta="Sorry."),
-                            SimpleNamespace(
-                                type="response.completed",
-                                response=SimpleNamespace(id="resp_2"),
-                            ),
-                        ]
-
-                    async def stream():
-                        for event in events:
-                            yield event
-
-                    return stream()
-
-            fake_responses = FakeResponses()
-
-            chunks = [
-                chunk
-                async for chunk in stream_openai_words(
-                    [{"role": "user", "content": "Move forward"}],
-                    SimpleNamespace(responses=fake_responses),
-                    VoiceState("test-voice"),
-                )
-            ]
-
-            self.assertEqual(chunks, ["Sorry."])
-            second_input = fake_responses.requests[1]["input"]
-            self.assertEqual(
-                json.loads(second_input[0]["output"]),
-                {"ok": False, "error": "motion_caller_missing"},
-            )
-
-        asyncio.run(run())
 
 
 if __name__ == "__main__":

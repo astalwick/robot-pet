@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Play recorded speech to a voice engine, with the real providers and a fake robot, and time the answers.
+"""Play recorded speech to the voice engine, with the real providers and a fake robot, and time the answers.
 
-    .venv/bin/python scripts/voice_rehearsal.py --engine voice1
-    .venv/bin/python scripts/voice_rehearsal.py --engine voice2 [--scene judgment]
+    .venv/bin/python scripts/voice_rehearsal.py [--scene judgment]
 
 Keys come from the environment (ELEVENLABS_API_KEY, OPENAI_API_KEY). The speech
 is the synthetic WAVs that scripts/voice2_capture.py makes. The robot is the test
 sim's fake motion and nav sockets on temporary paths, so nothing here can move a
 wheel. The engine's settings are a copy of the Pi's:
 
-    ssh pi@robot-pi.local cat .config/robot-pet/voice.json > data/voice2-rehearsal/voice.json
+    ssh pi@robot-pi.local cat .config/robot-pet/voice2.json > data/voice2-rehearsal/voice.json
 
 Each run writes its events, a stereo WAV (the person on the left, the robot on
 the right) and a summary into its own folder under data/voice2-rehearsal/.
@@ -41,6 +40,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from openai import AsyncOpenAI
 
+from config.voice2 import load_voice2_config
 from voice.doa import DoATracker
 from voice.personality import load_personalities, lookup_personality
 from voice2_capture import SAMPLE_RATE, SPEECH_DIR, read_wav, speech_end_secs
@@ -209,68 +209,18 @@ async def finish_moves(robot):
 
 
 class Rehearsal:
-    def __init__(self, engine, config_path, folder):
-        self.engine = engine
+    def __init__(self, config_path, folder):
         self.config_path = config_path
         self.folder = folder
         self.room = Room()
         self.robot = FakeRobot()
-        self.status = {}
         self.events = []        # (loop time, what happened)
 
     def note(self, kind, **details):
         self.events.append((asyncio.get_running_loop().time(), {"kind": kind, **details}))
 
-    def on_status(self, update):
-        self.status.update(update)
-        for key in ("last_committed_transcript", "last_assistant_text", "last_error"):
-            if update.get(key):
-                self.note(key, text=update[key])
-
-    def on_event(self, event):
-        if event.get("type") != "audio_activity":
-            self.note(event["type"], **{key: value for key, value in event.items() if key not in ("type", "t")})
-
     def busy(self):
-        if self.engine == "voice2":
-            return self.session.busy()
-        return self.status.get("status") in ("thinking", "speaking") or bool(self.status.get("assistant_working"))
-
-    async def start_voice1(self):
-        from config.voice import load_voice_config
-        from control.motion_intent import MOTION_INTENT_CLIENT_TIMEOUT_SECONDS, request_motion_intent
-        from robot_nav import request_nav
-        from voice.session import VoiceSession
-
-        config = load_voice_config(str(self.config_path))
-        telemetry = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
-        jpeg = camera_jpeg()
-        motion_socket, nav_socket = self.robot.motion_socket, self.robot.nav_socket
-        self.session = VoiceSession(
-            config,
-            os.environ["ELEVENLABS_API_KEY"],
-            AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"]),
-            self.on_status,
-            audio=self.room,
-            event_callback=self.on_event,
-            motion_intent_caller=lambda tool, **params: request_motion_intent(
-                motion_socket, tool, timeout=MOTION_INTENT_CLIENT_TIMEOUT_SECONDS, **params
-            ),
-            nav_caller=lambda cmd, **params: request_nav(nav_socket, cmd, **params),
-            camera_snapshot_caller=lambda: jpeg,
-            robot_inspection_caller=lambda: {**telemetry, "time": time.time()},
-            personalities=load_personalities(),
-        )
-        self.session.set_personality(config.personality)
-        await self.session.start()
-        return config
-
-    async def start_voice2(self):
-        from config.voice2 import load_voice2_config
-
-        config = load_voice2_config(str(self.config_path))
-        self.session = Voice2Run(self, config)
-        return config
+        return self.session.busy()
 
     async def run(self, steps):
         loop = asyncio.get_running_loop()
@@ -280,7 +230,8 @@ class Rehearsal:
                 raise SystemExit(f"refusing a real robot socket: {path}")
         self.robot.sent = Noted(self.note)
         motors = asyncio.create_task(finish_moves(self.robot))
-        config = await (self.start_voice1() if self.engine == "voice1" else self.start_voice2())
+        config = load_voice2_config(str(self.config_path))
+        self.session = Voice2Run(self, config)
         while self.room.started is None:
             await asyncio.sleep(0.01)
         await asyncio.sleep(1.0)
@@ -311,8 +262,7 @@ class Rehearsal:
         speech_end = said_at + speech_end_secs(samples)
         self.note("said", name=name, speech_end=speech_end)
         result = {"name": name, "said_at": said_at, "speech_end": speech_end, "sent": len(self.robot.sent)}
-        if self.engine == "voice2":
-            result["record"] = len(self.session.conversation.record)
+        result["record"] = len(self.session.conversation.record)
         deadline = loop.time() + STEP_TIMEOUT_SECS
         if over:
             while not self.sounding_after(speech_end) and self.robot.move_end.done() and loop.time() < deadline:
@@ -465,7 +415,6 @@ def summarize(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--engine", choices=["voice1", "voice2"], required=True)
     parser.add_argument("--scene", choices=SCENES, default="baseline")
     parser.add_argument("--debug", action="store_true", help="report every callback that holds the event loop over 100 ms")
     parser.add_argument("--config", type=Path, default=REHEARSAL_DIR / "voice.json")
@@ -473,24 +422,22 @@ def main():
     args = parser.parse_args()
 
     steps = [step for step in SCENES[args.scene] if not args.prompts or (step[0] if isinstance(step, tuple) else step) in args.prompts]
-    folder = REHEARSAL_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.engine}-{args.scene}"
+    folder = REHEARSAL_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.scene}"
     folder.mkdir(parents=True)
-    rehearsal = Rehearsal(args.engine, args.config, folder)
+    rehearsal = Rehearsal(args.config, folder)
     config, results = asyncio.run(rehearsal.run(steps), debug=args.debug)
 
     started = rehearsal.room.started
     summary = {
-        "engine": args.engine,
         "model": config.openai_model,
         "personality": config.personality,
         "vad_silence_threshold_secs": config.vad_silence_threshold_secs,
         "measured_on": "this computer, not the Pi",
         **summarize(results),
         "results": results,
+        "left_behind": rehearsal.session.left_behind,
+        "usage": dataclasses.asdict(rehearsal.session.usage),
     }
-    if args.engine == "voice2":
-        summary |= {"left_behind": rehearsal.session.left_behind,
-                    "usage": dataclasses.asdict(rehearsal.session.usage)}
     (folder / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False, default=str) + "\n")
     (folder / "events.jsonl").write_text("".join(
         json.dumps({"at": round(at - started, 3), **event}, ensure_ascii=False, default=str) + "\n"

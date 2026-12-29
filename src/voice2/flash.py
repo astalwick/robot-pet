@@ -1,8 +1,7 @@
 """Flash: one line of text in, its PCM out, chunk by chunk as it arrives.
 
-The protocol and voice settings are Voice1's (voice/elevenlabs_io.py). One call
-is one line on its own connection. A call that ends with no audio raises, so
-the speaker records the line as failed instead of as heard.
+One call is one line on its own connection. A call that ends with no audio
+raises, so the speaker records the line as failed instead of as heard.
 """
 
 from __future__ import annotations

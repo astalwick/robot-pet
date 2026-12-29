@@ -365,10 +365,8 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("openai_model", keys)
         self.assertNotIn("personality", keys)
         self.assertIn("vad_silence_threshold_secs", keys)
-        self.assertIn("barge_in_enabled", keys)
-        self.assertIn("barge_in_min_rms", keys)
-        self.assertIn("barge_in_sustain_ms", keys)
-        self.assertNotIn("barge_in_playback_leakage_ratio", keys)
+        self.assertIn("mic_board_gain", keys)
+        self.assertNotIn("barge_in_enabled", keys)
         types = {field["key"]: field["type"] for field in payload["fields"]}
         self.assertEqual(types["wake_word_enabled"], "boolean")
         self.assertEqual(types["input_device"], "text")
@@ -376,21 +374,17 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(types["input_gain"], "number")
         self.assertEqual(types["output_gain"], "number")
         self.assertEqual(types["openai_model"], "select")
-        self.assertIn("enabled", payload["values"])
         self.assertIn("wake_word_enabled", payload["values"])
         self.assertIn("wake_threshold", payload["values"])
         self.assertIn("wake_rms_gate_min", payload["values"])
-        self.assertEqual(payload["values"]["wake_rms_gate_min"], 50)
+        self.assertEqual(payload["values"]["wake_rms_gate_min"], 250)
         self.assertIn("input_device", payload["values"])
         self.assertIn("openai_model", payload["values"])
         self.assertIn("vad_silence_threshold_secs", payload["values"])
         self.assertIn("personality", payload["values"])
-        self.assertIn("barge_in_enabled", payload["values"])
-        self.assertIn("barge_in_min_rms", payload["values"])
 
     async def test_post_config_voice_writes_file_to_disk(self):
         body = {
-            "enabled": True,
             "wake_word_enabled": True,
             "wake_threshold": 0.42,
             "wake_rms_gate_min": 80,
@@ -408,7 +402,6 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(payload["ok"])
         with open(self.voice_config_path) as file_obj:
             saved = json.load(file_obj)
-        self.assertTrue(saved["enabled"])
         self.assertTrue(saved["wake_word_enabled"])
         self.assertEqual(saved["wake_threshold"], 0.42)
         self.assertEqual(saved["wake_rms_gate_min"], 80)
@@ -423,7 +416,7 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
         with open(self.voice_config_path, "w") as file_obj:
             json.dump(
                 {
-                    "enabled": False,
+                    "wake_word_enabled": True,
                     "input_device": "hw:2,0",
                     "output_device": "plughw:2,0",
                     "capture_channel_index": 1,
@@ -442,75 +435,7 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
             saved = json.load(file_obj)
         self.assertEqual(saved["input_gain"], 1.5)
         self.assertEqual(saved["input_device"], "hw:2,0")
-        self.assertFalse(saved["enabled"])
-
-    async def test_post_config_voice_treats_wake_as_enabled_alias(self):
-        async with self.client.post("/config/voice", json={"wake_word_enabled": True}) as resp:
-            self.assertEqual(resp.status, 200)
-
-        with open(self.voice_config_path) as file_obj:
-            saved = json.load(file_obj)
-        self.assertTrue(saved["enabled"])
         self.assertTrue(saved["wake_word_enabled"])
-
-        async with self.client.post("/config/voice", json={"wake_word_enabled": False}) as resp:
-            self.assertEqual(resp.status, 200)
-
-        with open(self.voice_config_path) as file_obj:
-            saved = json.load(file_obj)
-        self.assertFalse(saved["enabled"])
-        self.assertFalse(saved["wake_word_enabled"])
-
-    def run_engine(self, engine):
-        """Telemetry says this engine is running."""
-        self.state.voice2_config_path = os.path.join(self.tmpdir.name, "voice2.json")
-        self.store.publish({"voice": {"engine": engine}})
-
-    async def test_voice_settings_are_the_running_engines(self):
-        for engine, path, other in (
-            ("voice2", "voice2.json", "voice.json"),
-            ("voice1", "voice.json", "voice2.json"),
-        ):
-            with self.subTest(engine):
-                self.run_engine(engine)
-                other_path = os.path.join(self.tmpdir.name, other)
-                before = open(other_path).read() if os.path.exists(other_path) else None
-                async with self.client.post("/config/voice", json={"wake_word_enabled": True, "output_gain": 0.6}) as resp:
-                    self.assertEqual(resp.status, 200)
-                async with self.client.get("/config/voice") as resp:
-                    payload = await resp.json()
-                self.assertEqual(payload["values"]["output_gain"], 0.6)
-                self.assertEqual("barge_in_enabled" in payload["values"], engine == "voice1")
-                self.assertTrue(json.load(open(os.path.join(self.tmpdir.name, path)))["wake_word_enabled"])
-                self.assertEqual(open(other_path).read() if os.path.exists(other_path) else None, before)
-                async with self.client.post("/config/voice", json={"enabled": False}) as resp:
-                    self.assertFalse((await resp.json())["values"]["wake_word_enabled"])
-
-    async def test_choosing_an_engine_writes_the_selector_and_restarts_voice(self):
-        self.state.voice_engine_path = os.path.join(self.tmpdir.name, "voice-engine")
-        done = subprocess.CompletedProcess([], 0, "", "")
-        with mock.patch("robot_web_dashboard.restart_robot_voice", return_value=done) as restart:
-            async with self.client.post("/voice/engine", json={"engine": "voice2"}) as resp:
-                self.assertEqual(resp.status, 200)
-        restart.assert_called_once()
-        self.assertEqual(open(self.state.voice_engine_path).read(), "voice2\n")
-
-    async def test_a_made_up_engine_changes_nothing(self):
-        self.state.voice_engine_path = os.path.join(self.tmpdir.name, "voice-engine")
-        with mock.patch("robot_web_dashboard.restart_robot_voice") as restart:
-            for body in ({"engine": "voice3"}, {}, ["voice2"]):
-                async with self.client.post("/voice/engine", json=body) as resp:
-                    self.assertEqual(resp.status, 400)
-        restart.assert_not_called()
-        self.assertFalse(os.path.exists(self.state.voice_engine_path))
-
-    async def test_a_failed_restart_is_reported(self):
-        self.state.voice_engine_path = os.path.join(self.tmpdir.name, "voice-engine")
-        failed = subprocess.CompletedProcess([], 1, "", "a password is required")
-        with mock.patch("robot_web_dashboard.restart_robot_voice", return_value=failed):
-            async with self.client.post("/voice/engine", json={"engine": "voice2"}) as resp:
-                self.assertEqual(resp.status, 500)
-                self.assertEqual((await resp.json())["error"], "a password is required")
 
     async def test_get_voice_personalities_lists_cards(self):
         async with self.client.get("/voice/personalities") as resp:
@@ -1096,14 +1021,6 @@ class DashboardJsTest(unittest.TestCase):
         self.assertIn("row('pi status'", self.telemetry_js)
         self.assertIn("history.pi_pack_voltage", self.telemetry_js)
 
-    def test_dashboard_exposes_barge_in_visibility_not_inline_editors(self):
-        self.assertNotIn("voiceToggleRow('barge-in'", self.voice_js)
-        self.assertNotIn("barge_in_min_rms", self.voice_js)
-        self.assertNotIn("barge_in_event", self.voice_js)
-        self.assertIn("barge_in_fired", self.voice_timeline_js)
-        self.assertIn("barge_in_considered", self.voice_timeline_js)
-        self.assertIn("echo_suppressed", self.voice_timeline_js)
-
     def test_voice_turn_stats_show_token_and_audio_timing(self):
         self.assertIn("case 'turn_first_token':", self.voice_turn_stats_js)
         self.assertIn("case 'assistant_start':", self.voice_turn_stats_js)
@@ -1157,11 +1074,9 @@ class DashboardJsTest(unittest.TestCase):
         self.assertIn("voiceTelemetryEnabled", self.voice_js)
         self.assertIn("voiceWantEnabled = !voiceWantEnabled", self.voice_js)
         self.assertIn("voiceUiPending", self.voice_js)
-        self.assertIn("{ enabled: true, wake_word_enabled: true }", self.voice_js)
-        self.assertIn("{ enabled: false, wake_word_enabled: false }", self.voice_js)
         self.assertIn("canControlSession", self.voice_js)
         self.assertNotIn("pending || stale", self.voice_js)
-        self.assertIn("configStore.voice.set(patch)", self.voice_js)
+        self.assertIn("configStore.voice.set({ wake_word_enabled: voiceWantEnabled })", self.voice_js)
         self.assertIn("configStore.voice.flush()", self.voice_js)
         self.assertNotIn("voicePersistWork", self.voice_js)
         self.assertNotIn("fetchVoiceValues", self.voice_js)

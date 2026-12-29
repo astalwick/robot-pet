@@ -90,7 +90,7 @@ def planned_services(paths: list[str]) -> set[str]:
             want("gamepad-teleop.service")
             want("robot-pi-battery.service")
         elif (
-            path in ("src/robot_voice.py", "src/robot_voice2.py", "src/robot_voice_start.py", "config/shared_robot_guidance.md")
+            path == "src/robot_voice2.py"
             or path.startswith(("src/voice/", "src/voice2/", "config/personality/"))
             or (path.startswith("config/") and path.endswith("_system_prompt.md"))
         ):
@@ -210,15 +210,14 @@ class TestRedeployRobot(unittest.TestCase):
 
     def test_voice_paths_restart_voice_only(self):
         body = SCRIPT.read_text()
-        for path in ("src/voice/assistant.py", "src/voice2/chain.py", "src/robot_voice2.py", "src/robot_voice_start.py"):
+        for path in ("src/voice/wakeword.py", "src/voice2/chain.py", "src/robot_voice2.py"):
             self.assertEqual(planned_services([path]), {"robot-voice.service"})
-        for pattern in ("src/voice2/*", "src/robot_voice2.py", "src/robot_voice_start.py"):
+        for pattern in ("src/voice2/*", "src/robot_voice2.py"):
             self.assertIn(pattern, body)
 
     def test_prompt_files_restart_voice(self):
-        # The voice reads its prompts and personality cards once, at startup.
-        for path in ("config/operational_system_prompt.md", "config/agent_system_prompt.md",
-                     "config/shared_robot_guidance.md", "config/personality/toki.md"):
+        # The voice reads its prompt and personality cards once, at startup.
+        for path in ("config/voice2_system_prompt.md", "config/personality/toki.md"):
             self.assertEqual(planned_services([path]), {"robot-voice.service"})
 
     def test_control_paths_restart_voice_for_calibration_constants(self):
@@ -234,7 +233,7 @@ class TestRedeployRobot(unittest.TestCase):
         self.assertIn("robot-nav-bridge.service", services)  # the footprint sizes the keepout mask
 
     def test_config_paths_restart_dashboard_too(self):
-        services = planned_services(["src/config/voice.py"])
+        services = planned_services(["src/config/voice2.py"])
         self.assertIn("robot-web-dashboard.service", services)
         self.assertIn("robot-voice.service", services)
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from config.voice import DEFAULT_OPENAI_MODEL
+from config.voice2 import DEFAULT_OPENAI_MODEL
 from voice2.flash import ELEVEN_FLASH_MODEL
 from voice2.scribe import SCRIBE_MODEL
 

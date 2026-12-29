@@ -13,7 +13,8 @@ from PIL import Image
 
 import robot_nav
 from config.localization import LocalizationSettings
-from robot_nav import NavSocketServer, request_nav
+from robot_nav import NavSocketServer
+from telemetry.socket_client import send_voice_command
 
 
 class NavConfigTest(unittest.TestCase):
@@ -474,7 +475,7 @@ class NavSocketServerTest(unittest.TestCase):
         return {"ok": True, "cmd": request["cmd"]}
 
     def test_round_trip(self):
-        reply = request_nav(self.socket_path, "save_map", name="main")
+        reply = send_voice_command(self.socket_path, {"cmd": "save_map", "name": "main"})
 
         self.assertEqual(reply, {"ok": True, "cmd": "save_map"})
         self.assertEqual(self.requests, [{"cmd": "save_map", "name": "main"}])
@@ -490,10 +491,6 @@ class NavSocketServerTest(unittest.TestCase):
         self.assertEqual(json.loads(reply), {"ok": False, "error": "bad_request"})
         self.assertEqual(self.requests, [])
 
-    def test_unreachable_socket_returns_an_error_dict(self):
-        reply = request_nav(os.path.join(self.tmpdir.name, "nope.sock"), "nav_status")
-
-        self.assertEqual(reply, {"ok": False, "error": "nav_socket_unavailable"})
 
 
 if __name__ == "__main__":

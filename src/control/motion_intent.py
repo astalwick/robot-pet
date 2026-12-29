@@ -569,7 +569,7 @@ class MotionIntentBridge:
     A request may say when the person asked for it, as `heard_at` on this
     machine's monotonic clock. A tagged request heard at or before the latest
     stop is refused, so a move asked for just before "stop" cannot start after
-    it. Requests without `heard_at` (the dashboard, Voice1) work as before.
+    it. Requests without `heard_at` (the dashboard) work as before.
     """
 
     INTENT_MAX_SECONDS = MOTION_INTENT_REPLY_TIMEOUT_SECONDS

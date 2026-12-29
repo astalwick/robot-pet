@@ -275,12 +275,8 @@ main {
 .turn-stat-row {
   white-space: pre;
   line-height: 1.25;
+  color: var(--text-dim);
 }
-
-.turn-stat-kept { color: #4ade80; }
-.turn-stat-replaced { color: #f87171; }
-.turn-stat-absent { color: var(--text-dim); }
-.turn-stat-cancelled { color: var(--text-dim); }
 
 .turn-stat-separator {
   color: var(--text-dim);
@@ -441,11 +437,7 @@ main {
 }
 
 .swatch-mic { background: var(--accent); }
-.swatch-playback { background: #c084fc; }
-.swatch-threshold { background: var(--warn); }
 .swatch-scribe-rms { background: #fb923c; }
-.swatch-scribe-send { background: #fb923c; }
-.swatch-barge-gate { background: var(--ok); }
 
 #voice-timeline-canvas-wrap {
   position: relative;

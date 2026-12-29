@@ -33,7 +33,6 @@ FOCUSED_SPEECH_SECONDS = 1.0    # the angle goes on moving for about this long a
 # before the tool ran. Still short enough to reject a speaker who spoke once and
 # walked away.
 STABLE_CACHE_MAX_AGE_SECONDS = 10.0
-ALREADY_FACING_TOLERANCE_DEGREES = 15
 
 
 def circular_distance(a: float, b: float) -> float:

@@ -46,7 +46,7 @@ src/
 ├── robot_vision.py       # Face detection on camera snapshots
 ├── robot_eyes.py         # Passes commands to the ESP32 that draws the eyes
 ├── robot_head.py         # Owns the head's servos; moves them for the gamepad and the voice
-├── robot_voice.py        # Voice assistant
+├── robot_voice2.py       # Voice assistant
 ├── robot_web_dashboard.py # Browser dashboard
 ├── robot_dashboard.py    # SSH Textual dashboard
 └── web_dashboard_static/ # HTML/CSS/JS for the browser dashboard (no build step)

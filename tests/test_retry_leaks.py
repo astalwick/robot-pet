@@ -13,8 +13,6 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from drivers.respeaker import MIC_BLOCKSIZE
-from voice.elevenlabs_io import stream_audio_to_scribe
-from voice.usage import UsageTotals
 from voice.wakeword import WakeWordDetector
 from voice2 import scribe
 
@@ -88,16 +86,11 @@ class ScribeTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait([task])
         self.assertTrue(socket.closed)
 
-    async def test_voice2_closes_a_socket_that_did_not_finish_opening(self):
+    async def test_a_socket_that_did_not_finish_opening_is_closed(self):
         for socket in (FakeSocket("junk"), FakeSocket()):
             with self.subTest(message=socket.message):
                 await self.run_then_cancel(scribe.connect("wss://scribe", "key", asyncio.Queue()), socket)
 
-    async def test_voice1_closes_a_socket_that_did_not_finish_opening(self):
-        for socket in (FakeSocket("junk"), FakeSocket()):
-            with self.subTest(message=socket.message):
-                listening = stream_audio_to_scribe(microphone(), asyncio.Queue(), "key", usage=UsageTotals())
-                await self.run_then_cancel(listening, socket)
 
 
 if __name__ == "__main__":

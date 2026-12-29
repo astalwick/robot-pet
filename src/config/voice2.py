@@ -1,34 +1,26 @@
-"""Persistent config for Voice2. Its own file, seeded once from Voice1's.
-
-Voice2 never writes voice.json. The fields are the ones Voice2 uses; Voice1's
-barge-in and echo settings have no meaning here and are left behind.
-"""
+"""Persistent config for Voice2, the robot's voice service."""
 
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, fields
+import os
+import tempfile
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from config.voice import (
-    DEFAULT_OPENAI_MODEL,
-    DEFAULT_SESSION_END_CHIME_PATH,
-    DEFAULT_WAKE_CHIME_PATH,
-    DEFAULT_WAKE_MODEL_PATH,
-    MAX_AUDIO_GAIN,
-    MIN_AUDIO_GAIN,
-    OPENAI_MODEL_CHOICES,
-    VOICE_FIELDS,
-    VoiceConfigError,
-    clamp,
-    load_voice_config,
-    optional_string,
-    save_voice_config,
-)
-
 DEFAULT_CONFIG_PATH = "/home/pi/.config/robot-pet/voice2.json"
-VOICE1_CONFIG_PATH = "/home/pi/.config/robot-pet/voice.json"
+DEFAULT_WAKE_MODEL_PATH = "/home/pi/robot-pet/models/wake/Hey_Bloop.onnx"
+DEFAULT_WAKE_CHIME_PATH = "/home/pi/robot-pet/assets/audio/wake_chime.wav"
+DEFAULT_SESSION_END_CHIME_PATH = "/home/pi/robot-pet/assets/audio/session_end_chime.wav"
+DEFAULT_OPENAI_MODEL = "gpt-6-luna"
+OPENAI_MODEL_CHOICES = ("gpt-6-luna", "gpt-6.1-terra", "gpt-5.6-luna", "gpt-5.4-mini", "gpt-5.5")
+MIN_AUDIO_GAIN = 0.0
+MAX_AUDIO_GAIN = 3.0
+
+
+class VoiceConfigError(ValueError):
+    """Raised when a voice config file exists but cannot be used."""
 
 
 @dataclass(frozen=True)
@@ -61,7 +53,7 @@ class Voice2Config:
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "Voice2Config":
-        """Unknown keys are ignored, so Voice1's file seeds this one as it is."""
+        """Unknown keys are ignored."""
         defaults = cls()
         config = cls(
             input_device=str(values.get("input_device", defaults.input_device)),
@@ -125,7 +117,17 @@ class Voice2Config:
         return asdict(self)
 
 
-# The dashboard's fields for Voice2: Voice1's list, without the settings Voice2 does not have, and its own.
+def clamp(value: float, minimum: float, maximum: float) -> float:
+    return max(minimum, min(maximum, value))
+
+
+def optional_string(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 VOICE2_FIELDS = (
     {
         "key": "mic_board_gain",
@@ -136,7 +138,115 @@ VOICE2_FIELDS = (
         "max": 50,
         "step": 1,
     },
-    *(field for field in VOICE_FIELDS if field["key"] in {f.name for f in fields(Voice2Config)}),
+    {
+        "key": "wake_word_enabled",
+        "label": "Voice on",
+        "type": "boolean",
+        "help": "Hey Bloop wakes the assistant. Talk now starts active listening.",
+    },
+    {
+        "key": "session_idle_secs",
+        "label": "Session idle (s)",
+        "type": "number",
+        "help": "0 disables. After user and robot speech are quiet, return to wake listening.",
+        "min": 0.0,
+        "max": 600.0,
+        "step": 5.0,
+    },
+    {
+        "key": "wake_threshold",
+        "label": "Wake threshold",
+        "type": "number",
+        "help": "0.0 .. 1.0 openWakeWord score to fire",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+    },
+    {
+        "key": "wake_rms_gate_min",
+        "label": "Wake RMS gate",
+        "type": "number",
+        "help": "Skip wake-word inference when mic RMS is below this. 0 disables the gate.",
+        "min": 0,
+        "max": 5000,
+        "step": 10,
+    },
+    {
+        "key": "wake_debounce_secs",
+        "label": "Wake debounce (s)",
+        "type": "number",
+        "help": "0.0 .. 10.0 minimum seconds between wake chimes",
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.5,
+    },
+    {
+        "key": "wake_word_model_path",
+        "label": "Wake model path",
+        "type": "text",
+        "help": "ONNX model on the Pi, e.g. /home/pi/robot-pet/models/wake/Hey_Bloop.onnx",
+    },
+    {
+        "key": "wake_chime_path",
+        "label": "Wake chime path",
+        "type": "text",
+        "help": "16 kHz mono WAV played on wake",
+    },
+    {
+        "key": "input_device",
+        "label": "Input device",
+        "type": "text",
+        "help": "ALSA capture device, e.g. hw:0,0",
+    },
+    {
+        "key": "output_device",
+        "label": "Output device",
+        "type": "text",
+        "help": "ALSA playback device, e.g. plughw:0,0",
+    },
+    {
+        "key": "capture_channel_index",
+        "label": "Capture channel",
+        "type": "number",
+        "help": "0 .. 5",
+        "min": 0,
+        "max": 5,
+        "step": 1,
+    },
+    {
+        "key": "input_gain",
+        "label": "Mic gain",
+        "type": "number",
+        "help": "0.0 mute, 1.0 normal, up to 3.0",
+        "min": 0.0,
+        "max": 3.0,
+        "step": 0.1,
+    },
+    {
+        "key": "output_gain",
+        "label": "Speaker volume",
+        "type": "number",
+        "help": "0.0 mute, 1.0 normal, up to 3.0",
+        "min": 0.0,
+        "max": 3.0,
+        "step": 0.1,
+    },
+    {
+        "key": "openai_model",
+        "label": "OpenAI model",
+        "type": "select",
+        "options": list(OPENAI_MODEL_CHOICES),
+        "help": "Conversation model. Requests use reasoning effort none.",
+    },
+    {
+        "key": "vad_silence_threshold_secs",
+        "label": "VAD silence (s)",
+        "type": "number",
+        "help": "0.5 .. 2.0 seconds of silence before Scribe commits an utterance",
+        "min": 0.5,
+        "max": 2.0,
+        "step": 0.1,
+    },
     {
         "key": "max_steps",
         "label": "Max steps",
@@ -170,19 +280,6 @@ VOICE2_FIELDS = (
 )
 
 
-def seed_voice2_config(path: str = DEFAULT_CONFIG_PATH, voice1_path: str = VOICE1_CONFIG_PATH) -> None:
-    """On Voice2's first start, take Voice1's settings, but not its mic channel or wake gate. Voice1's file is only read."""
-    if Path(path).exists():
-        return
-    voice1 = load_voice_config(voice1_path)
-    values = voice1.to_dict() | {
-        "wake_word_enabled": voice1.enabled and voice1.wake_word_enabled,
-        "capture_channel_index": Voice2Config.capture_channel_index,
-        "wake_rms_gate_min": Voice2Config.wake_rms_gate_min,
-    }
-    save_voice2_config(Voice2Config.from_dict(values), path)
-
-
 def load_voice2_config(path: str = DEFAULT_CONFIG_PATH) -> Voice2Config:
     config_path = Path(path)
     try:
@@ -202,4 +299,17 @@ def load_voice2_config(path: str = DEFAULT_CONFIG_PATH) -> Voice2Config:
 
 
 def save_voice2_config(config: Voice2Config, path: str = DEFAULT_CONFIG_PATH) -> None:
-    save_voice_config(config, path)    # the same atomic write; it only needs to_dict()
+    config_path = Path(path)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(config.to_dict(), indent=2, sort_keys=True) + "\n"
+
+    with tempfile.NamedTemporaryFile(
+        "w",
+        dir=config_path.parent,
+        prefix=f".{config_path.name}.",
+        delete=False,
+    ) as file_obj:
+        file_obj.write(data)
+        temp_name = file_obj.name
+
+    os.replace(temp_name, config_path)

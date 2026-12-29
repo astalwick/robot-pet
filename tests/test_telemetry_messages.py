@@ -312,8 +312,6 @@ class TelemetryMessagesTest(unittest.TestCase):
             last_committed_transcript="what is your name",
             last_assistant_text="I am Bloop.",
             last_error=None,
-            barge_in_event_count=2,
-            barge_in_last_event="commit: explicit_interrupt",
             now=2000.0,
         )
 
@@ -334,13 +332,6 @@ class TelemetryMessagesTest(unittest.TestCase):
         self.assertEqual(message["last_committed_transcript"], "what is your name")
         self.assertEqual(message["last_assistant_text"], "I am Bloop.")
         self.assertIsNone(message["last_error"])
-        self.assertEqual(message["barge_in_event_count"], 2)
-        self.assertEqual(message["barge_in_last_event"], "commit: explicit_interrupt")
-
-    def test_voice_update_names_the_engine_and_voice1_is_the_default(self):
-        audio = dict(input_device="hw:0,0", output_device="plughw:0,0", sample_rate=16000, capture_channels=6, capture_channel_index=1)
-        self.assertEqual(voice_update(enabled=True, status="listening", **audio)["engine"], "voice1")
-        self.assertEqual(voice_update(enabled=True, status="listening", engine="voice2", **audio)["engine"], "voice2")
 
     def test_voice_update_omits_doa_when_absent_and_carries_it_when_present(self):
         without_doa = voice_update(
@@ -366,39 +357,6 @@ class TelemetryMessagesTest(unittest.TestCase):
         )
         self.assertEqual(with_doa["doa"]["relative_degrees"], 90)
         self.assertTrue(with_doa["doa"]["fresh"])
-
-    def test_voice_update_omits_scribe_fields_when_absent_and_carries_them_when_present(self):
-        without_scribe = voice_update(
-            enabled=True,
-            status="listening",
-            input_device="hw:0,0",
-            output_device="plughw:0,0",
-            sample_rate=16000,
-            capture_channels=6,
-            capture_channel_index=1,
-        )
-        self.assertNotIn("scribe_state", without_scribe)
-        self.assertNotIn("scribe_open_count", without_scribe)
-        self.assertNotIn("scribe_last_error", without_scribe)
-        self.assertNotIn("false_starts", without_scribe)
-
-        with_scribe = voice_update(
-            enabled=True,
-            status="listening",
-            input_device="hw:0,0",
-            output_device="plughw:0,0",
-            sample_rate=16000,
-            capture_channels=6,
-            capture_channel_index=1,
-            scribe_state="uploading",
-            scribe_open_count=3,
-            scribe_last_error="boom",
-            false_starts=2,
-        )
-        self.assertEqual(with_scribe["scribe_state"], "uploading")
-        self.assertEqual(with_scribe["scribe_open_count"], 3)
-        self.assertEqual(with_scribe["scribe_last_error"], "boom")
-        self.assertEqual(with_scribe["false_starts"], 2)
 
     def test_robot_motion_update_uses_its_own_source(self):
         message = robot_motion_update(

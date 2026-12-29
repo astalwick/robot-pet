@@ -536,16 +536,6 @@ def voice_update(
     last_committed_transcript: str | None = None,
     last_assistant_text: str | None = None,
     last_error: str | None = None,
-    barge_in_enabled: bool | None = None,
-    barge_in_min_rms: int | None = None,
-    barge_in_sustain_ms: int | None = None,
-    barge_in_threshold_rms: int | None = None,
-    barge_in_mic_rms: int | None = None,
-    barge_in_playback_rms: int | None = None,
-    barge_in_gate_open: bool | None = None,
-    barge_in_last_reason: str | None = None,
-    barge_in_event_count: int | None = None,
-    barge_in_last_event: str | None = None,
     wake_word_enabled: bool | None = None,
     wake_threshold: float | None = None,
     wake_last_score: float | None = None,
@@ -555,19 +545,13 @@ def voice_update(
     doa: dict[str, Any] | None = None,
     timeline: dict[str, Any] | None = None,
     cost: dict[str, Any] | None = None,
-    scribe_state: str | None = None,
-    scribe_open_count: int | None = None,
-    scribe_last_error: str | None = None,
-    false_starts: int | None = None,
     faces_wanted: bool = False,
-    engine: str = "voice1",
     now: float | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "type": "source_update",
         "source": "voice",
         "time": now if now is not None else time.time(),
-        "engine": engine,
         "enabled": enabled,
         "status": status,
         "input_device": input_device,
@@ -584,26 +568,6 @@ def voice_update(
         "last_error": last_error,
         "faces_wanted": faces_wanted,   # robot-vision looks for faces while this is true, even with its own switch off
     }
-    if barge_in_enabled is not None:
-        payload["barge_in_enabled"] = barge_in_enabled
-    if barge_in_min_rms is not None:
-        payload["barge_in_min_rms"] = barge_in_min_rms
-    if barge_in_sustain_ms is not None:
-        payload["barge_in_sustain_ms"] = barge_in_sustain_ms
-    if barge_in_threshold_rms is not None:
-        payload["barge_in_threshold_rms"] = barge_in_threshold_rms
-    if barge_in_mic_rms is not None:
-        payload["barge_in_mic_rms"] = barge_in_mic_rms
-    if barge_in_playback_rms is not None:
-        payload["barge_in_playback_rms"] = barge_in_playback_rms
-    if barge_in_gate_open is not None:
-        payload["barge_in_gate_open"] = barge_in_gate_open
-    if barge_in_last_reason is not None:
-        payload["barge_in_last_reason"] = barge_in_last_reason
-    if barge_in_event_count is not None:
-        payload["barge_in_event_count"] = barge_in_event_count
-    if barge_in_last_event is not None:
-        payload["barge_in_last_event"] = barge_in_last_event
     if wake_word_enabled is not None:
         payload["wake_word_enabled"] = wake_word_enabled
     if wake_threshold is not None:
@@ -622,14 +586,6 @@ def voice_update(
         payload["timeline"] = timeline
     if cost is not None:
         payload["cost"] = cost
-    if scribe_state is not None:
-        payload["scribe_state"] = scribe_state
-    if scribe_open_count is not None:
-        payload["scribe_open_count"] = scribe_open_count
-    if scribe_last_error is not None:
-        payload["scribe_last_error"] = scribe_last_error
-    if false_starts is not None:
-        payload["false_starts"] = false_starts
     return payload
 
 

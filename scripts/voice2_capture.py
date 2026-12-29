@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEECH_DIR = ROOT / "data" / "voice2-speech"
 FIXTURES_DIR = ROOT / "tests" / "fixtures" / "voice2"
 SAMPLE_RATE = 16000
-CHUNK_SAMPLES = 1280        # the mic block size Voice1 sends to Scribe
+CHUNK_SAMPLES = 1280        # the mic block size sent to Scribe
 
 # Stock ElevenLabs voices. None of them is a robot personality's voice.
 PERSON_VOICE = "JBFqnCBsd6RMkjVDRZzb"

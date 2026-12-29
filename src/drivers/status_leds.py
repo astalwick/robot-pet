@@ -2,7 +2,7 @@
 
 Temporary wiring — likely replaced by charlieplexing or a shift register
 later. To remove: delete this file and the two `self.leds` lines in
-robot_voice.py.
+robot_voice2.py.
 
 - GPIO 17: voice subsystem on (wake word armed / dashboard "Voice On")
 - GPIO 22: sending audio to STT or waiting on a transcript

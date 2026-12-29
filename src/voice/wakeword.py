@@ -10,13 +10,20 @@ from pathlib import Path
 import numpy as np
 
 from drivers.respeaker import MIC_BLOCKSIZE
-from voice.turn_policy import pcm16_rms
 
 FRAME_SAMPLES = MIC_BLOCKSIZE
 RMS_GATE_PREROLL_FRAMES = 6
 RMS_GATE_HANGOVER_FRAMES = 9
 MODEL_PRIME_FRAMES = 5
 SPEECH_FRAMES = 12           # the wake word is somewhere in the last second before it fires
+
+
+def pcm16_rms(chunk: bytes) -> int:
+    samples = np.frombuffer(chunk, dtype=np.int16)
+    if samples.size == 0:
+        return 0
+    return int(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
+
 
 def ensure_feature_models() -> None:
     import openwakeword

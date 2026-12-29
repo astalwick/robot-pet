@@ -4,12 +4,9 @@ Two promises to the conversation: never an empty partial or commit, and every
 run of partials ends in a commit or a lost_input, so the speaker is never held
 forever.
 
-The hearing settings are Voice1's (voice/elevenlabs_io.py), unchanged: the
-upload gate, the pre-roll, the silent tail and Scribe's VAD settings. How the
-connection lives is simpler. One connection is opened when the session starts
-and kept, so it is warm when the person speaks. It is replaced only when it
-drops or loses the person's words, and audio heard while a new one opens is
-kept and sent, not dropped.
+One connection is opened when the session starts and kept, so it is warm when
+the person speaks. It is replaced only when it drops or loses the person's
+words, and audio heard while a new one opens is kept and sent, not dropped.
 """
 
 from __future__ import annotations
@@ -41,7 +38,7 @@ GATE_HOLD_SECS = 1.0        # the gate stays open this long after the last loud 
 PREROLL_SECS = 0.5          # audio from just before the gate opened, so the first word is not clipped
 TAIL_SECS = 1.2             # silence sent after the gate closes, so Scribe's VAD hears the end and commits
 TALK_OVER_RMS_MIN = 150     # words count as loud, enough to talk over the robot, when the mic stayed above this
-TALK_OVER_SECS = 0.35       # for this long. Both are Voice1's barge-in settings.
+TALK_OVER_SECS = 0.35       # for this long.
 LOUD_FOR_SECS = 2.0         # Scribe's words trail the sound, so they count as loud for this long after it
 LOST_INPUT_SECS = 3.0       # a partial followed by nothing from Scribe for this long is lost
 BACKLOG_SECS = 10.0         # the most audio kept while a connection opens
@@ -98,7 +95,7 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
             heard_secs += frame_secs
             if preroll_frames is None:
                 preroll_frames = round(PREROLL_SECS / frame_secs)
-                keep_frames = preroll_frames + len(unsent)  # the wake audio leads the pre-roll, as in Voice1
+                keep_frames = preroll_frames + len(unsent)  # the wake audio leads the pre-roll
             rms = numpy.sqrt(numpy.mean(numpy.frombuffer(frame, dtype=numpy.int16).astype(numpy.float64) ** 2))
             if rms > upload_rms_min:
                 loud_at = heard_secs

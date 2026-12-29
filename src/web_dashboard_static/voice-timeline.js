@@ -9,18 +9,11 @@ const COLORS = {
   textDim: '#6a8a9a',
   accent: '#00d4ff',
   mic: '#00d4ff',
-  playback: '#c084fc',
-  threshold: '#facc15',
   scribeGate: '#fb923c',
-  gateOpen: '#4ade80',
-  gateClosed: '#163040',
   border: '#0a4f6a',
-  tool: '#38bdf8',
-  toolError: '#f87171',
 };
 
 const PHASE_ROWS = [
-  { name: 'user_speech', color: '#4ade80', label: 'user speech' },
   { name: 'hearing',     color: '#facc15', label: 'transcript' },
   { name: 'thinking',    color: '#7dd3fc', label: 'thinking' },
   { name: 'speaking',    color: '#c084fc', label: 'speaking' },
@@ -29,40 +22,26 @@ const PHASE_ROWS = [
 const ASSISTANT_COLOR = '#c084fc';
 
 const EVENT_STYLES = {
-  barge_in_fired:      { color: '#f87171', glyph: '●', label: 'BARGE' },
-  barge_in_considered: { color: '#facc15', glyph: '○', label: 'check' },
-  echo_suppressed:     { color: '#c084fc', glyph: '×',  label: 'echo' },
-  turn_start:          { color: '#7dd3fc', glyph: '▶', label: 'turn' },
-  turn_first_token:    { color: '#7dd3fc', glyph: '◇', label: 'token1' },
-  turn_committed:      { color: '#4ade80', glyph: '◆', label: 'turn-commit' },
-  turn_cancel:         { color: '#f87171', glyph: '■', label: 'cancel' },
-  commit:              { color: '#4ade80', glyph: '◆', label: 'commit' },
-  commit_decision:     { color: '#4ade80', glyph: '◆', label: 'commit' },
-  partial:             { color: '#6a8a9a', glyph: '·',  label: 'partial' },
+  turn_start:       { color: '#7dd3fc', glyph: '▶', label: 'turn' },
+  turn_first_token: { color: '#7dd3fc', glyph: '◇', label: 'token1' },
 };
 
 const LANE_RATIOS_NORMAL = {
-  audio: 0.32,
+  audio: 0.16,
   state: 0.22,
-  gate:  0.08,
   events: 0.22,
   transcript: 0.16,
 };
 
 const LANE_RATIOS_MAXIMIZED = {
-  audio: 0.24,
+  audio: 0.12,
   state: 0.16,
-  gate:  0.07,
   events: 0.15,
   transcript: 0.38,
 };
 
-// Timeline level tuple: [t, mic_peak, playback_rms, threshold_rms, barge_gate, scribe_gate]
+// Timeline level pair: [t, mic_peak]
 const IDX_MIC = 1;
-const IDX_PLAYBACK = 2;
-const IDX_THRESHOLD = 3;
-const IDX_BARGE_GATE = 4;
-const IDX_SCRIBE_GATE = 5;
 
 let canvas = null;
 let ctx = null;
@@ -174,7 +153,7 @@ function timeToX(t, ref) {
 
 function laneRects() {
   const ratios = maximized ? LANE_RATIOS_MAXIMIZED : LANE_RATIOS_NORMAL;
-  const total = ratios.audio + ratios.state + ratios.gate + ratios.events + ratios.transcript;
+  const total = ratios.audio + ratios.state + ratios.events + ratios.transcript;
   const usable = viewH - 18;
   const scale = usable / total;
   let y = 4;
@@ -182,7 +161,6 @@ function laneRects() {
   return {
     audio: make(ratios.audio),
     state: make(ratios.state),
-    gate: make(ratios.gate),
     events: make(ratios.events),
     transcript: make(ratios.transcript),
     axisY: viewH - 14,
@@ -202,7 +180,6 @@ function render() {
   drawTimeAxis(ref, lanes.axisY);
   drawAudioLane(ref, lanes.audio);
   drawStateLane(ref, lanes.state);
-  drawGateLane(ref, lanes.gate);
   drawEventsLane(ref, lanes.events);
   drawTranscriptLane(ref, lanes.transcript);
   if (paused) drawPausedBadge();
@@ -228,36 +205,9 @@ function drawTimeAxis(ref, y) {
   }
 }
 
-const MIC_AUDIO_SPLIT = 0.38;
 const MIC_SCALE_FLOOR = 300;
-const OUT_SCALE_FLOOR = 500;
-// Keep in sync with MIC_SCRIBE_SEND_RMS_MIN in src/voice/elevenlabs_io.py
+// Keep in sync with UPLOAD_RMS_MIN in src/voice2/scribe.py
 const MIC_SCRIBE_SEND_RMS_MIN = 100;
-
-function drawAudioLane(ref, rect) {
-  if (levels.length < 2) {
-    drawLaneBackground(rect, 'AUDIO');
-    return;
-  }
-
-  const gap = 1;
-  const micH = Math.max(22, Math.floor((rect.h - gap) * MIC_AUDIO_SPLIT));
-  const micRect = { y: rect.y, h: micH };
-  const outRect = { y: rect.y + micH + gap, h: rect.h - micH - gap };
-
-  drawLaneBackground(micRect, 'MIC');
-  drawLaneBackground(outRect, 'OUT');
-
-  ctx.strokeStyle = COLORS.grid;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, outRect.y - 0.5);
-  ctx.lineTo(viewW, outRect.y - 0.5);
-  ctx.stroke();
-
-  drawMicAudioLane(ref, micRect);
-  drawOutAudioLane(ref, outRect);
-}
 
 function seriesScaleMax(samples, idx, floor) {
   let maxObserved = floor;
@@ -265,16 +215,6 @@ function seriesScaleMax(samples, idx, floor) {
     if (sample[idx] > maxObserved) maxObserved = sample[idx];
   }
   return maxObserved * 1.15;
-}
-
-function seriesMax(samples, ...indices) {
-  let maxObserved = 0;
-  for (const sample of samples) {
-    for (const idx of indices) {
-      if (sample[idx] > maxObserved) maxObserved = sample[idx];
-    }
-  }
-  return maxObserved;
 }
 
 function drawLevelLine(rect, max, level, color) {
@@ -290,10 +230,12 @@ function drawLevelLine(rect, max, level, color) {
   return y;
 }
 
-function drawMicAudioLane(ref, rect) {
+function drawAudioLane(ref, rect) {
+  drawLaneBackground(rect, 'MIC');
+  if (levels.length < 2) return;
   const max = seriesScaleMax(levels, IDX_MIC, MIC_SCALE_FLOOR);
-  drawAudioGrid(rect, max);
-  drawSeries(levels, rect, ref, max, IDX_MIC, COLORS.mic, false);
+  drawAudioGrid(rect);
+  drawSeries(levels, rect, ref, max, IDX_MIC, COLORS.mic);
   const gateY = drawLevelLine(rect, max, MIC_SCRIBE_SEND_RMS_MIN, COLORS.scribeGate);
   ctx.fillStyle = COLORS.textDim;
   ctx.font = '9px "JetBrains Mono", monospace';
@@ -306,19 +248,7 @@ function drawMicAudioLane(ref, rect) {
   ctx.fillText(`stt ${MIC_SCRIBE_SEND_RMS_MIN}`, viewW - 4, gateY - 2);
 }
 
-function drawOutAudioLane(ref, rect) {
-  const max = Math.max(OUT_SCALE_FLOOR, seriesMax(levels, IDX_PLAYBACK, IDX_THRESHOLD)) * 1.15;
-  drawAudioGrid(rect, max);
-  drawSeries(levels, rect, ref, max, IDX_PLAYBACK, COLORS.playback, true);
-  drawSeries(levels, rect, ref, max, IDX_THRESHOLD, COLORS.threshold, false, true);
-  ctx.fillStyle = COLORS.textDim;
-  ctx.font = '9px "JetBrains Mono", monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(`max ${Math.round(max)}`, 4, rect.y + 2);
-}
-
-function drawAudioGrid(rect, max) {
+function drawAudioGrid(rect) {
   ctx.strokeStyle = COLORS.grid;
   ctx.lineWidth = 1;
   for (let i = 1; i < 4; i++) {
@@ -330,40 +260,20 @@ function drawAudioGrid(rect, max) {
   }
 }
 
-function drawSeries(samples, rect, ref, max, idx, color, filled, dashed = false) {
+function drawSeries(samples, rect, ref, max, idx, color) {
   ctx.beginPath();
   let started = false;
   for (const sample of samples) {
-    const t = sample[0];
-    const value = sample[idx];
-    const x = timeToX(t, ref);
+    const x = timeToX(sample[0], ref);
     if (x < -2 || x > viewW + 2) continue;
-    const y = rect.y + rect.h - (value / max) * rect.h;
+    const y = rect.y + rect.h - (sample[idx] / max) * rect.h;
     if (!started) { ctx.moveTo(x, y); started = true; }
     else ctx.lineTo(x, y);
   }
   if (!started) return;
-  if (filled) {
-    ctx.lineTo(timeToX(samples[samples.length - 1][0], ref), rect.y + rect.h);
-    ctx.lineTo(timeToX(samples[0][0], ref), rect.y + rect.h);
-    ctx.closePath();
-    ctx.fillStyle = withAlpha(color, 0.18);
-    ctx.fill();
-    ctx.beginPath();
-    started = false;
-    for (const sample of samples) {
-      const x = timeToX(sample[0], ref);
-      if (x < -2 || x > viewW + 2) continue;
-      const y = rect.y + rect.h - (sample[idx] / max) * rect.h;
-      if (!started) { ctx.moveTo(x, y); started = true; }
-      else ctx.lineTo(x, y);
-    }
-  }
-  ctx.lineWidth = dashed ? 1.2 : 1.4;
+  ctx.lineWidth = 1.4;
   ctx.strokeStyle = color;
-  if (dashed) ctx.setLineDash([3, 3]);
   ctx.stroke();
-  if (dashed) ctx.setLineDash([]);
 }
 
 function drawStateLane(ref, rect) {
@@ -413,49 +323,10 @@ function phaseIntervals(name, ref) {
   return intervals;
 }
 
-function drawGateLane(ref, rect) {
-  drawLaneBackground(rect, 'GATES');
-  if (levels.length < 2) return;
-
-  const innerY = rect.y + 4;
-  const innerH = rect.h - 6;
-  const rowH = innerH / 2;
-  const rows = [
-    { label: 'stt', idx: IDX_SCRIBE_GATE, open: COLORS.scribeGate, closed: '#2a1810' },
-    { label: 'barge', idx: IDX_BARGE_GATE, open: COLORS.gateOpen, closed: COLORS.gateClosed },
-  ];
-
-  for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
-    const row = rows[rowIdx];
-    const y = innerY + rowIdx * rowH;
-    ctx.fillStyle = row.closed;
-    ctx.fillRect(0, y, viewW, rowH - 1);
-    for (let i = 0; i < levels.length - 1; i++) {
-      if (!levels[i][row.idx]) continue;
-      const x1 = Math.max(0, timeToX(levels[i][0], ref));
-      const x2 = Math.min(viewW, timeToX(levels[i + 1][0], ref));
-      if (x2 <= x1) continue;
-      ctx.fillStyle = row.open;
-      ctx.fillRect(x1, y, x2 - x1, rowH - 1);
-    }
-    ctx.fillStyle = COLORS.textDim;
-    ctx.font = '9px "JetBrains Mono", monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(row.label, 4, y + rowH / 2);
-  }
-}
-
 function drawEventsLane(ref, rect) {
   drawLaneBackground(rect, 'EVENTS');
   const cutoff = ref - horizon;
-  const spans = toolSpans(ref, cutoff);
-  const visible = events.filter((e) => (
-    e.t >= cutoff
-    && EVENT_STYLES[e.type]
-    && e.type !== 'partial'
-    && e.type !== 'commit'
-  ));
+  const visible = events.filter((e) => e.t >= cutoff && EVENT_STYLES[e.type]);
   visible.sort((a, b) => a.t - b.t);
 
   const lanes = [];
@@ -463,34 +334,8 @@ function drawEventsLane(ref, rect) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
-  for (const span of spans) {
-    const color = span.ok === false ? COLORS.toolError : COLORS.tool;
-    const x1 = Math.max(0, timeToX(span.start, ref));
-    const x2 = Math.min(viewW, timeToX(span.end, ref));
-    const label = `tool ${span.name}`;
-    const labelWidth = ctx.measureText(label).width + 12;
-    const width = Math.max(16, x2 - x1, labelWidth);
-    let laneIdx = 0;
-    while (laneIdx < lanes.length && lanes[laneIdx] > x1) laneIdx++;
-    lanes[laneIdx] = x1 + width + 4;
-    const laneCount = Math.max(3, lanes.length);
-    const laneH = (rect.h - 8) / laneCount;
-    const y = rect.y + 4 + laneIdx * laneH + laneH / 2;
-    const boxY = y - 8;
-
-    ctx.fillStyle = withAlpha(color, span.open ? 0.12 : 0.18);
-    ctx.fillRect(x1, boxY, width, 16);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    if (span.open) ctx.setLineDash([3, 3]);
-    ctx.strokeRect(x1 + 0.5, boxY + 0.5, width - 1, 15);
-    if (span.open) ctx.setLineDash([]);
-    ctx.fillStyle = COLORS.text;
-    ctx.fillText(label, x1 + 4, y);
-  }
-
   for (const event of visible) {
-    const style = EVENT_STYLES[event.type] || { color: COLORS.textDim, glyph: '●', label: event.type };
+    const style = EVENT_STYLES[event.type];
     const x = timeToX(event.t, ref);
     const labelWidth = ctx.measureText(style.label).width + 12;
     let laneIdx = 0;
@@ -512,55 +357,6 @@ function drawEventsLane(ref, rect) {
   }
 }
 
-function toolSpans(ref, cutoff) {
-  const starts = new Map();
-  const spans = [];
-  const toolEvents = events
-    .filter((event) => event.type === 'tool_start' || event.type === 'tool_done')
-    .sort((a, b) => a.t - b.t);
-
-  for (const event of toolEvents) {
-    const key = toolKey(event);
-    if (event.type === 'tool_start') {
-      starts.set(key, event);
-      continue;
-    }
-    const start = starts.get(key);
-    const startedAt = start ? start.t : Number(event.started_at) || event.t;
-    if (event.t >= cutoff || startedAt >= cutoff) {
-      spans.push({
-        start: startedAt,
-        end: event.t,
-        name: event.name || (start && start.name) || 'tool',
-        args: event.args || (start && start.args) || {},
-        ok: event.ok,
-        error: event.error,
-        duration_ms: event.duration_ms,
-        source: event.source || (start && start.source),
-      });
-    }
-    starts.delete(key);
-  }
-
-  for (const start of starts.values()) {
-    if (start.t >= cutoff) {
-      spans.push({
-        start: start.t,
-        end: ref,
-        name: start.name || 'tool',
-        args: start.args || {},
-        source: start.source,
-        open: true,
-      });
-    }
-  }
-  return spans;
-}
-
-function toolKey(event) {
-  return `${event.source || ''}:${event.tool_id || event.call_id || ''}:${event.name || ''}`;
-}
-
 function drawTranscriptLane(ref, rect) {
   drawLaneBackground(rect, 'TRANSCRIPT');
   const cutoff = ref - horizon;
@@ -577,9 +373,8 @@ function drawTranscriptLane(ref, rect) {
 
   for (const item of items) {
     const x = timeToX(item.t, ref);
-    const display = item.text ? item.text.slice(0, maxChars) : '';
-    const label = item.wrap ? item.wrap[0] + display + item.wrap[1] : display;
-    const width = Math.max(item.minWidth || 0, ctx.measureText(label).width + 10);
+    const label = item.wrap[0] + item.text.slice(0, maxChars) + item.wrap[1];
+    const width = ctx.measureText(label).width + 10;
 
     let rowIdx = 0;
     while (rowIdx < rowCount - 1 && rowEnds[rowIdx] > x) rowIdx++;
@@ -587,43 +382,26 @@ function drawTranscriptLane(ref, rect) {
 
     const y = rect.y + 4 + rowIdx * rowH + rowH / 2;
     const boxY = y - 8;
-    if (item.fill) {
-      ctx.fillStyle = withAlpha(item.color, 0.18);
-      ctx.fillRect(x, boxY, width, 16);
-    }
+    ctx.fillStyle = withAlpha(item.color, 0.18);
+    ctx.fillRect(x, boxY, width, 16);
     ctx.strokeStyle = item.color;
     ctx.lineWidth = 1;
-    if (item.dashed) ctx.setLineDash([3, 3]);
     ctx.strokeRect(x + 0.5, boxY + 0.5, width - 1, 15);
-    if (item.dashed) ctx.setLineDash([]);
-    if (label) {
-      ctx.fillStyle = item.fill ? COLORS.text : item.color;
-      ctx.fillText(label, x + 4, y);
-    }
+    ctx.fillStyle = COLORS.text;
+    ctx.fillText(label, x + 4, y);
   }
 }
 
 function transcriptItems(ref, cutoff) {
-  const assistantByTurn = new Map();
-  for (const event of events) {
-    if (event.type === 'assistant' && event.turn_id != null) {
-      assistantByTurn.set(event.turn_id, event);
-    }
-  }
   const items = [];
   for (const event of events) {
     if (event.t < cutoff) continue;
     if (event.type === 'partial' && event.text) {
-      items.push({ t: event.t, text: String(event.text), wrap: ['…', ''], color: COLORS.textDim, fill: true });
+      items.push({ t: event.t, text: String(event.text), wrap: ['…', ''], color: COLORS.textDim });
     } else if (event.type === 'commit' && event.text) {
-      items.push({ t: event.t, text: String(event.text), wrap: ['"', '"'], color: COLORS.accent, fill: true });
-    } else if (event.type === 'assistant_start') {
-      const matched = assistantByTurn.get(event.turn_id);
-      if (matched) {
-        items.push({ t: event.t, text: String(matched.text || ''), wrap: ['‹', '›'], color: ASSISTANT_COLOR, fill: true });
-      } else {
-        items.push({ t: event.t, text: '', color: ASSISTANT_COLOR, fill: false, dashed: true, minWidth: 60 });
-      }
+      items.push({ t: event.t, text: String(event.text), wrap: ['"', '"'], color: COLORS.accent });
+    } else if (event.type === 'assistant') {
+      items.push({ t: event.t, text: String(event.text), wrap: ['‹', '›'], color: ASSISTANT_COLOR });
     }
   }
   items.sort((a, b) => a.t - b.t);
@@ -677,49 +455,19 @@ function onHover(event) {
 
   const sample = nearestSample(t);
   const nearbyEvents = events.filter((e) => Math.abs(e.t - t) < 0.4);
-  const nearbyTools = toolSpans(ref, ref - horizon).filter((span) => t >= span.start - 0.1 && t <= span.end + 0.1);
   const lines = [];
   lines.push(`t  -${(ref - t).toFixed(1)}s`);
-  if (sample) {
-    lines.push(`mic peak  ${sample[IDX_MIC]}`);
-    lines.push(`stt       ${sample[IDX_SCRIBE_GATE] ? 'sending' : 'silence'}`);
-    lines.push(`playback  ${sample[IDX_PLAYBACK]}`);
-    lines.push(`threshold ${sample[IDX_THRESHOLD]}`);
-    lines.push(`barge     ${sample[IDX_BARGE_GATE] ? 'open' : 'closed'}`);
-  }
+  if (sample) lines.push(`mic peak  ${sample[IDX_MIC]}`);
   for (const ev of nearbyEvents.slice(-4)) {
-    const extra = ev.reason
-      || (ev.type === 'tool_start' ? `${ev.name} start ${formatArgs(ev.args)}` : '')
-      || (ev.type === 'tool_done' ? `${ev.name} ${ev.ok ? 'ok' : 'fail'} ${ev.duration_ms || 0}ms` : '')
-      || (ev.type === 'phase' ? `${ev.name} ${ev.on ? 'on' : 'off'}` : '')
+    const extra = (ev.type === 'phase' ? `${ev.name} ${ev.on ? 'on' : 'off'}` : '')
       || (ev.text ? String(ev.text).slice(0, 40) : '');
     lines.push(`> ${ev.type}${extra ? ' ' + extra : ''}`);
-  }
-  for (const tool of nearbyTools.slice(-3)) {
-    const status = tool.open ? 'running' : (tool.ok === false ? `fail ${tool.error || ''}`.trim() : 'ok');
-    const duration = tool.open ? `${Math.max(0, Math.round((t - tool.start) * 1000))}ms+` : `${tool.duration_ms || Math.round((tool.end - tool.start) * 1000)}ms`;
-    lines.push(`tool ${tool.name} ${status} ${duration} ${formatArgs(tool.args)}`.trim());
   }
   hoverEl.textContent = lines.join('\n');
   hoverEl.classList.remove('hidden');
   const wrapRect = wrap.getBoundingClientRect();
   const left = Math.min(wrapRect.width - 200, Math.max(8, x + 12));
   hoverEl.style.left = `${left}px`;
-}
-
-function formatArgs(args) {
-  if (!args || typeof args !== 'object') return '';
-  const parts = Object.entries(args)
-    .slice(0, 3)
-    .map(([key, value]) => `${key}=${formatArgValue(value)}`);
-  return parts.length ? `{${parts.join(', ')}}` : '{}';
-}
-
-function formatArgValue(value) {
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value == null) return 'null';
-  const text = String(value);
-  return text.length > 18 ? `${text.slice(0, 17)}…` : text;
 }
 
 function nearestSample(t) {

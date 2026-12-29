@@ -190,6 +190,8 @@ Agree the design with Arlen first. The architecture has a sketch and one open qu
 
 ### 8. Delete Voice1
 
+Done on 2026-12-28, on Arlen's word. Voice1's config module went too: what Voice2 used of it now lives in `src/config/voice2.py`, and Voice2 no longer seeds its settings from `voice.json`.
+
 Only on Arlen's explicit word, after they have lived with Voice2. Remove the Voice1 engine, its prompts, its tests, the launcher and the selector. The leaf modules Voice2 imports from `src/voice` stay. One engine remains, and nobody maintains two.
 
 ## Parity checklist

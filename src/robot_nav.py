@@ -37,7 +37,6 @@ from PIL import Image
 
 from config.localization import LocalizationSettings
 from robot_model import FOOTPRINT_FRONT_X_METERS, FOOTPRINT_HALF_WIDTH_METERS, FOOTPRINT_REAR_X_METERS
-from telemetry.socket_client import send_voice_command
 
 DEFAULT_NAV_CONFIG_PATH = "/home/pi/.config/robot-pet/nav.json"
 DEFAULT_PLACES_PATH = "/home/pi/.config/robot-pet/places.json"
@@ -627,15 +626,6 @@ def valid_map_name(name: Any) -> bool:
 
 def valid_place_name(name: Any) -> bool:
     return isinstance(name, str) and PLACE_NAME_RE.fullmatch(name) is not None
-
-
-def request_nav(socket_path: str, cmd: str, **parameters: Any) -> dict[str, Any]:
-    """Send one command to the nav socket and return its reply, or an error
-    dict if the bridge is not reachable (never raises)."""
-    reply = send_voice_command(socket_path, {"cmd": cmd, **parameters})
-    if reply is None:
-        return {"ok": False, "error": "nav_socket_unavailable"}
-    return reply
 
 
 class NavSocketServer:

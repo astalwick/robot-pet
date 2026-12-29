@@ -258,7 +258,7 @@ class ReSpeakerAudio:
         self._capture_profile_count = 0
 
     async def start_io(self, stop_event: asyncio.Event) -> None:
-        # One input + one output stream for the whole voice session (see robot_voice.py).
+        # One input + one output stream for the whole voice session (see robot_voice2.py).
         # begin_playback/end_playback only queue PCM; they do not open/close PortAudio.
         # Chime (Phase A) and TTS must not overlap — both use _run_playback on this path.
         if self._capture_task is not None:

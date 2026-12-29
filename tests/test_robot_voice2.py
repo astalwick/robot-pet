@@ -22,81 +22,10 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import robot_voice2
-import robot_voice_start
-from config.voice import VoiceConfig, save_voice_config
-from config.voice2 import Voice2Config, load_voice2_config, save_voice2_config, seed_voice2_config
-from config.voice_engine import read_voice_engine, save_voice_engine
+from config.voice2 import Voice2Config, load_voice2_config, save_voice2_config
 from drivers.respeaker import DoAReading
 from robot_telemetry import PUBLISH_LINE_LIMIT
 from voice2_sim import FakeAudio, FakeModel, FakeRobot, called, said, searched, synthesize, tone
-
-
-class LauncherTest(unittest.TestCase):
-    def setUp(self):
-        logging.disable(logging.CRITICAL)
-        self.addCleanup(logging.disable, logging.NOTSET)
-        self.selector = Path(self.enterContext(tempfile.TemporaryDirectory())) / "voice-engine"
-
-    def started(self):
-        """The script the launcher becomes, and the arguments it passes on."""
-        with (
-            mock.patch("robot_voice_start.read_voice_engine", lambda: read_voice_engine(str(self.selector))),
-            mock.patch("os.execv") as execv,
-            mock.patch("sys.argv", ["robot_voice_start.py", "--nav-socket", "/tmp/nav.sock"]),
-        ):
-            robot_voice_start.main()
-        python, (same_python, script, *arguments) = execv.call_args.args
-        self.assertEqual(python, same_python)
-        self.assertTrue(Path(script).is_file())
-        self.assertEqual(arguments, ["--nav-socket", "/tmp/nav.sock"])
-        return Path(script).name
-
-    def test_a_missing_selector_starts_voice1(self):
-        self.assertEqual(self.started(), "robot_voice.py")
-        self.assertIn("no selector", read_voice_engine(str(self.selector))[1])
-
-    def test_an_invalid_selector_starts_voice1(self):
-        for garbage in (b"", b"voice3\n", b"\xff\x00\x9c", b"voice2 voice1"):
-            with self.subTest(garbage):
-                self.selector.write_bytes(garbage)
-                self.assertEqual(self.started(), "robot_voice.py")
-                self.assertIn("not an engine", read_voice_engine(str(self.selector))[1])
-
-    def test_the_selector_picks_the_engine(self):
-        for engine, script in (("voice1", "robot_voice.py"), ("voice2", "robot_voice2.py")):
-            save_voice_engine(engine, str(self.selector))
-            self.assertEqual(self.started(), script)
-
-
-class SeedingTest(unittest.TestCase):
-    def setUp(self):
-        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.voice1, self.voice2 = str(folder / "voice.json"), str(folder / "voice2.json")
-
-    def test_the_first_start_takes_voice1s_settings_and_leaves_its_file_alone(self):
-        save_voice_config(VoiceConfig(enabled=True, wake_word_enabled=True, output_gain=1.7, personality="pirate"), self.voice1)
-        before = Path(self.voice1).read_bytes()
-        seed_voice2_config(self.voice2, self.voice1)
-        config = load_voice2_config(self.voice2)
-        self.assertEqual((config.wake_word_enabled, config.output_gain, config.personality), (True, 1.7, "pirate"))
-        self.assertEqual(Path(self.voice1).read_bytes(), before)
-
-    def test_voice1s_mic_channel_is_not_taken(self):
-        save_voice_config(VoiceConfig(capture_channel_index=1), self.voice1)
-        seed_voice2_config(self.voice2, self.voice1)
-        self.assertEqual(load_voice2_config(self.voice2).capture_channel_index, 0)
-        self.assertEqual(load_voice2_config(self.voice2).wake_rms_gate_min, 250)
-
-    def test_voice1_switched_off_seeds_voice2_off(self):
-        save_voice_config(VoiceConfig(enabled=False, wake_word_enabled=True), self.voice1)
-        seed_voice2_config(self.voice2, self.voice1)
-        self.assertFalse(load_voice2_config(self.voice2).wake_word_enabled)
-
-    def test_later_starts_keep_voice2s_own_settings(self):
-        save_voice_config(VoiceConfig(output_gain=1.7), self.voice1)
-        save_voice2_config(Voice2Config(output_gain=0.4), self.voice2)
-        seed_voice2_config(self.voice2, self.voice1)
-        self.assertEqual(load_voice2_config(self.voice2).output_gain, 0.4)
 
 
 class RoomAudio(FakeAudio):
@@ -219,7 +148,6 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         chime = Path(folder) / "wake.wav"
         chime.touch()
         self.config_path = os.path.join(folder, "voice2.json")
-        self.voice1_path = os.path.join(folder, "voice.json")
         self.command_socket = os.path.join(folder, "commands", "voice.sock")
         self.config = Voice2Config(wake_word_enabled=True, wake_chime_path=str(chime), session_end_chime_path="/end.wav")
         save_voice2_config(self.config, self.config_path)
@@ -227,7 +155,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         self.clock = 0.0
         self.stop_event = asyncio.Event()
         self.service = robot_voice2.RobotVoice2Service(
-            self.config_path, self.voice1_path, "/telemetry.sock", self.command_socket,
+            self.config_path, "/telemetry.sock", self.command_socket,
             self.robot.motion_socket, self.robot.nav_socket)
         self.running = asyncio.create_task(self.service.run(self.stop_event))
 
@@ -481,7 +409,6 @@ class SettingsAndFaultsTest(ServiceTest):
         self.assertEqual(load_voice2_config(self.config_path).personality, "pirate")
         self.assertTrue(self.service.conversation)
         self.assertEqual(len(RoomAudio.opened), 1)
-        self.assertFalse(os.path.exists(self.voice1_path))
 
     async def test_in_a_session_the_head_follows_the_voice_and_faces_are_asked_for(self):
         await self.awake()      # FakeBearing hears every voice from 90 degrees to the right
@@ -677,19 +604,13 @@ class TelemetryTest(ServiceTest):
         await self.awake()
         self.hear("partial", "What time is it?")
         self.hear("commit", "What time is it?")
-        await self.until(lambda: any(event["type"] == "turn_committed" for event in self.events()))
+        await self.until(lambda: any(event["type"] == "turn_start" for event in self.events()))
         await self.until(lambda: self.audio.heard)
         payload = self.published[-1]
-        self.assertEqual(payload["engine"], "voice2")
         self.assertTrue(payload["enabled"])
         self.assertEqual(payload["last_committed_transcript"], "What time is it?")
         kinds = [event["type"] for event in self.events()]
-        self.assertEqual(kinds[:4], ["partial", "commit", "turn_start", "turn_committed"])
-        start = next(event for event in self.events() if event["type"] == "turn_start")
-        committed = next(event for event in self.events() if event["type"] == "turn_committed")
-        self.assertFalse(start["speculative"])
-        self.assertFalse(committed["from_speculative"])
-        self.assertEqual(start["turn_id"], committed["turn_id"])
+        self.assertEqual(kinds[:3], ["partial", "commit", "turn_start"])
 
     async def test_speaking_shows_while_a_line_is_in_the_air(self):
         await self.awake()

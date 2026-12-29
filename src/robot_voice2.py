@@ -26,14 +26,12 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
-from config.voice import VoiceConfigError
 from config.voice2 import (
     DEFAULT_CONFIG_PATH,
-    VOICE1_CONFIG_PATH,
     Voice2Config,
+    VoiceConfigError,
     load_voice2_config,
     save_voice2_config,
-    seed_voice2_config,
 )
 from drivers.respeaker import MIC_BLOCKSIZE, WAKE_MIC_QUEUE_SIZE, ReSpeakerAudio, ReSpeakerDoA, set_mic_board_gain
 from drivers.status_leds import StatusLeds
@@ -48,8 +46,7 @@ from telemetry.paths import (
 from telemetry.socket_client import publish_message
 from voice.doa import DoATracker, to_relative_degrees
 from voice.personality import load_personalities, lookup_personality
-from voice.turn_policy import pcm16_rms
-from voice.wakeword import WakeWordDetector
+from voice.wakeword import WakeWordDetector, pcm16_rms
 from voice2 import chain, flash, gaze, scribe, tools
 from voice2.bearing import MicBearing
 from voice2.conversation import Conversation
@@ -124,7 +121,7 @@ class Timeline:
     def look(self, conversation: Conversation) -> None:
         """Note what changed in the conversation since the last look."""
         speaker = conversation.speaker
-        self.levels.append([time.monotonic(), self.mic_peak, 0, 0, 0, 0])
+        self.levels.append([time.monotonic(), self.mic_peak])
         self.mic_peak = 0
         self.enter(hearing=speaker.person_speaking, thinking=is_thinking(conversation), speaking=is_sounding(speaker))
         if conversation.wheels.stopped_at != self.stopped_at:
@@ -134,8 +131,7 @@ class Timeline:
         for request in conversation.requests:
             if request not in self.turns:
                 self.turns[request] = len(self.turns) + 1
-                self.mark("turn_start", request, prompt=request.text, speculative=False)
-                self.mark("turn_committed", request, from_speculative=False)
+                self.mark("turn_start", request)
         for line in [*speaker.lines, *([speaker.playing] if speaker.playing else [])]:
             self.mark("turn_first_token", line.request)     # its first sentence: the first text the speaker can use
         if is_sounding(speaker) and self.mark("assistant_start", speaker.playing.request):
@@ -163,10 +159,9 @@ class Timeline:
 
 
 class RobotVoice2Service:
-    def __init__(self, config_path: str, voice1_config_path: str, telemetry_socket: str, command_socket: str,
+    def __init__(self, config_path: str, telemetry_socket: str, command_socket: str,
                  motion_socket: str, nav_socket: str) -> None:
         self.config_path = config_path
-        self.voice1_config_path = voice1_config_path
         self.telemetry_socket = telemetry_socket
         self.command_socket = command_socket
         self.motion_socket = motion_socket
@@ -202,7 +197,6 @@ class RobotVoice2Service:
         try:
             while not stop_event.is_set():
                 try:
-                    seed_voice2_config(self.config_path, self.voice1_config_path)
                     config = load_voice2_config(self.config_path)
                     if not config.wake_word_enabled:
                         self.error = None
@@ -503,7 +497,6 @@ class RobotVoice2Service:
         voice_on = config.wake_word_enabled
         self.leds.update(voice_on=voice_on, stt_active=status == "hearing", llm_active=status == "thinking")
         publish_message(self.telemetry_socket, voice_update(
-            engine="voice2",
             enabled=voice_on,
             status=status,
             input_device=config.input_device,
@@ -634,7 +627,6 @@ async def end(task: asyncio.Task) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Robot voice assistant service, Voice2.")
     parser.add_argument("--config", default=DEFAULT_CONFIG_PATH)
-    parser.add_argument("--voice1-config", default=VOICE1_CONFIG_PATH, help="where the first start takes its settings from")
     parser.add_argument("--telemetry-socket", default=DEFAULT_PUBLISH_SOCKET)
     parser.add_argument("--command-socket", default=DEFAULT_VOICE_COMMAND_SOCKET)
     parser.add_argument("--motion-intent-socket", default=DEFAULT_MOTION_INTENT_SOCKET)
@@ -646,7 +638,7 @@ async def run_service(args: argparse.Namespace) -> None:
     stop_event = asyncio.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(signum, stop_event.set)
-    service = RobotVoice2Service(args.config, args.voice1_config, args.telemetry_socket, args.command_socket,
+    service = RobotVoice2Service(args.config, args.telemetry_socket, args.command_socket,
                                  args.motion_intent_socket, args.nav_socket)
     await service.run(stop_event)
 

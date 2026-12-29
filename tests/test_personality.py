@@ -7,7 +7,6 @@ from pathlib import Path
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from voice.assistant import OPERATIONAL_SYSTEM_PROMPT, compose_system_prompt
 from voice.personality import (
     DEFAULT_PROSE,
     DEFAULT_VOICE_ID,
@@ -70,10 +69,3 @@ class PersonalityLoaderTest(unittest.TestCase):
 
         self.assertIn("default", personalities)
         self.assertIn("Bloop", personalities["default"][1])
-
-    def test_compose_system_prompt_puts_operational_last(self):
-        prompt = compose_system_prompt("You are a quiet robot.")
-
-        self.assertTrue(prompt.startswith("You are a quiet robot."))
-        self.assertIn(OPERATIONAL_SYSTEM_PROMPT, prompt)
-        self.assertLess(prompt.index("You are a quiet robot."), prompt.index("# Operational System Prompt"))

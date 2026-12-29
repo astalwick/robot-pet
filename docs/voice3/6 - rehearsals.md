@@ -543,6 +543,43 @@ dance?": no. Goodbye within a second and a half.
 runs still to come before touching anything. If the dance runs after the refusal, I read what the model was
 asked when the trip failed: the wheels cannot hold a dance behind a trip unless the model said "after".
 
+**Run 15** (`20261229-031915-one_breath`, $0.010). As expected, with one sentence too many.
+
+- The joke and the trip: "Heading to the office." 1.5 s after the commit, the joke 0.9 s after that.
+- Weather and battery: "I'll check the weather." 1.3 s after the commit, the two batteries while the search
+  was out, the weather when it was back, and then **"I've arrived at the office."**, once, a second after the
+  weather sentence. The arrival had come in the middle of it.
+- **"I'm still checking today's weather."** Said after the batteries, and by then the answer had been back for
+  two seconds, so it was not even true when it sounded: the model wrote it with the batteries, and the mouth
+  got to it five seconds later. Replayed, the model adds a sentence of that kind 31 times in 32. Nothing I
+  tried moved it: three wordings of the prompt (16 of 16 each), and five shapes of the log (no "started"
+  line; the line placed straight after the call; the line or the call's output saying the person has heard
+  the opening words; the opening words shown as words of the robot's): 13 to 16 of 16. It is how Luna
+  answers half of a two-part question: it accounts for the other half, as a person does ("seventy-six
+  percent; still looking up the weather"). I leave it, and it is on the list below.
+- The timer: set without a word, the moon 2.4 s after the commit, "Your twenty-second timer is up." ten
+  seconds after the moon, when it rang.
+- The refused trip. Scribe committed "Go to the kitchen." at the comma, so the robot asked for the trip
+  before the sentence was over, and was refused at once. Its opening words had not begun, so they were never
+  said. When the rest came ("And when you get there, do a little dance.") it tried the trip once more, was
+  refused again, and said: "I can't get to the kitchen right now; the route is blocked, so I can't do the
+  dance there." 2.4 s after the person stopped talking. The dance did not run. "Did you dance?": "No, I
+  didn't. I couldn't get to the kitchen—the route was blocked."
+- Goodbye 0.9 s after the commit.
+
+## Run 16: `not_for_me` (mine)
+
+**Expected.** "Tell me about the moon.": the answer starts within two seconds. The other voice, loud, two
+seconds in: the sentence in the air pauses, the model calls `not_for_me`, and the answer picks up where it
+stopped, a second or two later, with nothing lost and nothing said twice. The two lines that follow: nothing
+said. "What's eleven times twelve?" with the other voice straight behind it: Scribe will most likely hand
+both over as one line; the robot says a hundred and thirty-two and nothing about the garbage. "Uh-": nothing.
+The battery question said low: I do not know, and either answer can be defended (in run 13 Scribe made no
+words of it at all). The same question said aloud: answered. Goodbye within a second and a half.
+
+**If not.** If the moon answer is lost or starts over after the aside, I read what the model was asked at
+the pause. If the arithmetic is not answered, I read the line Scribe made of the two voices.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

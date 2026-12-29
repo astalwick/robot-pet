@@ -20,7 +20,8 @@ wait 0.3
 aside Did you remember to take the garbage out this morning?
 wait
 
-# A sound, and a sentence said low, to nobody.
+# A sound that is not a sentence. Then a sentence said low: its words are for the robot and its
+# loudness says otherwise. Either answer can be defended; this shows which the engine gives.
 say Uh-
 wait 4
 quiet What's your battery at?

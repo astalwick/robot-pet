@@ -174,7 +174,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.robot.telemetry["nav"] = {"map": "home", "localized": True, "pose": kitchen, "places": {"kitchen": kitchen}}
         told = await conversation.opening([{"note": "tea", "rings_at": time.time() + 60}])
         self.assertEqual(told.role, "developer")
-        self.assertRegex(told.text, r"^Someone called you\. It is \w+day ")
+        self.assertRegex(told.text, r"^You have just been woken\. It is \w+day ")
         self.assertIn("\n- The dog is called Mia.\n", told.text)
         self.assertIn("\nThe places you can drive to: kitchen.\n", told.text)
         self.assertRegex(told.text, r"\n- \d\d:\d\d:\d\d: tea$")

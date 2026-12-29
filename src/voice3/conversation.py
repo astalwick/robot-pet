@@ -97,7 +97,7 @@ def clock(at: float) -> str:
 
 async def opening(timers: list[dict]) -> Message:
     """What the model is told as a session starts: the day, its notes, where it can go, and its timers."""
-    text = f"Someone called you. It is {datetime.now():%A %-d %B %Y, %H:%M}."
+    text = f"You have just been woken. It is {datetime.now():%A %-d %B %Y, %H:%M}."
     if notes := tools.read_notes():
         text += "\nYour notes from earlier conversations:\n" + "\n".join(f"- {note}" for note in notes)
     if places := tools.where_am_i(await tools.snapshot()).get("places_on_map"):

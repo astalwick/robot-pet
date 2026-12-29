@@ -68,7 +68,8 @@ The log is a Python list, in the order things happened, of three kinds of entry:
 - **What happened by itself**: a `developer` message. A session starting (the date, the notes file, the saved
   places, timers still running), a timer going off, and the late result of a tool (see below).
 
-The model is given: one `developer` message with the prompt, then the log. That is all. Nothing is appended to
+The model is given: one `developer` message with the prompt, the to-do list while there is one, then the log.
+That is all. Nothing is appended to
 the prompt, so the prompt and the tool list are the same bytes on every call and the provider's cache covers
 them and every older line of the log (measured: 1,941 of 1,944 tokens read from cache). Calls are stateless
 (`store=False`, no `previous_response_id`), because the log has to say what was heard, and a stored chain says
@@ -76,8 +77,9 @@ what was written.
 
 Time, notes, the to-do list and timers used to be pasted into the instructions on every call, which made every
 call miss the cache. Here they are ordinary lines: the time is on each thing heard, notes, places and running
-timers are told once when a session starts, and the to-do list is the model's own `update_todos` call, which it
-can see.
+timers are told once when a session starts. The to-do list is kept by the engine and shown in a line of its own
+straight after the prompt, so it is still there when the older half of the log has been put away as notes. A
+call after the list changes misses the cache for the log once; the prompt is still read from it.
 
 ### Words not yet said
 

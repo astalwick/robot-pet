@@ -54,6 +54,7 @@ WAITING = 'You stopped speaking there to listen. Not yet said aloud: "{}"'
 TIMER = "[{}] A timer you set has gone off: {}"
 LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
 EARLIER = "Earlier in this conversation, as you noted it down:\n{}"
+TODOS = "Your to-do list, as you last wrote it:\n{}"
 PICTURE_GONE = " (The picture is no longer kept.)"
 STOPPED = {"ok": False, "error": "stopped while it was under way: the person said stop"}
 DEAF = {"ok": False, "error": "you could not hear the person for a moment, so everything was stopped"}
@@ -127,6 +128,7 @@ class Conversation:
         self.search = None      # search(query) looks something up on the web
         self.summarise = None   # summarise(model_input) writes notes on a part of the log
         self.timers: list[dict] = []    # each a note and when it rings. They outlive the session, so the list is the service's
+        self.todos: list[dict] = []     # the model's list of what it has still to do. It outlives the session too
         self.direction = None   # where the person's voice comes from
 
         self.asking: asyncio.Task | None = None     # the model call under way
@@ -441,7 +443,12 @@ class Conversation:
     # What the model is sent
 
     def render(self) -> list[dict]:
-        return [{"role": "developer", "content": self.prompt}] + self.shown(self.log)
+        """The prompt, the to-do list while there is one, then the log."""
+        model_input = [{"role": "developer", "content": self.prompt}]
+        if self.todos:
+            todos = "\n".join(f"- {todo['task']} ({todo['status']})" for todo in self.todos)
+            model_input.append({"role": "developer", "content": TODOS.format(todos)})
+        return model_input + self.shown(self.log)
 
     def shown(self, entries: list) -> list[dict]:
         """Entries of the log as model input. Of each reply, only the words that came out of the loudspeaker."""

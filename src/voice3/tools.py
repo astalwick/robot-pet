@@ -322,7 +322,9 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
             return {"ok": True}
         case "add_note" | "remove_note":
             return change_notes(name, arguments["note"])
-        case "update_todos":    # the model sees its own call in the conversation, so nothing is kept here
+        case "update_todos":    # in place: the list is the voice service's. A list with everything done is finished with
+            todos = arguments["todos"]
+            conversation.todos[:] = todos if any(todo["status"] != "done" for todo in todos) else []
             return {"ok": True}
     log.warning("unknown tool %s %s", name, arguments)
     return {"ok": False, "error": f"unknown tool {name}"}

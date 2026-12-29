@@ -187,6 +187,12 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("\nThe places you can drive to: kitchen.\n", told.text)
         self.assertRegex(told.text, r"\n- \d\d:\d\d:\d\d: tea$")
 
+    async def test_the_to_do_list_is_shown_after_the_prompt_while_there_is_one(self):
+        self.assertEqual(content(self.talk.render(), "developer"), ["You are Bloop."])
+        self.talk.todos = [{"task": "look in the kitchen", "status": "done"}, {"task": "report", "status": "pending"}]
+        self.assertEqual(content(self.talk.render(), "developer"), [
+            "You are Bloop.", "Your to-do list, as you last wrote it:\n- look in the kitchen (done)\n- report (pending)"])
+
     # Hearing and answering
 
     async def test_what_the_person_says_is_answered_and_the_model_sees_what_was_said(self):

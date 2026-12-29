@@ -184,6 +184,7 @@ class RobotVoice3Service:
         self.log: list = []                                 # what was heard, said and done, kept from one session to the next
         self.session_ended_at = 0.0
         self.timers: list[dict] = []                        # set by the model, and kept here so they outlive its session
+        self.todos: list[dict] = []                         # the model's to-do list, kept for as long as the log is
         self.talk_now = asyncio.Event()
         self.end_now = asyncio.Event()
 
@@ -314,6 +315,7 @@ class RobotVoice3Service:
         events = asyncio.Queue()
         if time.monotonic() - self.session_ended_at > REMEMBER_SECS:
             self.log = []
+            self.todos = []
         fresh = not self.log
         if not fresh:
             self.log.append(Message("developer", WOKEN_BY_TIMER if self.timer_went_off() else WOKEN_AGAIN))
@@ -322,6 +324,7 @@ class RobotVoice3Service:
         think = functools.partial(model.reply, client, self.config.openai_model, self.usage)
         conversation = Conversation(events, mouth, wheels, think, self.note, self.log, "")
         conversation.timers = self.timers       # it rings them, and the model sets and cancels them
+        conversation.todos = self.todos
         conversation.direction = self.direction
         conversation.search = functools.partial(model.search, client, self.config.openai_model, self.usage)
         conversation.summarise = functools.partial(model.summary, client, self.config.openai_model, self.usage)

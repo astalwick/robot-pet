@@ -66,7 +66,7 @@ class ToolCase(unittest.IsolatedAsyncioTestCase):
             ask_nav=mock.AsyncMock(return_value={"ok": True, "goal": None}),
         )
         self.conversation = SimpleNamespace(
-            wheels=self.wheels, timers=[], direction=DoATracker(), search=mock.AsyncMock(return_value="Five degrees."),
+            wheels=self.wheels, timers=[], todos=[], direction=DoATracker(), search=mock.AsyncMock(return_value="Five degrees."),
         )
         for name, fake in {
             "camera_jpeg": lambda: b"the view",
@@ -192,6 +192,14 @@ class TimerNoteAndTodoTest(ToolCase):
         self.assertEqual(Path(self.notes_path).read_text(), "Arlen's keys live on the hook by the door.\n")
         self.assertEqual(await self.call("remove_note"), {
             "ok": False, "error": "there is no such note", "notes": ["Arlen's keys live on the hook by the door."]})
+
+    async def test_the_to_do_list_is_kept_until_everything_on_it_is_done(self):
+        todos = self.conversation.todos     # the voice service's own list, so it is changed in place
+        underway = [{"task": "look in the kitchen", "status": "done"}, {"task": "report", "status": "pending"}]
+        self.assertEqual(await self.call("update_todos", todos=underway), {"ok": True})
+        self.assertEqual(todos, underway)
+        self.assertEqual(await self.call("update_todos", todos=[{"task": "report", "status": "done"}]), {"ok": True})
+        self.assertEqual(todos, [])
 
     async def test_full_notes_take_no_more_until_one_is_removed(self):
         long = "The sofa is blue. " * 60

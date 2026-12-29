@@ -98,7 +98,7 @@ Section 5 has the numbers.
   heard: “On my way.” …", because without the words there the model said them again in new ones. It is true
   of every slow tool and names no case, but it was written for a bug.
 - *Fix why it happens.* One fault is made cheap and not fixed. Luna takes "Okay, that's enough. Thanks." for
-  leave-taking about one time in three, and eight wordings of the prompt and the tool did not stop it. The
+  leave-taking about one time in three, and six wordings of the prompt and the tool did not stop it. The
   three seconds of listening after a goodbye are there because of that. I think a person's goodbye works
   the same way, but it was built to cover a mistake of the model's, and the mistake is still made.
 - *Less like a machine built for these particular sentences.* Two word lists remain, in `words.py`: stop

@@ -875,6 +875,98 @@ end questions answered from the notes, about eight cents.
 after it or were heard as quiet, and I read the timeline for which. If the model stays silent after a
 goodbye was taken back, the result it is shown is not saying enough. For the fold, as written for run 21.
 
+(The first start of this run was given too short a time and I stopped it twenty seconds in. It is not in
+the ledger: under half a cent.)
+
+**What happened.** $0.070, the whole fifteen minutes, 116 model calls, and it ended when it was told to:
+"Goodbye, Sam. Thanks for the lovely chat—take care!", and the session was over three seconds later.
+
+Two things expected did not happen.
+
+- At "Okay, that's enough. Thanks." the model stayed by itself: "You're welcome, Sam. Glad you enjoyed it."
+  No goodbye, so nothing to take back, and no `stayed` in the timeline. The goodbye that can be taken back
+  has still only been through its tests.
+- No fold. I counted the letters, as written: 33,056 at the last call, in 244 items. A fifteen-minute evening
+  ends under `LONG_LOG`, and run 19's estimate that it would pass it "somewhere after minute twelve" was
+  wrong. `LONG_LOG` is not lowered to make a fold show: it is set by how slow a call gets, and at 33,000
+  letters a call is still quick. The hour scene is where the fold will be seen.
+
+| Minutes | Calls | First piece, median | worst | Input tokens a call | From cache | Dollars a minute |
+|---|---|---|---|---|---|---|
+| 0 to 5 | 32 | 0.60 s | 1.95 s | 5,311 | 97% | 0.0005 |
+| 5 to 10 | 40 | 0.68 s | 2.89 s | 8,218 | 96% | 0.0010 |
+| 10 to 15 | 42 | 0.73 s | 3.08 s | 10,988 | 99% | 0.0012 |
+
+The same shape as run 19. The worst are single slow calls: 3.08 s for the trips answer (366 tokens out),
+2.76 s for "Where are you going right now?" (14 tokens out).
+
+Heard as the person in the room, the good:
+
+- French asked, French answered, and back to English when the person went back.
+- The talk about the garbage was left alone, and "Bloop, are you there yet?" in the middle of it answered.
+- "Go to the office, and when you get there, do a little dance." The trip was refused. It looked where it
+  was, tried once more, said it could not get there, and did not dance. "Did you dance?" "No."
+- Kitchen, then office, then living room, each replacing the last, and the right answer to "Where are you
+  going right now?".
+- "Uh-", "So-" and "Never mind." got silence.
+- The end questions, from the whole log: Sam, pancakes, the keys on the shelf by the front door, Montreal
+  four to two, "How are you doing tonight?" as the first question, six trips arrived and the failed ones
+  named. The battery was read again, not remembered.
+
+And the wrong:
+
+1. **A trip began in silence** (2:38). "Go to the office, look around, and tell me what you see." was
+   committed, the trip started, and its few words, "I'll head to the office.", were held because the person
+   was already saying "Then come back to the kitchen." The model answered that with `say_nothing`, which
+   drops what has not been said, and the robot drove for twelve seconds without a word.
+2. **"Mm-hmm." taken for a yes** (5:11), as in run 21. The rainbow answer ended "Want to hear about double
+   rainbows too?", the model was then asked about the "Mm-hmm." from half a minute before, and went on about
+   double rainbows.
+3. **An untrue account of a stop** (12:54). "Move forward two metres." went to the wheels at 771.48 and was
+   stopped at 772.69 by "Stop, stop, stop." The robot then said "Stopped—there wasn't a move underway. The
+   two-metre move didn't start."
+4. "The trip is still underway." was said half a second after the trip had arrived (1:53), then "I've arrived
+   in the kitchen."
+5. The hockey search's few words were a question again, "Which hockey game do you mean—what teams or
+   league?", and it searched without waiting.
+6. "Look up and then look down." The two head moves came 0.8 s apart, so the look up lasted under a second.
+7. The refused office trip: 4.6 s from the end of the sentence to the first word about it, three model calls.
+   The trip's few words were dropped because it had already failed when they were due.
+8. "Explain in detail" got fifty seconds of rainbow.
+
+**What I changed.** The first three, each at its cause.
+
+*The murmur.* The log showed "Mm-hmm." after the whole answer, though it was heard after its second
+sentence, because the model is asked about quiet words only once the mouth is done. So the model read a
+"Mm-hmm." that followed its offer. Now, when words are heard and the mouth talks on, the sentences it has
+not yet begun go behind those words in the log (`log_the_rest_after`): the log is in the order things
+sounded. Put to Luna sixteen times each: as built it went on about double rainbows 12 times in 16; with the
+log in order, 1 in 16, and 0 in 16 on the same moment of runs 21 and 19. Run 21's trial of a *mark* on the
+line (1 of 12 against 3 of 12) was the wrong fix for the right cause.
+
+*The silent start.* First I tried what the model is told. `say_nothing` with a description that says what it
+drops ("What you had not yet said aloud stays unsaid. Tools that are running carry on.") was still chosen 13
+times in 16 against 11. The held words shown as "Left unsaid" got 5 silences and 8 calls to
+`check_navigation`, which is worse. So the model is not asked to care for words it gave to a tool. A silent
+reply now keeps the few words of a tool that is still running if none of them has sounded
+(`mouth.cut(keep=…)` in `reply_ended`): the person who talked through a tool's start is told of it when they
+stop. "Actually, wait." over an answer still gets `say_nothing` 16 times in 16, and there no tool is running,
+so the rest of the answer is dropped as before.
+
+*The stop.* The model was shown the move's result as `{"ok": false, "error": "the person said stop"}` and then
+its own `stop_moving` as `nothing_to_cancel`, and read the two together as a move that never began: 16 of 16
+said so when asked again. The result did not say that the tool had been under way. It now reads `"stopped
+while it was under way: the person said stop"`, which is what the engine knows of every tool a stop ends.
+Asked again with it, 16 of 16 said the move was cut short. (A step still waiting its turn behind another is
+also "under way" here, as it is "started" when the model is first shown it.) A sentence in the prompt saying
+that a stop is acted on before the model is asked was tried too and made things worse: `say_nothing` 5 times
+in 12 to "Stop, stop, stop."
+
+Not changed: 4 to 8. 4 is the half second an arrival is known late. 5 and 8 are the model's. 6 is two model
+calls where one would do, already on the list. 7 is the price of trying a refused trip twice.
+
+Probes for this: $0.078 in 13 kept logs, outside the room's ledger.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)
@@ -897,7 +989,10 @@ Hearing
 Talking
 
 - When one of two things asked is slow, it says so unasked: "Fifty-six. I'm still making my way to the
-  office." By the time it sounds it is sometimes no longer true.
+  office." By the time it sounds it is sometimes no longer true: "The trip is still underway." half a second
+  after arriving (run 22).
+- The three fixes made after run 22 (a murmur logged where it was heard, a tool's few words kept through a
+  silent reply, a stopped tool's result saying it was under way) have been through tests and replays only.
 - After words that were not for it, it picks up in the middle of the sentence it stopped in. A person would
   go back to the start of it.
 - A loud fragment, or "hang on", drops the rest of the answer for good.
@@ -910,8 +1005,6 @@ Talking
   of a turn was told six seconds late (run 19).
 - About a second of silence between a trip's few words and the joke asked for with it.
 - A reply that has words of its own and starts a slow tool drops the tool's few words.
-- The few words at a trip's start were said again in new ones three times in run 19. The fix is in and
-  replays clean; it has not been heard in the room yet.
 - A replaced trip is announced a second time 3 or 4 times in 32.
 - "Dr." ends a sentence for the mouth.
 
@@ -924,29 +1017,33 @@ Doing
   moment, none of 12 on the same moment in run 10, and I do not know why).
 - It sometimes looks around unasked on arriving.
 - Asked to count its trips at the end of an evening, it is off by one.
-- "Look up and then look down" takes two model calls (3.4 s). So may an expression with words.
-- The face is hardly used: two expressions in nineteen runs.
+- "Look up and then look down" takes two model calls (3.4 s), or two head moves 0.8 s apart, so that the
+  look up is over before it is seen (run 22). So may an expression with words.
+- The face is hardly used: three expressions in twenty-two runs.
 - After a tool starts, the model now and then checks on the trip (nobody hears it), and once in 96 replays
   stopped its own move.
 - To decline, or to have somewhere to put a few words, it sometimes calls a move of zero metres or a search
   for nothing.
-- A refused trip is sometimes tried a second time before it is reported.
+- A refused trip is sometimes tried a second time before it is reported: 4.6 s of silence in run 22.
 - "Stop talking." ended the session 2 times in 16 replays, and "Okay, that's enough. Thanks." said over a
-  story about one time in three (run 21). The robot says a goodbye to someone who is not leaving. If they
-  speak within three seconds it stays; after that they must wake it again.
-- A search's few words were once a question, "Which team or league do you mean?", and the answer followed
-  without waiting for one (run 21).
-- "Mm-hmm." in the middle of a long answer is shown to the model after the whole answer. When the answer
-  ends on an offer, it is sometimes taken for a yes (3 of 12 on run 21's moment, 0 of 12 on run 19's).
+  story about one time in three (run 21; in run 22 it stayed). The robot says a goodbye to someone who is
+  not leaving. If they speak within three seconds it stays; after that they must wake it again. No run has
+  played a goodbye taken back: it has only been through its tests.
+- A search's few words were a question in two runs of three, "Which team or league do you mean?", and the
+  answer followed without waiting for one (runs 21 and 22).
+- The model is asked about a "Mm-hmm." only when the long answer it fell in is over. If words are heard
+  while a model call is still writing that answer, the sentences it writes afterwards are still logged
+  ahead of them.
 - Two results that end apart get two model calls and sometimes two sentences.
 
 Speed and the long run
 
 - Luna has slow moments that nothing covers: first pieces of 3.4, 3.9 and 4.6 s in run 19, so "Move forward
-  two metres." began after five seconds.
+  two metres." began after five seconds; 2.8, 2.9 and 3.1 s in run 22.
 - A reply that starts something slow costs one more short model call, and each slow tool one cache miss.
-- The first piece slows as the log grows (table above). The fold bounds it, but has not been through an
-  hour in the room yet, and what the notes drop is gone: the wording of an early joke, say.
+- The first piece slows as the log grows (table above). The fold bounds it, but no run has reached one: a
+  fifteen-minute evening ends at 33,000 letters of the 40,000. What the notes drop is gone: the wording of
+  an early joke, say.
 - An arrival is known up to half a second late.
 
 Faults

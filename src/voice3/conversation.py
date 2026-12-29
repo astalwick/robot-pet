@@ -55,7 +55,7 @@ TIMER = "[{}] A timer you set has gone off: {}"
 LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
 EARLIER = "Earlier in this conversation, as you noted it down:\n{}"
 PICTURE_GONE = " (The picture is no longer kept.)"
-STOPPED = {"ok": False, "error": "the person said stop"}
+STOPPED = {"ok": False, "error": "stopped while it was under way: the person said stop"}
 DEAF = {"ok": False, "error": "you could not hear the person for a moment, so everything was stopped"}
 ENDED = {"ok": False, "error": "the conversation ended"}
 
@@ -88,7 +88,7 @@ class Call:
 
 @dataclass(eq=False)
 class Reply:
-    """What one model call said and did."""
+    """What one model call said and did. Heard out through words of the person's, it is two: one each side of them."""
 
     heard_at: float             # when the words it answers were heard. The wheels obey a stop by it
     lines: list[Line] = field(default_factory=list)     # everything it said, in order: its sentences and its tools' few words
@@ -212,8 +212,25 @@ class Conversation:
             self.answering = heard_at
             if not quiet:
                 self.waiting_since = time.monotonic()
+        if not self.waiting_since:
+            self.log_the_rest_after()
         self.drop_unbegun_reply()
         self.settle()
+
+    def log_the_rest_after(self) -> None:
+        """Words were heard and the mouth talks on: what it has not begun to say goes behind them in the log.
+
+        Left ahead of them, a "Mm-hmm" early in a long answer reads as a yes to the question the answer ends on.
+        """
+        to_come = [line for line in self.mouth.lines if line.began_at is None]
+        for reply in [entry for entry in self.log if isinstance(entry, Reply)]:
+            tools_words = [call.line for call in reply.calls]   # they stay with their calls
+            if rest := [line for line in reply.lines if line in to_come and line not in tools_words]:
+                begun = Reply(reply.heard_at, [line for line in reply.lines if line not in rest], reply.calls)
+                place = self.log.index(reply)
+                self.log[place:place + 1] = [begun] if begun.lines or begun.calls else []
+                reply.lines, reply.calls = rest, []     # the same reply, so a model call still under way adds to it here
+                self.log.append(reply)
 
     def stop(self, result: dict = STOPPED) -> None:
         """The person said stop. The wheels halt, the mouth falls silent, and what was being thought and done is dropped."""
@@ -342,9 +359,11 @@ class Conversation:
                 call.shown_running = False
         # It has no words for the person who stopped it, and looks nothing up to answer with. After "hang on"
         # it stays silent, and what it had not said is dropped. Only words that were not for it let it carry on.
+        # The few words for a tool still under way are said all the same if none of them has sounded: the person
+        # who went on talking as it started has not been told of it.
         if self.answering == reply.heard_at and all(call.name in OWN_TOOLS for call in reply.calls):
             if not reply.calls or any(call.name != "not_for_me" for call in reply.calls):
-                self.mouth.cut()
+                self.mouth.cut(keep=[call.line for call in self.running if call.line and call.line.began_at is None])
             self.answering = self.waiting_since = None
 
     def drop_unbegun_reply(self) -> None:

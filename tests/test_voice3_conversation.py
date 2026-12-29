@@ -31,7 +31,7 @@ RAINBOW = "A rainbow forms when sunlight passes through drops of rain."
 BENDS = "Each drop bends the light and splits it into colours."
 ON_MY_WAY = RUNNING_SAID.format("On my way.")     # what a trip under way shows, once its few words were heard
 TO_THE_KITCHEN = {"say": "On my way.", "when": "now", "place": "kitchen", "x": None, "y": None, "heading_degrees": None}
-STOPPED = {"ok": False, "error": "the person said stop"}
+STOPPED = {"ok": False, "error": "stopped while it was under way: the person said stop"}
 
 
 def sentence(text):
@@ -213,7 +213,10 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.model_inputs), 1)     # asked now, it would say the rest of its answer again
         await self.rest()
         self.assertEqual(self.heard(), [RAINBOW, BENDS])
-        self.assertEqual(content(self.model_inputs[1], "assistant"), [f"{RAINBOW} {BENDS}"])
+        *_, before, aside, after = self.model_inputs[1]     # in the order they sounded
+        self.assertEqual(before, {"role": "assistant", "content": RAINBOW})
+        self.assertIn("Now there's nine of them.", aside["content"])
+        self.assertEqual(after, {"role": "assistant", "content": BENDS})
         self.assertEqual(content(self.model_inputs[1], "developer"), ["You are Bloop."])
 
     async def test_an_interruption_is_answered_in_place_of_what_was_being_said(self):
@@ -257,9 +260,12 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.model_inputs), 1)
         await self.rest()
         self.assertEqual(self.heard(), [RAINBOW, BENDS])
-        *_, said, heard = self.model_inputs[1]      # what it means is the model's to say, once the answer is out
-        self.assertEqual(said, {"role": "assistant", "content": f"{RAINBOW} {BENDS}"})
+        # What it means is the model's to say, once the answer is out. It is shown where it was heard: after
+        # the whole answer, it would read as a yes to whatever the answer ended on.
+        *_, before, heard, after = self.model_inputs[1]
+        self.assertEqual(before, {"role": "assistant", "content": RAINBOW})
         self.assertIn("Mm-hmm.", heard["content"])
+        self.assertEqual(after, {"role": "assistant", "content": BENDS})
 
     async def test_okay_is_an_answer_once_the_robot_is_silent(self):
         self.scripts = [[sentence("Shall I go?")], [sentence("Going.")]]
@@ -645,6 +651,28 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.heard(), [say, "It will rain."])
         self.assertEqual(arguments(self.model_inputs[1], "two")["say"], "")
         self.assertNotIn("Let me check.", json.dumps(self.model_inputs[1]))
+
+    async def test_the_words_for_a_tools_start_are_still_said_when_the_person_went_on_talking_as_it_started(self):
+        say = "Let me look that up for you, it will only take me a moment."
+        self.found = {"snow": asyncio.Event(), "rain": asyncio.Event()}
+        self.scripts = [
+            [call("search_web", "one", say=say, query="snow"), call("search_web", "two", say="And the rain.", query="rain")],
+            [call("say_nothing")],
+            [sentence("Snow, then rain.")],
+        ]
+        self.commit("Will it snow, or rain?")
+        await self.midway(say)
+        self.partial("And tell")
+        await until(lambda: self.mouth.paused)
+        self.commit("And tell me which comes first.")
+        await until(lambda: self.heard() == ["—", "And the rain."] and not self.mouth.lines)
+        self.assertEqual(len(self.model_inputs), 2)     # it had nothing to say to that, and its tools had not been heard of
+        for found in self.found.values():
+            found.set()
+        await self.asked(3)
+        await self.rest()
+        self.assertEqual(arguments(self.model_inputs[2], "two")["say"], "And the rain.")
+        self.assertTrue(arguments(self.model_inputs[2], "one")["say"].endswith("—"))
 
     async def test_only_the_two_newest_pictures_are_sent(self):
         self.scripts = [[call("look", name, say="")] for name in ("first", "second", "third")] + [[sentence("Nothing changed.")]]

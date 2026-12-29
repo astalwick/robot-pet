@@ -38,16 +38,18 @@ call says whether it replaces what the wheels are doing or follows it, and a ste
 that failed or was stopped does not run.
 
 **Being talked over.** While the robot is speaking, "mm-hmm" and its like do not stop it, and neither do quiet
-words: those are read when it has said what it had. Loud words that are more than an acknowledgement make it
-pause in the middle of the sentence, and Luna is asked. If it answers with words, the rest of the old answer
-is dropped and the new one is spoken. If it answers `not_for_me`, the old answer goes on from where it
-paused. If it answers `say_nothing`, the robot stays silent. At any other time Luna is not asked while the
-mouth still has words to say, so a result or a timer that comes in during an answer is spoken about after it.
-No sentence is ever in two places, which is why none is said twice.
+words: those go on the list where they were heard, with the rest of the answer after them, and are read
+when it has said what it had. Loud words that are more than an acknowledgement make it pause in the middle
+of the sentence, and Luna is asked. If it answers with words, the rest of the old answer is dropped and the
+new one is spoken. If it answers `not_for_me`, the old answer goes on from where it paused. If it answers
+`say_nothing`, the robot stays silent, but for the opening words of something still under way that the
+person has not heard yet. At any other time Luna is not asked while the mouth still has words to say, so a
+result or a timer that comes in during an answer is spoken about after it. No sentence is ever in two
+places, which is why none is said twice.
 
 **Stop.** One thing does not wait for Luna. A stop phrase ("stop", "halt", "arrête" and the like), even
-half-heard, at any loudness, halts the wheels, cuts the speech and ends every tool and call under way. After
-it, only words heard later can move the robot, and the motion service and the navigation apply the same test
+half-heard, at any loudness, halts the wheels, cuts the speech and ends every tool and call under way; the
+list says of each that it was stopped while under way. After it, only words heard later can move the robot, and the motion service and the navigation apply the same test
 themselves, so a command already on its way is refused there. If Scribe cannot be reached the same halt
 happens: a robot that cannot hear "stop" does not go on driving.
 
@@ -61,7 +63,7 @@ one list there is nothing to tell. And because the prompt and the tools never ch
 at its end, nearly all of every call is read from the provider's cache, which keeps a long evening cheap.
 
 **A long sitting.** Cached or not, a longer list is slower to answer from: about a hundredth of a second for
-every thousand tokens. So when the list passes about a quarter of an hour of steady talk, the engine waits
+every thousand tokens. So when the list passes about twenty minutes of steady talk, the engine waits
 for a quiet moment and has Luna write notes on its older half, and the notes take that half's place. From
 then on the robot knows the early part of the evening as a person does: what mattered, not every word.
 Section 5 has the numbers.
@@ -96,7 +98,9 @@ Section 5 has the numbers.
   arrival went unsaid; the sentence had given the order without the reason). One line the engine writes into
   the list was also worded after something I heard: a tool under way now reads "Started, and the person has
   heard: “On my way.” …", because without the words there the model said them again in new ones. It is true
-  of every slow tool and names no case, but it was written for a bug.
+  of every slow tool and names no case, but it was written for a bug. So was the result of a tool that a
+  stop ended, "stopped while it was under way: the person said stop". It first said only "the person said
+  stop", and the model told the person that a move it had begun never started.
 - *Fix why it happens.* One fault is made cheap and not fixed. Luna takes "Okay, that's enough. Thanks." for
   leave-taking about one time in three, and six wordings of the prompt and the tool did not stop it. The
   three seconds of listening after a goodbye are there because of that. I think a person's goodbye works
@@ -194,7 +198,8 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 **Talking**
 
 - When one of two things asked is slow, it says so unasked: "Fifty-six. I'm still making my way to the
-  office." (31 of 32 on one moment). By the time it sounds it is sometimes no longer true.
+  office." (31 of 32 on one moment). By the time it sounds it is sometimes no longer true: "The trip is still
+  underway." half a second after arriving (run 22).
 - After words that were not for it, it picks up in the middle of the sentence it stopped in. A person would
   go back to the start of that sentence.
 - A loud fragment, or "hang on", drops the rest of the answer for good. It does not offer to go on.
@@ -221,28 +226,33 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
   0 of 12 on the same moment of an earlier run, and I do not know why).
 - It sometimes looks around unasked on arriving.
 - Asked to count its trips at the end of an evening, it is off by one.
-- "Look up and then look down" takes two model calls (3.4 s). So may an expression with words.
-- The face is hardly used: two expressions in the first nineteen runs.
+- "Look up and then look down" takes two model calls (3.4 s), or two head moves 0.8 s apart, so that the
+  look up is over before it is seen (run 22). So may an expression with words.
+- The face is hardly used: three expressions in twenty-two runs.
 - After a tool starts, the model now and then checks on the trip (nobody hears it), and once in 96 replays
   stopped its own move.
 - To decline, or to have somewhere to put a few words, it sometimes calls a move of zero metres or a search
   for nothing.
-- A refused trip is sometimes tried a second time before it is reported.
+- A refused trip is sometimes tried a second time before it is reported: 4.6 s without a word in run 22.
 - "Stop talking." ended the session 2 times in 16, and "Okay, that's enough. Thanks." said over a story about
-  one time in three (run 21, where it cost nine minutes of the scene). No wording I tried stopped it. The
+  one time in three (run 21, where it cost nine minutes of the scene; in run 22 it stayed). No wording I
+  tried stopped it. The
   robot now listens three seconds after a goodbye and stays if the person talks on, so they hear "That was
   fun. Goodbye!" and are then answered as if nothing had happened. If they wait longer than three seconds
-  they must wake it again.
-- A search's few words were once a question, "Which team or league do you mean?", and the answer followed
-  without waiting for one (run 21).
-- "Mm-hmm." in the middle of a long answer is shown to the model after the whole answer. When the answer ends
-  on an offer, it is sometimes taken for a yes (3 of 12 on one moment, 0 of 12 on another).
+  they must wake it again. No run has played a goodbye taken back: it has only been through its tests.
+- A search's few words were a question twice, "Which team or league do you mean?", and the answer followed
+  without waiting for one (runs 21 and 22).
+- "Mm-hmm." in the middle of a long answer was taken for a yes to the offer the answer ended on (runs 21
+  and 22), because the list showed it after the whole answer. It is now shown where it was heard (12 of 16
+  before, 1 of 16 after, on that moment). One case is left: words heard while Luna is still writing the
+  answer, whose later sentences are still listed ahead of them.
 - Two results that end apart get two model calls and sometimes two sentences.
 
 **Speed**
 
 - Luna has slow moments that nothing covers: first pieces of 3.4, 3.9 and 4.6 s in run 19, so "Move forward
-  two metres." began after five seconds. The engine does not hedge with a second call or a filler word.
+  two metres." began after five seconds, and 2.8, 2.9 and 3.1 s in run 22. The engine does not hedge with a
+  second call or a filler word.
 - A reply that starts something slow costs one more short model call, and each slow tool one cache miss.
 - An arrival is known up to half a second late.
 

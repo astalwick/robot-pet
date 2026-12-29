@@ -160,14 +160,14 @@ class Mouth:
         self.paused = False
         self.changed.set()
 
-    def cut(self) -> None:
-        """End the line in the air where it is, and drop every line waiting."""
+    def cut(self, keep: list = ()) -> None:
+        """End the line in the air where it is, and drop every line waiting, but for the ones to keep."""
         self.pause()
-        for line in self.lines:
+        for line in [line for line in self.lines if line not in keep]:
             line.end()
             if line.began_at is not None:
                 log.info("speech cut %r", line.said)
-        self.lines.clear()
+            self.lines.remove(line)
         self.paused = False
 
     def drop(self, line: Line) -> None:

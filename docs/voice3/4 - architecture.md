@@ -12,9 +12,12 @@ paragraph says so and why, and `6 - rehearsals.md` has the evidence. The changes
 - A tool's few opening words are spoken only when the reply has no words of its own.
 - The goodbye is carried by `end_session`.
 - An acknowledgement said over the robot's speech is shown to the model, once the robot has said what it had.
-  It still does not stop the speech.
+  It still does not stop the speech. The log shows it where it was heard: what the robot went on to say
+  comes after it.
 - The model is never asked while the mouth still has words to say, unless a person has stopped it.
-- Silence has two tools, not one. `not_for_me` lets a stopped answer carry on; `say_nothing` does not.
+- Silence has two tools, not one. `not_for_me` lets a stopped answer carry on; `say_nothing` does not, but
+  for the few words of a tool that is still running.
+- A tool that a stop ended says in its result that it was under way.
 - A reply to a tool's news that has nothing to add leaves no trace in the log.
 - A slow tool that has ended shows its result where its call is, once the model has answered the news of it.
 - A tool that has started is told in a line of its own, as one that has finished is.
@@ -295,7 +298,11 @@ reads both.
 Only **stop**. A stop phrase (the list Voice2 had: "stop", "halt", "freeze", "arrête", and so on, the whole of
 what was said give or take "Bloop", "please", "okay") halts the wheels, cuts the speech, and cancels every tool
 still running and any call to the model in flight. It acts on a partial too, and at any loudness. Then the words
-go in the log like any others and the model is asked, so the robot can say "okay".
+go in the log like any others and the model is asked, so the robot can say "okay". Each tool it ended shows
+`{"ok": false, "error": "stopped while it was under way: the person said stop"}`. The result first said only
+"the person said stop", and with `stop_moving` then finding nothing to cancel, the model told the person
+that a move it had started "didn't start" (16 of 16 on that moment; with the fuller result, cut short 16 of
+16).
 
 There is no list for "be quiet" or "wait". The mouth's rule below covers them as fast, and the model answers them.
 
@@ -319,6 +326,14 @@ The rules for being spoken to while speaking:
    what it had; by then the model nearly always has nothing to add. (The design dropped these words unseen.
    But the log is what was heard, and "okay" over the end of "Shall I go?" is an answer.) When the mouth is
    empty the same words are treated like any others (measured: acted on 12 of 12).
+
+   The log keeps the order things sounded in. When words are heard and the mouth talks on, the sentences it
+   has not yet begun are moved behind those words in the log, as a reply of their own. Left ahead of them,
+   which is how it was first built, a "Mm-hmm" in the second sentence of a long answer read as a yes to the
+   offer the answer ended on: the robot went on unasked 12 times in 16, and 1 in 16 with the order right (the
+   twenty-second rehearsal). Two limits. A model call that is still writing when the words are heard and has
+   nothing waiting in the mouth keeps its later sentences ahead of them. And a reply cut in two counts as two
+   of the request's steps.
 3. **Loud words that are not an acknowledgement make the mouth wait.** When a partial or a commit is loud and is
    not an acknowledgement, the sentence in the air pauses where it is and no new one starts. The wait lasts
    while the person goes on talking (each new partial renews it) and until the model has answered their words.
@@ -330,6 +345,12 @@ The rules for being spoken to while speaking:
    - **The answer is `say_nothing`, `end_session`, or nothing at all.** The robot stays silent, and what it had
      not said is dropped. This is "Actually, wait." and "Hang on a second.": a person who says that does not
      want the rest of the answer, and a robot that talks on over them is the worst thing it can do here.
+     One thing is kept: the few words of a tool that is still running, if none of them has sounded. The
+     person who went on talking as a trip started ("…and tell me what you see." "Then come back to the
+     kitchen.") has not been told it started, and the model, answering the second sentence with silence, is
+     not thinking of the first one's words. Without this the robot drove off without a word (the
+     twenty-second rehearsal; a description of `say_nothing` that said what it drops did not change the
+     model's choice, 13 silent of 16 against 11).
 
    Measured, loud words in the middle of an answer, 16 calls each: "Actually, wait." and "Hang on a second."
    `say_nothing` 16 and 16; "Kids, dinner's ready! Come and wash your hands." and "Yeah, hi Mom, no, I can't on
@@ -516,7 +537,8 @@ sitting is. One old line still changes without a fold: a slow tool's output, onc
 answered its ending; the call after that misses the cache from there on.
 
 On the robot a session ends after ten quiet seconds and the log is dropped ten minutes after that, so only a
-sitting without a ten-minute break gets this far: about a quarter of an hour of steady talk.
+sitting without a ten-minute break gets this far: somewhat more than a quarter of an hour of steady talk. The
+fifteen-minute scene ends at 33,000 letters and does not fold.
 
 The silence habit is the risk I cannot rule out from probes: a log full of `say_nothing` might teach the model to
 stay silent. Six in a row did not (24 of 24 answered). The long scene has to show an hour's worth does not.

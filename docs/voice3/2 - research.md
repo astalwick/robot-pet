@@ -10,7 +10,7 @@ Each technique ends with a verdict for our stack: Scribe v2 realtime in, `gpt-6-
 
 ## What I measured
 
-The calls were made directly, outside the rehearsal room, so they are not in the room's ledger. They cost about $0.023 in all (Luna $0.002, Scribe $0.012, Flash $0.008), and are counted again in the hand-in. Every number below is from a handful of calls in one good hour. The brief warns that latency swings hour to hour, so read these as "possible", not "typical".
+The calls were made directly, outside the rehearsal room, so they are not in the room's ledger. They cost about $0.031 in all (Luna $0.010, Scribe $0.012, Flash $0.008), and are counted again in the hand-in. Every number below is from a handful of calls in one good hour. The brief warns that latency swings hour to hour, so read these as "possible", not "typical".
 
 ### Luna
 
@@ -22,7 +22,9 @@ One developer message with a short prompt, 21 function tools, `reasoning.effort`
 | Do words and tool calls come in one reply, words first? | In 5 of 7 replies that called a tool, yes: a message marked `phase: commentary`, then the calls. In 2 the calls came with no words ("What time is it in Tokyo?" went straight to a search). |
 | Several calls in one reply? | Yes. "What's the weather, and go to the kitchen, and look happy on the way" gave one sentence and three calls, all inside 0.93 s. |
 | Does sending the whole conversation each time lose the cache? | No. The second call read 1,941 of its 1,944 input tokens from the cache with no server-side state. A longer conversation with the same beginning read all but its new end from the cache. |
-| After words and a call whose result is only "started", does a second round say the words again? | 3 of 3 times it returned an empty message (4 output tokens, 0.4 s). The history it was shown was the plain one: what was heard, what it said, its call, the result. |
+| After words and a call that has only started or plainly succeeded, does a second round speak again? | For a trip, a turn, a timer and a joke on the way: silent 20 of 20 (an empty message, 4 output tokens, 0.4 s). For a search that had only started: it spoke again 4 of 5 ("I'm checking tomorrow's forecast for Longueuil"), whatever the result's wording said. One general sentence in the prompt ("Until then there is nothing new to say about them") made it silent 9 of 10. |
+| Does it put all of a request's calls in one reply? | Often not. "Do a little dance" gave a lone `set_expression` 4 of 4 times, and the dance only in the next round (4 of 4, once shown the first result). So it has to be asked again after a finished call, as any agent loop does. |
+| Does it say it did something it called no tool for? | Not in 16 requests to move or dance: every reply was a call. Told that a dance was refused (`safety_blocked`), it said so 3 of 4 times and showed a face the fourth. |
 | Told later, in a developer message, "The trip to the kitchen has arrived", with a dance owed? | "I made it. Here comes a little dance!" and one `drive` call, in one reply. |
 | Told the trip failed, with a dance owed? | "I'm lost, so I can't safely head there yet." No dance. |
 | Told the trip arrived after the person said "don't tell me when you get there"? | It called `say_nothing` and wrote nothing. |
@@ -42,6 +44,15 @@ Whether Luna can tell what is meant for it: 17 overheard lines, twice each, with
 | "Thanks, that's neat." | answer | a smile once, nothing once |
 
 Without that paragraph, with a prompt that only said "reply only to what is meant for you", it answered the aside ("Whoa, nine of what?") and invented work for "Uh-". So the judgment is there, and it needs the situation explained. The one line it got wrong is one a person could get wrong too, and how loud the line was settled it.
+
+After the review, more of the same, still with short histories:
+
+| Question | What came back |
+|---|---|
+| After six overheard lines it had left alone, does it leave a real request alone too? | No: "Tell me a joke.", "How are you doing?" and a quiet "Bloop, what time is it?" were answered 24 of 24, and a joke asked for after "Be quiet." 8 of 8. Voice2's notes record the opposite in a longer conversation (silence for a joke 29 times of 40), so this is not settled. |
+| Does it pick an old aside up later, as Voice2 did on arrival ("And nine of them?")? | No, 8 of 8. With its own `say_nothing` left in the history it announced the arrival 3 of 4 times; with the call taken out it danced without a word 4 of 4. |
+| A request broken by a pause ("Can you, um..." then "go to the kitchen?") | The first half was left alone 15 of 15 (also "Can you-", "So, I was thinking", "I will."). When the rest came, it acted on the whole 9 of 9. |
+| "Yeah.", "Okay.", "Mm-hmm." after its own question "Do you want me to do a little dance?" | Taken as a yes, 9 of 9. |
 
 ### Scribe
 
@@ -94,7 +105,7 @@ The kept socket opened in 0.13 s, survived 25 s of idleness with `inactivity_tim
 | Technique | Verdict |
 |---|---|
 | The model judges, and has a tool for saying nothing | **Works here**: 31 of 34, see above. It needs the situation explained in the prompt, and it is better with loudness. |
-| Telling the model how loud each line was | **Works here.** The mic's level is ours to measure, and the one mark `(quiet)` turned Luna's only wrong answer into a right one. |
+| Telling the model how loud each line was | **Unproven.** The mark `(quiet)` turned Luna's only wrong answer into a right one, but I typed the mark. Measured from the mic it is a rough sign: see "The real microphone" below. |
 | The transcriber's confidence | **Unproven.** Scribe gives a `logprob` per word with `include_timestamps`. I did not measure whether it separates the far voice from the near one. |
 | Letting Scribe drop background speech (`filter_background_audio`) | **Works here, with a price.** It removed the quiet voice entirely and made the loud one 0.2 to 0.4 s slower. It also removes a person speaking quietly to the robot, and the engine never learns anything was said. The docs disagree with themselves on whether it can be combined with timestamps. |
 | Telling speakers apart (`diarize`) | **Not here.** `scribe_v3_live` only, and the brief rules out speaker identity. |
@@ -108,7 +119,7 @@ The kept socket opened in 0.13 s, survived 25 s of idleness with `inactivity_tim
 | Technique | Verdict |
 |---|---|
 | Starting the model on a partial | **Not here.** Partials come once a second, change, and for a short utterance never come at all. |
-| Starting the model at the commit and dropping the reply if the person goes on | **Works here.** A reply cannot sound sooner than about 0.5 s after its commit (model, then voice), and words that have not sounded cost nothing to drop. An extra Luna call is about $0.00003. |
+| Starting the model at the commit and dropping the reply if the person goes on | **Works here, with a hole.** An extra Luna call is about $0.00003, and words that have not sounded cost nothing to drop. But the sign that the person went on is a partial, up to a second away, and a reply can sound 0.5 s after its commit: the robot will sometimes have begun. A tool that the first half started has also begun. What saves most cases is that Luna leaves a half-sentence alone (above). |
 | A kept-open Flash socket | **Works here**: 0.13 s sooner per line than a connection per line. |
 | Flushing each sentence | **Works here.** Flash waits for 120 characters by default before it speaks; `flush: true` (or Voice2's short `chunk_length_schedule` and an empty text) makes a short first sentence start at once. |
 | A faster service tier for Luna (`service_tier: "fast"`) | **Unproven.** Twice the price, no stated speed, and it can silently fall back. Luna is already at 0.3 to 0.45 s. |
@@ -123,7 +134,7 @@ The kept socket opened in 0.13 s, survived 25 s of idleness with `inactivity_tim
 |---|---|
 | Pausing on sound, resuming if no words follow | **Works here** mechanically: the loudspeaker is ours. The sign that it was only noise is slow, because Scribe's first partial can be a second behind. |
 | Stopping on words | **Works here, late.** "Why?" reaches us 0.65 s after it is said, and longer speech at the next one-second partial. The robot talks over the person for that long. |
-| A list of acknowledgements that do not interrupt | **Works here.** It is the only way to know at once, with no model call, that "Mm-hmm." changes nothing. |
+| A list of acknowledgements that do not interrupt | **Works here, on a commit.** It is the only way to know with no model call that "Mm-hmm." changes nothing. On a partial it is not safe: in the robot's recordings "Okay." was the first partial of "Okay. Can you, um…". And it holds only while the robot is speaking: after the robot's own question, "okay" is an answer. |
 | A word count | **Works here, badly.** Voice2 has it at three, and "Why?" and "Actually, wait." are one and two. |
 | The model judges what the interruption was, while the speech is paused | **Works here**, at the cost of a pause of about a second and a half (commit, then Luna's first word) before the robot either goes on or answers. |
 | A trained audio classifier | **Not here.** Cloud services, or models too big for the Pi. |
@@ -157,7 +168,7 @@ The kept socket opened in 0.13 s, survived 25 s of idleness with `inactivity_tim
 | OpenAI's `async: true` | **Unproven.** The guide names "GPT-6 Astra and later"; Luna accepted the flag and I could not see it change anything. The documented flow also leans on `previous_response_id`. |
 | Provider-side scheduling of a result (interrupt, when idle, silent) | **Not here.** Gemini only. |
 | The hosted `web_search` inside the conversation's own call | **Works here, badly.** It runs inside the response, so the reply is tied up for its 5 to 8 s, hosted tools "cannot be included in a parallel function-call batch", and declaring it is part of every call's prompt. |
-| The hosted `web_search` in a call of its own, started by an ordinary function tool | **Unproven** until a real search is run, but it is two documented things put together. `search_context_size: "low"` and `max_tool_calls` are the knobs for speed. $10 per thousand searches. |
+| The hosted `web_search` in a call of its own, started by an ordinary function tool | **Works here, at a known price.** Voice2's builders measured it over 12 searches each way (`docs/plans/voice2-results.md`): first words after 0.53 s instead of 1.72 s, the answer after 4.24 s instead of 2.13 s. They also measured that merely declaring the hosted tool made every call about 0.3 s slower. `search_context_size: "low"` and `max_tool_calls` are the knobs for speed. $10 per thousand searches. |
 
 ## Doing: tools at once, and words before them
 
@@ -179,8 +190,9 @@ The kept socket opened in 0.13 s, survived 25 s of idleness with `inactivity_tim
 | Technique | Verdict |
 |---|---|
 | One conversation, so one reply to each event | **Works here.** It is how the engine is built, not a provider feature. |
-| Showing the model its own words, in order, before its calls | **Works here**: 3 of 3 second rounds stayed silent. Voice2 repeated itself with the request restated at the end of every call's instructions. |
-| Not asking the model again when a tool had nothing to report | **Works here**, and saves the call. |
+| Showing the model its own words, in order, before its calls | **Works here, mostly**: 20 of 25 second rounds stayed silent, and the 5 that spoke all followed a search that had only started. Voice2 repeated itself with the request restated at the end of every call's instructions. |
+| Not asking the model again while nothing has come back | **Works here** for a reply whose every call is still running. It cannot be the rule after a finished call: Luna often means to go on in the next round (the dance, above). |
+| Telling the model in the prompt how slow tools behave | **Works here**: 9 of 10 silent, against 2 of 10 without the sentence. |
 | A filter that drops a sentence already said | **Works here and breaks a rule.** The brief names it as a hack. |
 
 ## The long session
@@ -216,7 +228,26 @@ The kept socket opened in 0.13 s, survived 25 s of idleness with `inactivity_tim
 | Flash | $0.04 per thousand characters on the price page (our `usage.py` counts $0.05). Spaces count. Whether text whose audio is never played is billed is not stated; assume it is. Five contexts at most on one socket. Flash does not normalise numbers by default: "$1,000,000" is read "one thousand thousand dollars", and the advice is to have the model write numbers as words. `language_code` is fixed per socket. |
 | Luna | See the long session, above. Hosted web search is $10 per thousand calls plus the tokens it reads. |
 
+## The real microphone
+
+The room cannot say how the robot's microphone hears, but `data/voice-recordings/` holds recordings of it; I measured three sessions from 27 and 28 December, ten minutes in all, with every frame marked for whether the robot was talking. Loudness below is the RMS of an 80 ms frame, the measure Voice2's gates use.
+
+| What the mic heard | Level |
+|---|---|
+| A still, silent room | 10 to 60 |
+| The robot's own voice, after the microphone board's echo cancelling | median 21 to 35, nine frames in ten under 72: quieter than the room |
+| The person speaking to the robot from nearby | 2,000 to 5,000 at the loud end of an utterance |
+| "End session.", "Do you see me?", "Did it? I didn't see it.", all meant for the robot | 540 to 800 |
+| The aside "Now, there's nine of them. Holy crap!" | 560 |
+| The robot driving, nobody speaking | median 300 to 1,000, bumps to 10,000 |
+| The room's stand-ins: a `say` line, a `quiet` or `aside` line, the motor noise | 3,300 to 4,200, 330 to 420, median 730 and 1,460 at the loud end |
+
+Three things follow. The robot's own voice barely reaches the mic, about a hundredth of a near voice, so a person talking over the robot is heard nearly clean; Voice2's notes found Scribe loses the person only when the leak is ten times that. Loudness does not separate "for the robot" from "not": a real aside and a real request sat at the same level. And driving is as loud as a quiet voice, so while the wheels turn, loudness says little.
+
 ## What I could not find out
+
+- A television, or two people talking at once. Scribe gives one transcript for the whole room and commits after about 36 s of unbroken speech if no silence comes first, so a request can arrive glued inside other talk. Nothing here was tested against that.
+- Whether the microphone board's own speech flags (`speech_detected`, `focused_speech`) tell a voice from the motors. The room has no stand-in for them.
 
 - How Luna behaves in a bad hour. Every measurement here is from a good one.
 - Whether Luna keeps its judgment of what is meant for it over a long, real conversation. The 34 trials were short histories.

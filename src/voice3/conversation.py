@@ -12,6 +12,8 @@ new until it ends, so the model rests until then or until someone speaks.
 
 The log holds only what happened. Of a reply it keeps the words that came out
 of the loudspeaker, so the model is never told it said something nobody heard.
+A long log is slower to answer from, so in a quiet moment the older half of one
+is put away: the model writes notes on it, and they stand in its place.
 
 Three things are decided here without the model, because they cannot wait for
 it: "stop" halts everything at once, the mouth pauses while the person talks,
@@ -39,14 +41,17 @@ QUICK_SECS = 0.5            # a tool just started is given this long to end befo
 PERSON_QUIET_SECS = 3.0     # the ears heard half a sentence and then nothing for this long: the person is not talking
 WAIT_SECS = 10.0            # the longest the mouth holds its words for the person, or for an answer to them
 PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big
+LONG_LOG = 40_000           # letters. A log longer than this has its older half put away as notes on it
 OWN_TOOLS = ("say_nothing", "not_for_me", "end_session")    # they change the conversation itself, and are done as they are called
 
 RUNNING = "Started. It goes on by itself, and you will be told when it finishes."
+RUNNING_SAID = "Started, and the person has heard: “{}” It goes on by itself, and you will be told when it finishes."
 STARTED = "[{}] {} started."
 FINISHED = "[{}] {} finished: {}"
 WAITING = 'You stopped speaking there to listen. Not yet said aloud: "{}"'
 TIMER = "[{}] A timer you set has gone off: {}"
 LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
+EARLIER = "Earlier in this conversation, as you noted it down:\n{}"
 PICTURE_GONE = " (The picture is no longer kept.)"
 STOPPED = {"ok": False, "error": "the person said stop"}
 DEAF = {"ok": False, "error": "you could not hear the person for a moment, so everything was stopped"}
@@ -118,6 +123,7 @@ class Conversation:
         self.max_steps = 60     # the most model calls one request may take
         self.max_minutes = 7.0  # and the longest it may go on
         self.search = None      # search(query) looks something up on the web
+        self.summarise = None   # summarise(model_input) writes notes on a part of the log
         self.timers: list[dict] = []    # each a note and when it rings. They outlive the session, so the list is the service's
         self.direction = None   # where the person's voice comes from
 
@@ -135,6 +141,8 @@ class Conversation:
         self.waited_out = False                     # they went on longer than the mouth waits: nothing is held until they finish
         self.answering: float | None = None         # words heard then have no answer yet: its first words take the mouth
         self.waiting_since: float | None = None     # the mouth is holding its words for that answer
+        self.long = False                           # the log has grown long
+        self.folding: asyncio.Task | None = None    # notes on its older half are being written
         self.failures = 0                           # model calls that failed in a row
         self.error: str | None = None
         self.ending = False                         # the model ended the session: it is over once the mouth is empty
@@ -165,6 +173,10 @@ class Conversation:
             case ("reply_ended", reply, failed):
                 if self.asking and reply is self.reply:     # it may have been dropped just as it ended
                     self.reply_ended(reply, failed)
+            case ("folded", cut, notes):
+                self.folding = None
+                if notes:
+                    self.log[1:cut] = [Message("developer", EARLIER.format(notes))]
 
     # Hearing
 
@@ -245,6 +257,9 @@ class Conversation:
         # A tool just started gets a moment to end first: after that it shows as still running.
         elif self.news and all(call.shown_running or now - call.started_at > QUICK_SECS for call in self.running):
             self.ask(max(call.heard_at for call in self.news))
+        elif self.long and not self.folding and not self.news and not self.running:
+            self.long = False
+            self.fold()
 
     def ask(self, heard_at: float) -> None:
         """Start a model call for the request heard at `heard_at`. Past the request's limit, it may only say where things stand."""
@@ -263,6 +278,7 @@ class Conversation:
         self.asked = (self.unseen_at, self.news)
         self.unseen_at, self.news = None, []
         model_input = self.render()
+        self.long = sum(len(value) for item in model_input for value in item.values() if isinstance(value, str)) > LONG_LOG
         self.reply = Reply(heard_at)
         self.log.append(self.reply)
         self.note("ask", step=steps + 1, tool_choice=tool_choice)
@@ -384,10 +400,13 @@ class Conversation:
     # What the model is sent
 
     def render(self) -> list[dict]:
-        """The log as model input. Of each reply, only the words that came out of the loudspeaker."""
-        model_input = [{"role": "developer", "content": self.prompt}]
+        return [{"role": "developer", "content": self.prompt}] + self.shown(self.log)
+
+    def shown(self, entries: list) -> list[dict]:
+        """Entries of the log as model input. Of each reply, only the words that came out of the loudspeaker."""
+        model_input = []
         pictures = []   # where in the input each picture is
-        for entry in self.log:
+        for entry in entries:
             if isinstance(entry, Message):
                 model_input.append({"role": entry.role, "content": entry.text})
                 if entry.views:
@@ -399,11 +418,15 @@ class Conversation:
                 model_input.append({"role": "assistant", "content": said})
             for call in entry.calls:
                 arguments = call.arguments
+                said = call.line.sounded() if call.line else ""
                 if "say" in arguments:
-                    arguments = {**arguments, "say": call.line.sounded() if call.line else ""}
+                    arguments = {**arguments, "say": said}
                 call.shown_running = call.shown_running or call.result is None
                 model_input.append({"type": "function_call", "call_id": call.call_id, "name": call.name, "arguments": json.dumps(arguments)})
-                output = RUNNING if call.shown_running else json.dumps(call.result)
+                output = json.dumps(call.result)
+                if call.shown_running:
+                    # Told that its few words were heard, it does not say them again in new ones when it is asked next.
+                    output = RUNNING_SAID.format(said) if said else RUNNING
                 model_input.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
                 if call.views:
                     pictures.append(len(model_input))
@@ -414,6 +437,24 @@ class Conversation:
         for place in pictures[:-PICTURES_KEPT]:
             model_input[place] = {"role": "user", "content": model_input[place]["content"][0]["text"] + PICTURE_GONE}
         return model_input
+
+    # A long log
+
+    def fold(self) -> None:
+        """Have notes written on the older half of the log, up to where the person next spoke. The opening stays."""
+        halfway = len(self.log) // 2
+        cuts = [place for place, entry in enumerate(self.log) if place >= halfway and isinstance(entry, Message) and entry.role == "user"]
+        if cuts:
+            self.note("fold", entries=cuts[0] - 1)
+            self.folding = asyncio.create_task(self.write_notes(cuts[0], self.shown(self.log[1:cuts[0]])))
+
+    async def write_notes(self, cut: int, earlier: list[dict]) -> None:
+        notes = None
+        try:
+            notes = await self.summarise(earlier)
+        except Exception:   # the log stays as it is, and it is tried again after the next reply
+            log.exception("the notes on the older half of the log were not written")
+        self.events.put_nowait(("folded", cut, notes))
 
     # What the service asks
 
@@ -427,6 +468,8 @@ class Conversation:
             self.asking.cancel()
             if not self.reply.lines and not self.reply.calls:
                 self.log.remove(self.reply)
+        if self.folding:
+            self.folding.cancel()
         for call in list(self.running):
             call.task.cancel()
             self.finish(call, dict(ENDED))

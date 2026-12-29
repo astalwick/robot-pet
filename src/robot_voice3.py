@@ -324,6 +324,7 @@ class RobotVoice3Service:
         conversation.timers = self.timers       # it rings them, and the model sets and cancels them
         conversation.direction = self.direction
         conversation.search = functools.partial(model.search, client, self.config.openai_model, self.usage)
+        conversation.summarise = functools.partial(model.summary, client, self.config.openai_model, self.usage)
         self.brief(conversation)
         self.conversation = conversation
         if self.config.record_conversations:

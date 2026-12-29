@@ -22,13 +22,14 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from test_voice3_mouth import Loudspeaker, until
 from voice2_sim import FakeRobot
 from voice3 import conversation, tools, wheels
-from voice3.conversation import LIMIT, PICTURE_GONE, RUNNING, WAITING, Conversation
+from voice3.conversation import EARLIER, LIMIT, PICTURE_GONE, RUNNING, RUNNING_SAID, WAITING, Conversation, Message
 from voice3.mouth import SAMPLE_RATE, Mouth
 from voice3.wheels import Wheels
 
 CHARACTERS_PER_SEC = 200    # the made-up voice talks fast, so that the tests are short
 RAINBOW = "A rainbow forms when sunlight passes through drops of rain."
 BENDS = "Each drop bends the light and splits it into colours."
+ON_MY_WAY = RUNNING_SAID.format("On my way.")     # what a trip under way shows, once its few words were heard
 TO_THE_KITCHEN = {"say": "On my way.", "when": "now", "place": "kitchen", "x": None, "y": None, "heading_degrees": None}
 STOPPED = {"ok": False, "error": "the person said stop"}
 
@@ -49,7 +50,7 @@ def content(model_input, role):
 def output(model_input, call_id):
     """What the model is shown as the outcome of one of its calls."""
     outcome, = [item["output"] for item in model_input if item.get("type") == "function_call_output" and item["call_id"] == call_id]
-    return outcome if outcome == RUNNING else json.loads(outcome)
+    return outcome if outcome.startswith("Started") else json.loads(outcome)
 
 
 def arguments(model_input, call_id):
@@ -89,6 +90,8 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.events = asyncio.Queue()
         self.talk = Conversation(self.events, self.mouth, self.wheels, self.think, self.note, [], "You are Bloop.")
         self.talk.search = self.search
+        self.talk.summarise = self.summarise
+        self.summarised = []    # what the model was given to write notes on, each time
         self.running = [asyncio.create_task(self.mouth.run()), asyncio.create_task(self.talk.run())]
 
     async def asyncTearDown(self):
@@ -124,6 +127,10 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         if query in self.found:
             await self.found[query].wait()
         return f"All about {query}."
+
+    async def summarise(self, earlier):
+        self.summarised.append(earlier)
+        return "Sam is making pancakes."
 
     def note(self, kind, **details):
         self.notes.append((kind, details))
@@ -472,7 +479,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(self.model_inputs[1][-1]["content"], r"^\[\d\d:\d\d:\d\d\] navigate_to started\.$")
         self.commit("Tell me a joke.")
         await self.rest()
-        self.assertEqual(output(self.model_inputs[2], "navigate_to"), RUNNING)
+        self.assertEqual(output(self.model_inputs[2], "navigate_to"), ON_MY_WAY)
         self.assertEqual(sum("navigate_to started." in line for line in content(self.model_inputs[2], "developer")), 1)
         self.assertEqual(self.robot.goal["state"], "navigating")
 
@@ -510,7 +517,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.rest()
         self.assertEqual(self.heard(), ["On my way.", "Why did the robot cross the road?"])
         self.assertEqual(arguments(self.model_inputs[1], "navigate_to")["say"], "On my way.")
-        self.assertEqual(output(self.model_inputs[1], "navigate_to"), RUNNING)
+        self.assertEqual(output(self.model_inputs[1], "navigate_to"), ON_MY_WAY)
         self.assertEqual(self.robot.goal["state"], "navigating")
 
     async def test_the_rest_of_an_answer_is_heard_even_when_the_first_ask_for_it_fails(self):
@@ -711,7 +718,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.asked(4)
         await self.rest()
         cancelled = {"ok": False, "error": "cancelled", "note": tools.REFUSAL_NOTES["cancelled"]}
-        self.assertEqual((output(self.model_inputs[3], "kitchen"), output(self.model_inputs[3], "office")), (cancelled, RUNNING))
+        self.assertEqual((output(self.model_inputs[3], "kitchen"), output(self.model_inputs[3], "office")), (cancelled, ON_MY_WAY))
         self.assertFalse([text for text in content(self.model_inputs[3], "developer") if "finished" in text])
         self.assertEqual(self.robot.goal["target"], "office")
 
@@ -876,6 +883,72 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(self.talk.busy())
                 await asyncio.sleep(0.001)
         await self.rest()
+
+    # A long log
+
+    async def test_the_older_half_of_a_long_log_is_put_away_as_notes_on_it(self):
+        self.enterContext(mock.patch.object(conversation, "LONG_LOG", 150))
+        self.talk.log.append(Message("developer", "You have just been woken."))
+        self.scripts = [[sentence("Pancakes are good.")], [sentence("Three eggs.")], [sentence("You are Sam.")]]
+        self.commit("I'm Sam, and I'm making pancakes.")
+        await self.rest()
+        self.assertEqual(self.summarised, [])
+        self.commit("How many eggs?")
+        await until(lambda: len(self.talk.log) == 4)
+        self.assertEqual(self.heard(), ["Pancakes are good.", "Three eggs."])
+        said, answered = self.summarised[0]
+        self.assertIn("I'm Sam, and I'm making pancakes.", said["content"])
+        self.assertEqual(answered, {"role": "assistant", "content": "Pancakes are good."})
+
+        self.commit("What's my name?")
+        await self.rest()
+        _prompt, woken, earlier, eggs, three, name = self.model_inputs[2]
+        self.assertEqual(woken["content"], "You have just been woken.")
+        self.assertEqual(earlier, {"role": "developer", "content": EARLIER.format("Sam is making pancakes.")})
+        self.assertIn("How many eggs?", eggs["content"])
+        self.assertEqual(three["content"], "Three eggs.")
+        self.assertIn("What's my name?", name["content"])
+        notes, *_ = self.summarised[1]  # in a log this small the rest is soon too long again: the notes go into the next ones
+        self.assertEqual(notes, earlier)
+
+    async def test_notes_that_could_not_be_written_leave_the_log_whole(self):
+        self.enterContext(mock.patch.object(conversation, "LONG_LOG", 150))
+        self.talk.summarise = mock.AsyncMock(side_effect=ConnectionError("no route"))
+        self.talk.log.append(Message("developer", "You have just been woken."))
+        self.scripts = [[sentence("Pancakes are good.")], [sentence("Three eggs.")], [sentence("You are Sam.")]]
+        self.commit("I'm Sam, and I'm making pancakes.")
+        await self.rest()
+        with self.assertLogs(conversation.log, "ERROR"):
+            self.commit("How many eggs?")
+            await until(lambda: self.talk.summarise.await_count == 1)
+            await self.rest()
+        self.assertEqual(len(self.talk.log), 5)
+        with self.assertLogs(conversation.log, "ERROR"):    # and it is tried again after the next reply
+            self.commit("What's my name?")
+            await until(lambda: self.talk.summarise.await_count == 2)
+            await self.rest()
+        self.assertEqual(len(self.model_inputs[2]), 7)
+
+    async def test_a_long_log_is_left_alone_while_a_tool_is_running(self):
+        self.enterContext(mock.patch.object(conversation, "LONG_LOG", 250))
+        self.talk.log.append(Message("developer", "You have just been woken."))
+        self.scripts = [
+            [sentence("Pancakes are good.")], [sentence("Three eggs.")],
+            [call("navigate_to", **TO_THE_KITCHEN)], [call("say_nothing")], [sentence("I'm there.")],
+        ]
+        self.commit("I'm Sam, and I'm making pancakes.")
+        await self.rest()
+        self.commit("How many eggs?")
+        await self.rest()
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        await self.rest()
+        self.assertEqual(self.summarised, [])
+        self.robot.goal = {**self.robot.goal, "state": "arrived"}
+        await until(lambda: self.summarised)
+        await self.rest()
+        self.assertEqual(self.heard(), ["Pancakes are good.", "Three eggs.", "On my way.", "I'm there."])
+        self.assertEqual(self.summarised[0][-1], {"role": "assistant", "content": "Three eggs."})    # up to where the trip was asked for
 
 
 if __name__ == "__main__":

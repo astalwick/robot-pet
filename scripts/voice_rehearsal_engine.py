@@ -71,6 +71,7 @@ class Engine:
         )
         self.conversation.max_steps, self.conversation.max_minutes = config.max_steps, config.max_minutes
         self.conversation.direction = DoATracker()
+        self.conversation.summarise = functools.partial(model.summary, client, config.openai_model, self.usage)
         self.conversation.search = rehearsal.search
         if rehearsal.real_search:
             self.conversation.search = functools.partial(model.search, client, config.openai_model, self.usage)

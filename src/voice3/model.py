@@ -2,7 +2,9 @@
 
 Every call is given the whole conversation and keeps nothing at the provider.
 The start of the conversation is the same from one call to the next, so the
-provider has it cached, and a long conversation stays quick and cheap.
+provider has it cached, and that keeps a long conversation cheap. It does not
+keep it quick: the first words come later the more there is to read, which is
+why the conversation puts the older half of a long log away as notes on it.
 """
 
 from __future__ import annotations
@@ -20,6 +22,15 @@ STALL_SECS = 20     # a stream that sends nothing for this long has failed
 SEARCH_SECS = 30
 SEARCH_PROMPT = "Search the web and answer in one or two short sentences, with the figures that matter. No links."
 SEARCH_PLACE = {"type": "approximate", "city": "Longueuil", "region": "Quebec", "country": "CA"}
+SUMMARY_SECS = 60
+SUMMARY_PROMPT = (
+    "This is the earlier part of a conversation between a robot and the people in its house, as the robot's own "
+    "log. It may begin with the robot's notes on what came before. Write what the robot needs to remember of all "
+    "of it to carry on as if nothing were missing: who is there, what they told it and asked of it, what it said, "
+    "did, looked up and found, and what is still to come. Keep names, numbers and the people's own words where "
+    "they may be asked for again. Write it in the order it happened, as plain notes to the robot, in at most four "
+    "hundred words."
+)
 
 SENTENCE_END = re.compile(r"[.!?…]+[\"'”’»)]*\s+")
 SAY_FIRST = re.compile(r'\{\s*"say"\s*:\s*("(?:[^"\\]|\\.)*")')    # a tool call's arguments, up to the end of the words it starts with
@@ -93,3 +104,17 @@ async def search(client, model: str, usage, query: str) -> str:
         )
     record_openai_usage(usage, response.usage, model)
     return spoken(response.output_text)
+
+
+async def summary(client, model: str, usage, earlier: list[dict]) -> str:
+    """Write down what matters of the earlier part of a conversation, to stand in the log in its place."""
+    async with asyncio.timeout(SUMMARY_SECS):
+        response = await client.responses.create(
+            model=model,
+            instructions=SUMMARY_PROMPT,
+            input=earlier,
+            reasoning={"effort": "low"},
+            store=False,
+        )
+    record_openai_usage(usage, response.usage, model)
+    return response.output_text.strip()

@@ -125,3 +125,27 @@ quick and nearly as cheap as its first minute (section 5 has the numbers).
   folder: `asks.jsonl`, what the model was shown at each call, and `calls.jsonl`, each call's time and tokens.
 - I found nothing in the room that needed mending.
 
+## 3. My scenes
+
+- **`scenes/one_breath.txt`** (under two minutes). Four requests that each hold two things, because that is
+  where an engine built on turns comes apart. A joke and a trip: the trip starts with a few words and the
+  joke is told on the way. The weather and the battery: one is slow and one is quick, and the quick one
+  should not wait for the slow one. A timer and the moon: the timer rings during or after the talk and is
+  said once. A trip that is refused with a dance hanging on it, then "Did you dance?": the dance must not
+  run, and the answer must be no.
+- **`scenes/not_for_me.txt`** (two minutes). Speech that is not for the robot, in each way the room can make
+  it: another voice across the room during an answer and between answers, the person's own voice turned to
+  someone else in the middle of an answer ("Yeah, hi Mom. No, I can't on Friday."), another voice starting
+  just as the person finishes a question, a sound that is not a sentence, and a request said low. Between
+  them, things that are for it. It should answer every one of those and none of the others, and the answer
+  that was talked over should go on, not start again and not be lost.
+- **`scenes/picked_up.txt`** (one minute). Only what was said aloud counts. A story is cut off, and the robot
+  is asked "What was the last thing you said?", which it can only answer from what came out of the
+  loudspeaker. "Go on." must carry on from there. "Why?" cuts it again. Last, a joke with "Mm-hmm." over its
+  first line, which should change nothing.
+- **`scenes/a_whole_hour.txt`** (an hour). One sitting with a little talk every five minutes and long
+  silences between, trips, a refused trip, a change of mind, a stop, French, other people talking. The first
+  block and the last block ask the same four things word for word, so the first minute and the sixtieth can
+  be held side by side for speed and cost, and the end asks about the beginning: the name, the supper, the
+  keys, the score, the first question, the trips.
+

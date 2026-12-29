@@ -202,9 +202,9 @@ TOOLS = [
         "set_expression",
         "Show a feeling on your face. Your eyes take the expression, and with some your head moves too. 'yes' is "
         "a nod and 'no' is a shake of the head. 'yes', 'no', 'celebrate' and 'dizzy' play once. Any other stays "
-        "until you set another, or for the seconds you give it. It returns at once.",
+        "for the seconds you give it, or until you set another. It returns at once.",
         name={"type": "string", "enum": EXPRESSIONS, "description": "Which expression to show."},
-        seconds={"type": ["number", "null"], "description": "After this many seconds your face goes back to neutral. null keeps it until you set another."},
+        seconds={"type": "number", "description": "After this many seconds your face goes back to neutral."},
     ),
     tool(
         "inspect_speaker_direction",

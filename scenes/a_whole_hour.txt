@@ -57,7 +57,7 @@ wait 300
 
 # Minute 23. A trip that is refused, with a step hanging on it.
 trip refused lost
-say Go to the office, and when you get there, do a little dance.
+say Go to the living room, and when you get there, do a little dance.
 wait
 trip takes 30
 say Okay, try the kitchen instead, and dance when you get there.

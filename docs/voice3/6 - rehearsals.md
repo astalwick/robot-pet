@@ -674,8 +674,7 @@ cached share stays over nine tenths. I expect about five cents for the run.
 mine. If the cached share falls, something is being put into the old part of the log more often than once per
 slow tool, and I find what. If it forgets the start, I read what the log showed it.
 
-**Run 19, numbers only** (`20261229-033435-long_evening`, $0.074; the ledger stands at $0.21 after 19 runs).
-The timeline has not been read yet as the person in the room, so this is not a judgement.
+**Run 19** (`20261229-033435-long_evening`, $0.074; the ledger stands at $0.21 after 19 runs).
 
 | minutes | model calls | first piece, median | worst | input tokens a call | cached | cost a call |
 |---|---|---|---|---|---|---|
@@ -684,25 +683,206 @@ The timeline has not been read yet as the person in the room, so this is not a j
 | 10 to 15 | 42 | 0.80 s | 4.64 s | 11,008 | 99% | $0.00014 |
 
 Against what I expected: the log did pass 10,000 tokens and the cached share stayed over nine tenths. The
-median first piece rose by 0.21 s from the first five minutes to the third five, which is just outside the
-0.2 s I said, and the run cost seven cents where I expected five. Two calls took about four seconds to their
-first piece. Still to do: read the timeline, check the end-of-scene memory questions, and find what those two
-slow calls were.
+median first piece rose by 0.21 s from the first five minutes to the third five, just outside the 0.2 s I
+said, and the run cost seven cents where I expected five.
+
+**As heard.** Most of the evening went as the short scenes did. Greetings, the battery, the joke and the
+time were answered 0.9 to 1.7 s after the commit. Trips began with a few words 0.9 s after it. Searches
+were answered about a second after they came back. The two asides were left alone, and "I'll do it after
+supper then." was marked as not for the robot. "Uh-", "So-" and "Never mind." got silence. Both stops
+stopped at once ("Stopped—the move ended when you said to stop."). The trip refused for being lost was told
+truthfully, with the dance that depended on it ("I've lost track of where I am, so I couldn't start the
+trip to the office or do the dance there."; "Did you dance?" "No, I couldn't."). A dance asked for on
+arrival was done on arrival. French was answered in French, and English came back when asked. At the end it
+knew Sam, the pancakes, the keys on the shelf by the front door and the first question of the evening, and
+said goodbye 1.3 s after being asked.
+
+What sounded wrong, by the scene's clock:
+
+- 3:14, 10:32, 12:13: **the few words at a trip's start were said again in new ones.** "Heading to the
+  kitchen." and then "I'm on my way to the kitchen." Three of the nineteen times something slow was started. This is the
+  second of Voice2's named problems, so I went after it (below).
+- 2:38: "Fifty-six. I'm still making my way to the office." Nobody asked about the trip.
+- 5:06: "Why?" said over a sentence about the moon that was cut after four words. It answered about tides,
+  which it had not yet said. The log showed it truthfully what had sounded; it guessed at the rest.
+- 7:40: it looked and described the room after arriving in the living room. Nobody asked.
+- 9:00: "Turn right and tell me what you see." It started the turn and the look together, so the picture
+  was of the wall it was turning away from, and it then described that.
+- 9:36: "I've completed the full turn." six seconds after the turn ended, because the battery answer was
+  being said. Right by the rule (a result waits for the mouth), late to the ear.
+- 12:26: "Look up and then look down" took 3.4 s: two head moves in two model calls.
+- 12:34: a happy face set with no seconds, so it stayed happy to the end of the session.
+- 12:59: "Move forward two metres." began 5.0 s after the commit. Luna's first piece took 4.64 s. Several
+  other replies in the last five minutes took 2 to 2.4 s.
+- 13:35: the hockey score, looked up at minute three, was searched for again (10 s) instead of remembered.
+- 14:03: asked how many trips it had made, it said ten with seven completed. It was nine, with six.
+- The battery answers are longer than the question.
+
+**What I changed after it.**
+
+*An expression always has its seconds.* `set_expression` took `seconds` as a number or nothing. Now it is a
+number. The face goes back to neutral by itself.
+
+*A tool under way shows the words the person heard.* A slow tool that has been seen running showed the model
+"Started. It goes on by itself, and you will be told when it finishes." Its few words were in the call's
+arguments, two lines up, and the model, asked whether it had more to say, said them again about one time in
+three when they carried news (replayed from this run's own asks: 6 of 16 and 5 of 16 on two of the three
+moments, none on the third). Now the line reads "Started, and the person has heard: “Heading to the
+kitchen.” It goes on by itself…". Replayed on the same three moments: 0 of 12, 0 of 12, and 12 of 12 silent.
+On moments where it should speak it still does: a look's result was described 10 of 12, the joke asked for on
+the way was told 12 of 12, an arrival was said 11 of 12. I tried two other places for the same words. As a
+line of the robot's own speech it made the model go quiet where it should talk (the joke skipped 5 of 8,
+arrivals unsaid 3 of 8). In the "started" line it did as well but does not reach the asks made because the
+person spoke.
+
+*A long log is folded.* The table above made me measure it properly: the same question put to Luna ten times
+behind logs of five lengths, all of them cached.
+
+| log, tokens | first piece, median | least | worst |
+|---|---|---|---|
+| 4,381 | 0.50 s | 0.48 s | 0.74 s |
+| 12,365 | 0.66 s | | |
+| 20,891 | 0.75 s | | |
+| 37,943 | 1.02 s | | 1.87 s |
+| 72,047 | 1.33 s | 1.23 s | |
+
+A cached log is cheap but not quick: about a hundredth of a second more for every thousand tokens. At this
+run's pace an hour would reach about 40,000 tokens and answer twice as slowly as it began. So the
+architecture's "latency should not move" was wrong, and the summary it left unbuilt is now built: when what
+the model is sent passes 40,000 letters (about 13,000 tokens with the prompt and the tools), the older half
+of the log, up to where the person next spoke, is replaced by notes on it that Luna writes in a quiet
+moment. I tried it first on this run's log: the older half (127 of 253 items) came back as 21 lines in 9 s,
+and behind the folded log the end-of-scene questions were answered as behind the whole one: name, supper,
+keys, score, dentist and the first question right each time, the trips counted right two times in three
+(nine, six arrived) where the whole log had said ten. Both ways the model now and then stayed silent on one
+of these questions (3 of 27 folded, 2 of 54 whole): they were put at a made-up time with nothing before
+them, so I read nothing into it.
+
+**Probed and left alone.**
+
+- *Turn, then look.* Replayed 16 times, it turned first and looked after 14 times, and started both together
+  twice. The prompt already says to start together only what does not depend on each other. On the list.
+- *The score searched again.* Replayed 16 times: 7 searched again, 9 answered from the log. A plainer prompt
+  sentence ("You do not know what is going on in the world … until you search the web for it") gave 4 of 12,
+  and made it answer the first hockey question without searching 2 times in 12. Not kept. On the list.
+
+## Run 20: `moves`, to hear the "started" wording
+
+**Expected.** As run 10 went, with one difference to listen for: after a move's few words ("Moving forward
+one metre.") the model is asked again and now adds nothing, where before it sometimes said the same in new
+words. "Turn left and tell me what you see" turns first and looks after, both times, and what it sees is
+said once. The battery and the time are answered while the move goes on. Both stops stop at once. About a
+cent.
+
+**If not.** If the few words are said twice, I read that ask in `asks.jsonl` to see whether the output
+carried them. If it has gone quiet where it should speak (what it sees, the battery), the wording is
+teaching silence and comes out again.
+
+**Run 20** (`20261229-053808-moves`, $0.009; ledger $0.22). **As heard.** Each move began with a few words
+0.9 to 1.0 s after the commit, and none of them was said again: asked after each start, the model had
+nothing to add three times and once looked at the trip status, which nobody hears. The first "turn left and
+tell me what you see" turned, then looked, then described it once. Both stops stopped at once. Three things
+were wrong, and I replayed each twelve times with the new wording and twelve with the old to see whether the
+wording did it:
+
+- "You moved forward one meter." for a move the robot made. A slip: 0 of 12 either way.
+- "What time is it?" during the second turn was answered by searching the web: "I'll check the current
+  time.", six seconds, then the time with an apology for the search. 5 of 12 with the new wording and 5 of 12
+  with the old. The same moment in run 10 replays without one search in 12, and I could not find what
+  differs: not the "started" line (5 of 12 without it), not the hour of the night (3 of 12 in the afternoon).
+  On the list.
+- After the second turn it looked and then said nothing about what it saw: the time answer came instead.
+  Silent 2 of 12 with the new wording, 1 of 12 with the old. So that is the known one-in-eight, not the
+  wording.
+
+The wording stays.
+
+## Run 21: `long_evening` again, for the fold
+
+**Expected.** The evening as in run 19, with these differences. No trip's few words said again in new ones
+(three were, of nineteen). The happy face goes back by itself. Somewhere after minute twelve the log passes
+40,000 letters and, in the next quiet moment, a `fold` shows in the timeline; from then on a call carries
+about 9,000 tokens instead of 12,000. The end questions come after the fold and are answered from the
+notes: Sam, pancakes, the shelf by the front door, four to two, "how are you doing tonight". The trips are
+counted within one. The first call after the fold reads little from cache; that is the fold's price. About
+eight cents.
+
+**If not.** If the end questions fail, I read the notes Luna wrote (they are in the next ask) for what was
+left out, and change what the notes are asked to keep. If the fold lands while someone is talking, or an
+answer is late because of it, the quiet moment is not quiet enough. If no fold shows, I count the letters.
 
 ## What still feels wrong
 
 (kept current; the hand-in copies it)
 
-- Asked whether it has more to say once a move or trip has started, the model now and then does something
-  nobody asked for. Before the "started" line it stopped its own move 9 times in 48 on one replayed question;
-  with the line, once in 96, and three times it looked at where the trip was, which nobody hears.
-- After "Stop." the robot mostly says nothing. It stops, and that is all.
+Hearing
+
 - A short word said over the robot ("Stop.", "Why?") sometimes gets no partial from Scribe. Then it is acted
   on at the commit, about 1.3 s after the person began, and the robot talks until then.
-- To decline something, the model sometimes calls the tool with nothing in it (a move of zero metres) so that
-  the tool's opening words can carry the refusal.
 - When Scribe is slow with its first partial, the robot begins its next sentence under the person's first
-  word and is cut a second later ("As it crosses", run 8).
+  word and is cut a second later (runs 8 and 13).
+- Words that begin with "okay" or "yes" and go on to interrupt are taken for an acknowledgement until the
+  commit: the robot talked on for 1.6 s (run 17).
+- A partial "stop" halts everything even if the sentence turns out to be about something else.
+- The loudness of a line is the only sign of who it is for besides its words. A quiet line that reads like a
+  request is answered (runs 16 and 17), and "Thanks." is sometimes marked as not for the robot.
+- Scribe's mishearings are answered as heard ("moon" as "move", "Longueuil" as "Mongol"). When Scribe ends a
+  sentence at a comma, the robot acts on the first half (run 15).
+- Steady loud talk in the room can hold the mouth for up to ten seconds at a time. The room cannot play it.
 
-- Luna sometimes starts a search with an empty query alongside other tools, to have somewhere to put a few
-  words. The search answers at once that there is nothing to search for. It costs nothing but shows in the timeline.
+Talking
+
+- When one of two things asked is slow, it says so unasked: "Fifty-six. I'm still making my way to the
+  office." By the time it sounds it is sometimes no longer true.
+- After words that were not for it, it picks up in the middle of the sentence it stopped in. A person would
+  go back to the start of it.
+- A loud fragment, or "hang on", drops the rest of the answer for good.
+- "Why?" over a cut-off sentence is answered about what was never said (run 19), or taken as "why did you
+  stop" (run 18).
+- After "Stop." it mostly says nothing. To "Don't tell me when you get there." it says nothing at all.
+- The battery answer is longer than the question. Answers in general run a little long.
+- An arrival that falls inside another answer goes unsaid about one time in eight to ten.
+- A result, a timer or a quiet line that comes during a long answer is spoken about only after it: the end
+  of a turn was told six seconds late (run 19).
+- About a second of silence between a trip's few words and the joke asked for with it.
+- A reply that has words of its own and starts a slow tool drops the tool's few words.
+- The few words at a trip's start were said again in new ones three times in run 19. The fix is in and
+  replays clean; it has not been heard in the room yet.
+- A replaced trip is announced a second time 3 or 4 times in 32.
+- "Dr." ends a sentence for the mouth.
+
+Doing
+
+- Two things where the second needs the first are sometimes started together: "turn right and tell me what
+  you see" looked before turning about 1 time in 8.
+- A fact it looked up earlier is searched for again about 4 times in 10 (ten seconds instead of one).
+- Asked the time while a turn was under way, it searched the web for it (run 20; 5 of 12 replays of that
+  moment, none of 12 on the same moment in run 10, and I do not know why).
+- It sometimes looks around unasked on arriving.
+- Asked to count its trips at the end of an evening, it is off by one.
+- "Look up and then look down" takes two model calls (3.4 s). So may an expression with words.
+- The face is hardly used: two expressions in nineteen runs.
+- After a tool starts, the model now and then checks on the trip (nobody hears it), and once in 96 replays
+  stopped its own move.
+- To decline, or to have somewhere to put a few words, it sometimes calls a move of zero metres or a search
+  for nothing.
+- A refused trip is sometimes tried a second time before it is reported.
+- "Stop talking." ended the session 2 times in 16 replays.
+- Two results that end apart get two model calls and sometimes two sentences.
+
+Speed and the long run
+
+- Luna has slow moments that nothing covers: first pieces of 3.4, 3.9 and 4.6 s in run 19, so "Move forward
+  two metres." began after five seconds.
+- A reply that starts something slow costs one more short model call, and each slow tool one cache miss.
+- The first piece slows as the log grows (table above). The fold bounds it, but has not been through an
+  hour in the room yet, and what the notes drop is gone: the wording of an early joke, say.
+- An arrival is known up to half a second late.
+
+Faults
+
+- One failed Scribe connection stops a trip. With the network down the robot can neither hear, think nor
+  speak, and says nothing about it.
+- Quiet speech does not take back a reply that has not begun.
+- No test joins the mouth, Flash and the real ReSpeaker buffer. One manual check did, with a loudspeaker that
+  only counts.

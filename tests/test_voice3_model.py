@@ -150,5 +150,18 @@ class SearchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((usage.llm_input_tokens, usage.llm_output_tokens), (100, 10))
 
 
+class SummaryTest(unittest.IsolatedAsyncioTestCase):
+    async def test_notes_on_a_part_of_the_log_are_written_by_the_model_and_counted(self):
+        usage = UsageTotals()
+        answer = SimpleNamespace(output_text="Sam is making pancakes.\n", usage=USAGE)
+        client = SimpleNamespace(responses=SimpleNamespace(create=mock.AsyncMock(return_value=answer)))
+        earlier = [{"role": "user", "content": "[19:02:10] I'm Sam, and I'm making pancakes."}]
+        self.assertEqual(await model.summary(client, MODEL, usage, earlier), "Sam is making pancakes.")
+        request = client.responses.create.await_args.kwargs
+        self.assertEqual((request["model"], request["input"], request["store"]), (MODEL, earlier, False))
+        self.assertNotIn("tools", request)
+        self.assertEqual((usage.llm_input_tokens, usage.llm_output_tokens), (100, 10))
+
+
 if __name__ == "__main__":
     unittest.main()

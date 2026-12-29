@@ -20,7 +20,9 @@ paragraph says so and why, and `6 - rehearsals.md` has the evidence. The changes
 - A tool that has started is told in a line of its own, as one that has finished is.
 - A tool that the model's own newer call ended is not told as news: its result goes where its call is.
 - When Scribe cannot be reached, whatever is under way stops, as if the person had said stop.
-- The summary of a very long log was not built.
+- A tool seen still running shows the few words the person heard at its start, so they are not said again.
+- The summary of a long log was built after all, and sooner than designed: past 40,000 letters, not 40,000
+  tokens. A cached log turned out cheap but not quick.
 
 ## The idea in one paragraph
 
@@ -105,7 +107,9 @@ question ignored 3 of 4), so the order is part of the design.
 ### A tool still running
 
 The API wants an output for every call it is shown. When the model is asked while a call is still running, that
-call's output reads `Started. It goes on by itself, and you will be told when it finishes.`, and when it does
+call's output reads `Started. It goes on by itself, and you will be told when it finishes.`, or, when the tool
+began with a few words, `Started, and the person has heard: “On my way.” It goes on by itself…` (without the
+words there, the model said them again in new ones about one time in three). When it does
 finish its result arrives as a `developer` line at the end of the log, where news is looked for:
 `[14:07:02] navigate_to finished: arrived at kitchen.` A call that finished before the model was next asked
 simply has its result as its output.
@@ -471,16 +475,39 @@ nearly all of it read from cache at a tenth of the price: about $0.0002 a call a
 Voice2 re-sent about 6,000 tokens uncached on every call and spent $0.19 on its 17-minute scene; I expect under
 $0.05 for a scene of that length.
 
-Latency should not move: the cached prefix is the same bytes, and a new line is appended, never inserted. The
-one old line that changes is a slow tool's output, once, after the model has answered its ending; the call
-after that misses the cache from there on. I have
-only measured first-word time at 2,000 tokens. The long scene must show it at 10,000, and the hand-in will say
-what it showed.
+Latency does move. I designed for "the cached prefix is the same bytes, so latency should not move", and that
+was wrong. The same question put to Luna ten times behind logs of five lengths, every one of them cached:
 
-Memory: nothing falls off the end. Voice2 kept 40 entries. The design said that past 40,000 tokens the oldest
-half of the log would be replaced by a summary. **That was not built.** On the robot a session ends after ten
-quiet seconds and the log is dropped ten minutes after that, so the log of one sitting would have to pass
-40,000 tokens without a ten-minute break; the hand-in says how far the longest rehearsal got.
+| log, tokens | first piece, median |
+|---|---|
+| 4,381 | 0.50 s |
+| 12,365 | 0.66 s |
+| 20,891 | 0.75 s |
+| 37,943 | 1.02 s |
+| 72,047 | 1.33 s |
+
+About a hundredth of a second for every thousand tokens. The fifteen-minute scene showed the same slope in the
+room: 0.59 s in its first five minutes, 0.80 s in its last five, with the log at 11,000 tokens. An hour at
+that pace would answer twice as slowly as it began.
+
+So the log of one sitting is bounded. When what the model is sent passes 40,000 letters (about 13,000 tokens,
+of which the prompt and the tools are 3,900), the conversation waits for a quiet moment (nobody talking,
+nothing being said or thought, no tool running) and has Luna write notes on the older half of the log: from
+just after the opening line up to where the person next spoke past the halfway mark. That is one more call,
+without tools, counted in `usage` like any other. When the notes come back they take the place of that half,
+as one line: `Earlier in this conversation, as you noted it down: …`. The conversation goes on meanwhile; if
+the call fails the log stays whole and it is tried again after the next reply. The next fold takes the old
+notes in with the rest, so the notes stay short and the oldest things in them get thinner each time. What
+that costs in memory: what the notes leave out is gone. The model's own notes file (`remember`) is not
+touched by any of this and is still how a name or a place survives for good.
+
+The price of a fold: about 4,000 tokens in and 1,000 out for the notes, and one call after it that misses the
+cache from the notes on. In return a call stays between about 9,000 and 13,000 tokens however long the
+sitting is. One old line still changes without a fold: a slow tool's output, once, after the model has
+answered its ending; the call after that misses the cache from there on.
+
+On the robot a session ends after ten quiet seconds and the log is dropped ten minutes after that, so only a
+sitting without a ten-minute break gets this far: about a quarter of an hour of steady talk.
 
 The silence habit is the risk I cannot rule out from probes: a log full of `say_nothing` might teach the model to
 stay silent. Six in a row did not (24 of 24 answered). The long scene has to show an hour's worth does not.

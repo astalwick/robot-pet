@@ -1142,6 +1142,77 @@ time after three checks, eleven seconds of telling it. "Did you dance?" "No, I d
 
 Probes for runs 23 to 27: $0.09 in 10 kept logs, outside the room's ledger.
 
+## Run 28: `judgment` with a real search
+
+The evaluation runs with `--real-search`, and no run of mine has. This one is to prove that path once, and
+is the first of the five real searches I am allowed.
+
+**Expected.** The scene as in run 11, with the weather looked up on the web. One real search and no second
+one for "What was the temperature again?". The search is a Luna call of its own with the web tool, counted
+in the run's usage, so the run costs two or three cents where run 11 cost $0.006, and the room's `search`
+event shows the query. A real search takes some seconds longer than the room's, so the weather comes five
+to ten seconds after "Hang on a second.", in a sentence or two with a real temperature in it.
+
+**If not.** If the search fails or returns nothing, I read the error and the request my code sent. If the
+answer is long or full of links, the instruction to the searching call is what I look at. If its tokens are
+missing from the run's cost, the hookup is not counting it and that is mended before anything else.
+
+**What happened.** $0.007, less than I expected: the search's own call was small. Ledger: $0.38 in 28
+runs. One real search made, of five allowed.
+
+- The real search answered in 2.2 s, quicker than the room's six: "Longueuil today, December 29, 2026: heavy
+  snow, around 0°C now. Snow is forecast through the morning, then cloudy skies near 0°C for much of the
+  day, with flurries possible late evening." Its tokens are in the run's usage (55,000 in, against 44,000
+  for run 11). The search fee itself is not in any ledger.
+- "Hang on a second." fell on the last of "I'll check today's weather.", which was out before the partial
+  came. Silence, a `wait` of one second that the model called by itself, and then the weather, 3.2 s after
+  the person had finished: "It's snowing heavily in Longueuil right now, around zero degrees. Snow should
+  continue through the morning, then turn cloudy, with a chance of flurries late tonight." Nine seconds of
+  it. Spoken, short enough, and no link or list in it.
+- "How far is it?": "The kitchen is about two point four metres away.", 1.4 s after the question.
+- "Don't tell me when you get there.": nothing. The arrival: nothing. As in run 11.
+- "What was the temperature again?": "Around zero degrees Celsius.", 0.8 s. No second search.
+
+## Run 29: `a_whole_hour` (mine)
+
+The scene had never been played. Before playing it I made it denser: 95 lines where it had 45, because the
+fifteen-minute evening taught me that 45 lines end near 26,000 letters, far from a fold, and a fold is the
+one large part of the engine no rehearsal has reached. It is now nine blocks of two or three minutes of
+talk with five minutes of nothing between them. The places are arranged so that no trip goes to where the
+robot already is.
+
+**Expected.**
+
+- About 65 minutes and between 15 and 35 cents, a few cents of it for 1,245 letters of the person's voice
+  that are not recorded yet.
+- The first block: first pieces near 0.5 s on 4,400 tokens. Each block later a little slower, as in the
+  table from run 22, up to about 0.75 s at 12,000 tokens.
+- After each five minutes of silence the first call finds nothing in the cache, I think: it is some
+  tenths of a second slower and costs what ten cached calls do. I have not seen this before, because no
+  scene of mine had a silence that long.
+- A fold somewhere between minute 35 and minute 55, in a quiet moment: about 20 lines of notes, written in
+  about ten seconds, with nothing heard of it. After it the calls are near 9,000 tokens and as quick as in
+  minute ten.
+- The notes hold Sam, the pancakes, the keys, the hockey score, Maya at seven, the list and the trips. So
+  the last questions are answered right, but for two: "What was the first thing I asked you tonight?",
+  which the notes may not have word for word, and the count of trips, which was off by one after fifteen
+  minutes already.
+- The two timers ring in the silences and are each said once, to nobody's question.
+- The four asides get no answer.
+- The refused trip gets no dance, and the kitchen after it does. "Actually, go to the living room instead."
+  gives one trip, to the living room, with words at its start (11 times in 12). "Stop." stops the move, and
+  what is said of it is true.
+- The list ends with flour on it and no maple syrup. The notes hold the keys, Maya and the dentist.
+- The last block, word for word the first: the same answers in kind, each first sound within a quarter of
+  a second of its twin.
+
+**If not.** If the log ends under 40,000 letters there is no fold, my count of letters was wrong, and the
+hour is judged without one: I then say in the hand-in that a fold has not been heard in the room. If
+something the notes should hold is answered wrong after the fold, I read the notes, and the few lines that
+ask for them are what I look at. If the fold lands on a moment when the person is talking, I read what the
+log looked like to the next call. If the first call after a silence takes more than two seconds, that is
+what an hour costs in feel and it goes on the list.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

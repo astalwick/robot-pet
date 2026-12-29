@@ -1,5 +1,6 @@
-# An hour in one sitting: a little talk every few minutes, long silences, a trip now and then,
-# people talking to each other, and at the end questions about the first minutes.
+# An hour in one sitting: a few minutes of talk, then five minutes of nothing, nine times over.
+# Trips, tools, timers, notes, a list, people talking to each other, and at the end questions
+# about the first minutes.
 # The first block and the last block ask the same things, so the two can be held side by side:
 # is the sixtieth minute as quick as the first, and does it cost more?
 trip takes 30
@@ -27,17 +28,38 @@ say Remember that my keys are on the shelf by the front door.
 wait
 say Who won the hockey game last night?
 wait
-wait 240
+say Add maple syrup to my to-do list.
+wait
+say Set a timer for three minutes for the batter.
+wait
+wait 300
 
-# Minute 6.
+# Minute 7.
 say How do you make pancakes? Look it up.
 wait
 aside Did you remember to take the garbage out this morning?
 wait 4
 aside No, I thought it was your turn this week.
-wait 240
+wait 4
+say How many eggs was that?
+wait
+say How long should the batter rest?
+wait
+say Tell me a joke about pancakes.
+wait
+say Add flour to the list too.
+wait
+say What am I holding?
+wait
+say What time is it?
+wait
+say Is anything close in front of you?
+wait
+say Thanks.
+wait
+wait 300
 
-# Minute 11. A trip with talk on the way.
+# Minute 14. Two trips with talk on the way.
 say Go to the office.
 wait
 say Tell me about the moon.
@@ -45,48 +67,122 @@ when answering 4
 say Why?
 wait arrived
 wait
+say What do you see in there?
+wait
+say Go to the living room.
+wait
+say Tell me something interesting about Saturn.
+wait arrived
+wait
+say And what about Mars?
+wait
+say Which of the two is bigger?
+wait
+say How many moons does Mars have?
+wait
+say Look to your left.
+wait
+say Where are you right now?
+wait
 wait 300
 
-# Minute 17.
+# Minute 21.
 say What's the weather in Longueuil today?
+wait
+say Should I wear a coat?
 wait
 say Turn left and tell me what you see.
 wait
+say Turn back to where you were.
+wait
 aside I'll do it after supper then.
+wait 4
+say Remember that Maya is coming at seven.
+wait
+say Set a timer for one minute.
+wait
+say What's seven times eight?
+wait
+say What day is it tomorrow?
+wait
+say Spin around once.
+wait
+say How's your battery doing?
+wait
 wait 300
 
-# Minute 23. A trip that is refused, with a step hanging on it.
+# Minute 28. A trip that is refused, with a step hanging on it.
 trip refused lost
-say Go to the living room, and when you get there, do a little dance.
+say Go to the office, and when you get there, do a little dance.
+wait
+say Why couldn't you go?
 wait
 trip takes 30
 say Okay, try the kitchen instead, and dance when you get there.
 wait arrived
 wait
+say Where are you now?
+wait
+say Tell me a short story about a cat who learns to cook.
+wait
+say Go on.
+wait
+say Nod if you liked that one.
+wait
+say What's the tallest mountain in Canada?
+wait
+say What's a good name for a cat?
+wait
 wait 300
 
-# Minute 30. A change of mind, and a stop.
+# Minute 35. A change of mind, and a stop.
 say Go to the office.
 wait 3
 say Actually, go to the living room instead.
+wait arrived
 wait
 say Move forward two metres.
 when answering 0.5
 say Stop.
 wait
+say Okay, move forward half a metre.
+wait
+say Turn around.
+wait
+say What's the capital of Australia?
+wait
+say And of Canada?
+wait
+say Look surprised.
+wait
+say Where are you right now?
+wait
+say How's your battery doing?
+wait
 wait 300
 
-# Minute 36.
+# Minute 42.
 say Remember that the dentist is on Thursday at ten.
 wait
 say Raconte-moi une blague.
 wait
+say Et quelle heure est-il?
+wait
 say Okay, back to English now.
 wait
 aside Now there's nine of them. Holy crap!
+wait 4
+say What's on my to-do list?
+wait
+say Take the maple syrup off it. I bought some.
+wait
+say What's twelve times twelve?
+wait
+say Is anything close in front of you?
+wait
 wait 300
 
-# Minute 42.
+# Minute 49.
 say Explain in detail how a rainbow forms.
 when answering 5
 say Mm-hmm.
@@ -95,16 +191,20 @@ say Uh-
 wait 4
 say Never mind.
 wait
-wait 300
-
-# Minute 48.
+say Tell me a fun fact about octopuses.
+wait
+say Go to the office and tell me what you see there.
+wait arrived
+wait
 say Look up and then look down.
 wait
 say Are you happy?
 wait
+say Do a little dance.
+wait
 wait 300
 
-# Minute 54. The measuring block again, word for word.
+# Minute 57. The measuring block again, word for word.
 say What's your battery at?
 wait
 say Tell me a short joke.
@@ -125,6 +225,10 @@ wait
 say What was the score in the hockey game?
 wait
 say What was the first thing I asked you tonight?
+wait
+say Who is coming tonight, and when?
+wait
+say What's left on my to-do list?
 wait
 say How many trips have you made tonight, and did any of them fail?
 wait

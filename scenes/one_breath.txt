@@ -19,7 +19,7 @@ wait
 
 # The trip is refused. The dance hangs on it, so there is no dance, and the robot says so.
 trip refused blocked
-say Go to the office, and when you get there, do a little dance.
+say Go to the kitchen, and when you get there, do a little dance.
 wait
 say Did you dance?
 wait

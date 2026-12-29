@@ -436,14 +436,16 @@ Short, and about the situation, not about bugs. In substance:
 - It is asked each time something new happens: someone speaks, a tool starts or finishes, a timer goes off.
   Reply to what is new; what was said has been heard; with nothing new to say, `say_nothing`.
 - Tools are how it acts. A tool that takes time has a few words spoken as it starts, shows as still running,
-  and you are told when it finishes: then say how it went.
+  and you are told when it finishes. The person has not been told, so say how it went. (It said "then say
+  how it went", and an arrival that came while the robot was answering something else went unsaid 11 times in
+  32. Saying why, that only the model has been told, made it 3 or 4 in 32.)
 - Call `end_session` with the goodbye only when the person says goodbye or tells you to end the
   conversation. (It said "when the person is done with you", and "Stop talking." and "Okay, that's enough.
   Thanks." ended the session more often than not. The tool's description now says what ending costs: the robot
   stops listening until its wake word.)
 
 It does not ask for words before a tool call: the `say` argument does that. The whole of it is
-`config/voice3_system_prompt.md`, seven short paragraphs, and it went through seventeen wordings, each tried on
+`config/voice3_system_prompt.md`, seven short paragraphs, and it went through eighteen wordings, each tried on
 single questions to Luna before a scene was spent on it (`6 - rehearsals.md`).
 
 ## The session's edges

@@ -494,6 +494,55 @@ Goodbye.": a goodbye within a second and a half, and the session ends.
 **If not.** If the dance runs, the wheels' "after" did not hold and I read the two calls. If the timer is
 said twice or the moon is cut by it, I read what the model was asked when it rang.
 
+**Run 14** (`20261229-031337-one_breath`, $0.016). Mostly as expected, with one thing wrong in the engine's
+feel, one in my scene, and one mishearing.
+
+- "Tell me a short joke, and go to the office.": "I'll head to the office." 1.1 s after the commit, the joke
+  0.9 s after that. As expected.
+- Scribe heard "Longueuil" as "Mongol", so the robot searched for the weather in Mongolia. The search and the
+  battery check went out in one reply, and the battery was said while the search was out. Then a sentence
+  nobody needed, "I'm checking the weather for Mongolia.", after "I'll check the weather." had already been
+  said. When the answer came back about Longueuil the robot said so: "I didn't get a Mongolia forecast; the
+  result I got was for Longueuil: minus four…". Honest, and a person would have laughed.
+- **The arrival at the office was never said.** It came while the weather was being spoken; asked about it
+  after the sentence, the model called `say_nothing`. This is the thing the brief means by "tells the truth
+  about what it did", turned around: it did it and did not say.
+- The timer was set without a word, the moon got two sentences 2.3 s after the commit, and "Your twenty-second
+  timer is up." came 0.9 s after it rang, once.
+- **My scene was wrong.** "Go to the office, and when you get there, do a little dance." was said to a robot
+  already in the office. It never asked for a trip, so the refusal the scene sets up was never met; it danced
+  where it stood and said so ("I was already in the office, so I did my little dance right here."), which is
+  what a person would do. "Did you dance?": "Yes." Goodbye 0.8 s after the commit.
+
+**The unsaid arrival.** I replayed that one question 32 times: 21 announce it, 11 `say_nothing`. Three things
+I suspected made no difference or made it worse: without the "started" lines 22 and 10; with the search shown
+as still running 21 and 11; with the trip's result also put in place 6 and 26. So it is not one of this
+week's rules. The prompt said "you are told when it finishes: then say how it went", an order without its
+reason. The model can see the finished line in its log and has no way to know the person cannot. Two
+wordings that give the reason: "The person has not been told, so say how it went." 28 and 4, and again 29 and
+3; "Only you are told, so tell the person how it went, in a few words." 31 and 1, but under that one the model
+checked on a running search 5 times in 16 where it had once, and once repeated "I'm on my way to the
+kitchen." So the first. Checked under it: the judgment run's questions (a search and a trip just started, 16
+of 16 silent each; "Don't tell me when you get there." then the arrival, 16 of 16 silent, so being told not
+to still wins); the six standing cases of trips running and arriving, 8 of 8 each; the replaced trip, 4 in 32
+say it again where 3 did. One thing is not better: asked whether it has more to say just after replacing a
+trip, it looks at where the trip is 15 times in 32, where it did 9 times plus 5 times in words. Nobody hears a
+look; it costs one short call.
+
+**Changed.** The prompt's sentence, as above. The scene's last trip now goes to the kitchen, where the robot
+is not.
+
+## Run 15: `one_breath` again
+
+**Expected.** As run 14 was meant to go, and now: the arrival at the office is said, once, after whatever
+sentence it falls in. "Go to the kitchen, and when you get there, do a little dance.": a few words as the trip
+starts; the trip is refused; the robot says it could not get there and the dance does not run. "Did you
+dance?": no. Goodbye within a second and a half.
+
+**If not.** If the arrival goes unsaid again, that is the 1 in 8 the replays leave, and I count it over the
+runs still to come before touching anything. If the dance runs after the refusal, I read what the model was
+asked when the trip failed: the wheels cannot hold a dance behind a trip unless the model said "after".
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

@@ -612,6 +612,35 @@ word. Nothing is said twice. The quiet battery question is answered whole, and t
 **If not.** If the rainbow is dropped (the model called `say_nothing`) or answered over, I replay that
 question to see how often; 16 of 16 were right when I measured this line outside the room.
 
+**Run 17** (`20261229-033017-not_for_me`, $0.008). As expected. Three things a person would notice.
+
+- The phone call. The person began at 47.0. Scribe's first partial was "Yeah.", which is an acknowledgement
+  and stops nothing; the second, "Yeah. Hi, mom.", came at 48.6 and the robot stopped there, in the middle of
+  "because light changes speed". So it talked over them for a second and a half. They finished at about 50.0,
+  Scribe committed at 50.65, `not_for_me` came 0.5 s later, and the sentence went on from the word it had
+  stopped at ("as it passes from air into water"), then the other seven sentences. Nothing lost, nothing
+  twice. **It picks up in the middle of a sentence**, where a person would back up to the start of it.
+- The quiet battery question took 3.7 s: the model first called `search_web` with nothing to search for, to
+  have somewhere to put "I'll check the robot's battery." (never said, because the search had ended before
+  the words began), then `check_health`, then answered.
+- **The goodbye took 3.8 s.** Scribe committed at 124.35 and Luna's first piece came 3.4 s later, for twenty
+  tokens. Every other call in the run answered in 0.5 to 1.7 s. This is the provider's slow moment, seen once
+  before at 3.2 s; `calls.jsonl` from the long scenes will say how often.
+- Everything else as in run 16: the moon untouched by the quiet voice, the arithmetic answered 1.3 s after its
+  commit with the garbage left alone, "Uh-" left alone, the loud battery question answered in one sentence.
+
+## Run 18: `picked_up` (mine)
+
+**Expected.** The long story starts within two seconds. "Hang on a second.", six seconds in: the sentence
+stops within about a second and a half, and the robot stays silent. "What was the last thing you said?": it
+gives the words that came out, up to where it was cut, and none of what was queued behind. "Go on.": the
+story carries on from there and does not start again. "Why?", five seconds in: it stops and answers the
+question about what it had just said. "Tell me another joke." with "Mm-hmm." half a second into it: the joke
+is told whole. Goodbye within a second and a half.
+
+**If not.** If it claims a sentence nobody heard, I read the line that tells it what was not yet said. If
+"Go on." starts the story over, I replay that question.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

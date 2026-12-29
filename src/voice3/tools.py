@@ -78,8 +78,18 @@ def tool(name: str, description: str, /, **parameters: dict) -> dict:
 
 
 TOOLS = [
-    tool("say_nothing", "Says nothing in reply. Anything you were doing carries on."),
-    tool("not_for_me", "Marks the words just heard as not said to you. You carry on as if they had not been said."),
+    tool(
+        "say_nothing",
+        "Says nothing in reply. Give the reason.",
+        reason={
+            "type": "string",
+            "enum": ["not_for_me", "asked_to_wait", "nothing_to_add"],
+            "description": "not_for_me: the words just heard were not said to you. You carry on as if they had not "
+                           "been said. asked_to_wait: the person wants you quiet, like \"hang on\". What you had not "
+                           "finished saying is dropped; your tools carry on. nothing_to_add: a fragment that is not "
+                           "yet a sentence, or nothing new to say. Anything you were doing or saying carries on.",
+        },
+    ),
     tool("end_session", "Ends the conversation and stops listening, until your wake word is said again.", say=SAY),
     tool(
         "search_web",
@@ -179,7 +189,6 @@ TOOLS = [
         "Take a picture with the camera in your head: what your head faces right now, about 85 degrees across. "
         "The result also says where your head points and where each face in the picture is, in degrees left and "
         "up from the middle of the picture.",
-        say=SAY,
     ),
     tool(
         "move_head",

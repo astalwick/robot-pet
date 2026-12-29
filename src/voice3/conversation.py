@@ -10,6 +10,11 @@ started: as in any agent loop it is asked again after its tools, and it often
 keeps the rest of its answer for then. A tool it has seen running is nothing
 new until it ends, so the model rests until then or until someone speaks.
 
+What was asked for and took a tool to do is kept in a list, in the person's own
+words, until the model lets it go. When nothing is under way and the list is
+not empty ("I'll go to the living room next", and no tool to go there), the
+model is shown the list and asked once more: carry on, or say it is done.
+
 The log holds only what happened. Of a reply it keeps the words that came out
 of the loudspeaker, so the model is never told it said something nobody heard.
 A long log is slower to answer from, so in a quiet moment the older half of one
@@ -28,6 +33,7 @@ import json
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
+from itertools import takewhile
 from datetime import datetime
 
 from lib.log import setup_logging
@@ -42,7 +48,7 @@ PERSON_QUIET_SECS = 3.0     # the ears heard half a sentence and then nothing fo
 WAIT_SECS = 10.0            # the longest the mouth holds its words for the person, or for an answer to them
 PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big
 LONG_LOG = 40_000           # letters. A log longer than this has its older half put away as notes on it
-OWN_TOOLS = ("say_nothing", "not_for_me", "end_session")    # they change the conversation itself, and are done as they are called
+OWN_TOOLS = ("say_nothing", "end_session")    # they change the conversation itself, and are done as they are called
 
 RUNNING = "Started. It goes on by itself, and you will be told when it finishes."
 LEAVING_SECS = 3.0          # after its goodbye it listens this long, and stays if the person goes on talking
@@ -53,6 +59,10 @@ FINISHED = "[{}] {} finished: {}"
 WAITING = 'You stopped speaking there to listen. Not yet said aloud: "{}"'
 TIMER = "[{}] A timer you set has gone off: {}"
 LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
+STILL_OPEN = (
+    "You were asked:\n{}\nNothing is under way now. If something is left that you can do, do it now: call its tool. "
+    "If not, call say_nothing: all of it is done, or you have said what you could not do, or the person no longer wants it."
+)
 EARLIER = "Earlier in this conversation, as you noted it down:\n{}"
 TODOS = "Your to-do list, as you last wrote it:\n{}"
 PICTURE_GONE = " (The picture is no longer kept.)"
@@ -139,7 +149,8 @@ class Conversation:
         self.asked = (None, [])                     # those two as the call under way found them, to put back if it is dropped
         self.spent: set[float] = set()              # the requests that reached their limit
         self.running: list[Call] = []
-        self.stopped_at = 0.0                       # the person said stop then: work asked for before it is over
+        self.in_flight: dict[float, str] = {}       # what was asked and took a tool to do, by when it was heard, until the model lets it go
+        self.checking = False                       # the call under way asks whether those are done
         # The person and the mouth.
         self.person_since: float | None = None      # the person is in the middle of saying something, since then
         self.person_heard = 0.0                     # when the ears last sent words of it
@@ -245,9 +256,9 @@ class Conversation:
     def stop(self, result: dict = STOPPED) -> None:
         """The person said stop. The wheels halt, the mouth falls silent, and what was being thought and done is dropped."""
         self.note("stop")
-        self.stopped_at = time.monotonic()
-        self.wheels.halt(self.stopped_at)
+        self.wheels.halt(time.monotonic())
         self.mouth.cut()
+        self.in_flight.clear()
         if self.asking:
             self.asking.cancel()
             self.asking = None
@@ -299,12 +310,17 @@ class Conversation:
         # A tool just started gets a moment to end first: after that it shows as still running.
         elif self.news and all(call.shown_running or now - call.started_at > QUICK_SECS for call in self.running):
             self.ask(max(call.heard_at for call in self.news))
+        elif self.in_flight and not self.news and not self.running:
+            self.ask(max(self.in_flight), STILL_OPEN.format("\n".join(self.in_flight.values())))
         elif self.long and not self.folding and not self.news and not self.running:
             self.long = False
             self.fold()
 
-    def ask(self, heard_at: float) -> None:
-        """Start a model call for the request heard at `heard_at`. Past the request's limit, it may only say where things stand."""
+    def ask(self, heard_at: float, check: str = "") -> None:
+        """Start a model call for the request heard at `heard_at`. Past the request's limit, it may only say where things stand.
+
+        `check` is put to it after the log, for this call only: whether what is in flight is done.
+        """
         steps = sum(isinstance(entry, Reply) and entry.heard_at == heard_at for entry in self.log)
         # Asked only because its tools are under way, it is told so in the newest line, where it looks for what
         # is new. Left to find that in the calls' outputs, it sometimes stopped or repeated what it had just begun.
@@ -315,12 +331,16 @@ class Conversation:
         tool_choice = "auto"
         if steps >= self.max_steps or time.monotonic() - heard_at >= self.max_minutes * 60:
             self.spent.add(heard_at)
+            self.in_flight.pop(heard_at, None)
             self.log.append(Message("developer", LIMIT))
             tool_choice = "none"
         self.asked = (self.unseen_at, self.news)
         self.unseen_at, self.news = None, []
         model_input = self.render()
         self.long = sum(len(value) for item in model_input for value in item.values() if isinstance(value, str)) > LONG_LOG
+        self.checking = bool(check) and tool_choice == "auto"
+        if self.checking:
+            model_input.append({"role": "developer", "content": check})
         self.reply = Reply(heard_at)
         self.log.append(self.reply)
         self.note("ask", step=steps + 1, tool_choice=tool_choice)
@@ -363,22 +383,23 @@ class Conversation:
                 return
         self.error = "The model is not answering." if failed else None
         self.failures = 0
-        # An answer to someone's words is not the next step of the work under way. The tools that ended are still
-        # owed their own call, or "not for me" to the television would be the end of the job. A stop does end it.
-        if self.asked[0]:
-            owed = [call for call in self.asked[1] if call.ended_at and call.heard_at >= self.stopped_at]
-            self.news = [call for call in owed if call not in self.news] + self.news
+        # What was asked stays in flight until the model, asked whether it is done, starts nothing more. Going
+        # quiet is not that: "not for me" to the television would be the end of the job, and so would a reply
+        # that only talks of the next step.
+        if self.checking and all(call.name in OWN_TOOLS for call in reply.calls):
+            self.note("done", requests=[*self.in_flight.values()])
+            self.in_flight.clear()
         # It has answered the news that these tools ended, so from here on each shows its result where its call is.
         # Left showing as running for good, a row of old trips reads as wheels still turning.
         for call in self.asked[1]:
             if call not in self.running and call not in self.news:
                 call.shown_running = False
-        # It has no words for the person who stopped it, and looks nothing up to answer with. After "hang on"
-        # it stays silent, and what it had not said is dropped. Only words that were not for it let it carry on.
+        # It has no words for the person who stopped it, and looks nothing up to answer with: what it was saying
+        # carries on. Only after "hang on", or its own goodbye, is what it had not said dropped.
         # The few words for a tool still under way are said all the same if none of them has sounded: the person
         # who went on talking as it started has not been told of it.
         if self.answering == reply.heard_at and all(call.name in OWN_TOOLS for call in reply.calls):
-            if not reply.calls or any(call.name != "not_for_me" for call in reply.calls):
+            if any(call.name == "end_session" or call.arguments.get("reason") == "asked_to_wait" for call in reply.calls):
                 self.mouth.cut(keep=[call.line for call in self.running if call.line and call.line.began_at is None])
             self.answering = self.waiting_since = None
 
@@ -414,6 +435,12 @@ class Conversation:
             if call.name == "end_session":
                 self.ending, self.leaving_at = call, time.monotonic() + LEAVING_SECS
             return
+        if call.heard_at not in self.in_flight:
+            # What was asked is what was heard since the model last answered: the person's words, or else a timer.
+            heard = list(takewhile(lambda entry: isinstance(entry, Message), reversed(self.log[:self.log.index(reply)])))
+            asked = [entry.text for entry in heard if entry.role == "user"] or [entry.text for entry in heard[:1]]
+            self.in_flight[call.heard_at] = "\n".join(reversed(asked))
+            self.note("in_flight", request=self.in_flight[call.heard_at])
         call.task = asyncio.create_task(self.work(call))
         self.running.append(call)
         self.news.append(call)
@@ -515,7 +542,7 @@ class Conversation:
 
     def busy(self) -> bool:
         """Something is being heard, thought or said, or the model is about to be asked."""
-        return bool(self.asking or self.mouth.lines or self.person_since or self.unseen_at or self.news)
+        return bool(self.asking or self.mouth.lines or self.person_since or self.unseen_at or self.news or self.in_flight and not self.running)
 
     def end(self) -> None:
         """The session is over. Whatever was still running is ended, and the log says so."""

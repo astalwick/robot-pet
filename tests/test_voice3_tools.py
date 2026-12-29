@@ -23,7 +23,7 @@ from robot_head import HEAD_MOVES
 from voice.doa import DoATracker
 from voice3 import tools
 
-ANSWERED_BY_THE_CONVERSATION = ["say_nothing", "not_for_me", "end_session"]
+ANSWERED_BY_THE_CONVERSATION = ["say_nothing", "end_session"]
 TOOLS = {tool["name"]: tool for tool in tools.TOOLS}
 
 # Something to call each tool with, and nothing more than its schema asks for.
@@ -36,7 +36,7 @@ ARGUMENTS = {
         {"forward_meters_per_second": 0.2, "turn_degrees_per_second": 30, "seconds": 3}]},
     "navigate_to": {"say": "On my way.", "when": "now", "place": "kitchen", "x": None, "y": None, "heading_degrees": None},
     "create_place": {"name": "den"},
-    "look": {"say": "Let me look."},
+    "look": {},
     "move_head": {"left_degrees": 30, "up_degrees": 10, "roll_degrees": -15, "seconds": 5},
     "move_eyes": {"left": 0.5, "up": -0.2},
     "set_expression": {"name": "happy", "seconds": 20},

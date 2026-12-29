@@ -15,7 +15,7 @@ paragraph says so and why, and `6 - rehearsals.md` has the evidence. The changes
   to say comes after it. It still does not stop the speech. The model is asked about it only when the robot
   had nothing more to say after it.
 - The model is never asked while the mouth still has words to say, unless a person has stopped it.
-- Silence has two tools, not one. `not_for_me` lets a stopped answer carry on; `say_nothing` does not, but
+- Silence is one tool that gives its reason. Only `asked_to_wait` drops the rest of a stopped answer, but
   for the few words of a tool that is still running.
 - A tool that a stop ended says in its result that it was under way.
 - A reply to a tool's news that has nothing to add leaves no trace in the log.
@@ -152,7 +152,7 @@ ask when:   no call to the model is in flight, nobody is in the middle of a loud
 something new is:   words from the person, a timer
                     a tool that started or finished (one that has only just started gets half a
                     second to finish first)
-never new:          say_nothing, not_for_me and end_session
+never new:          say_nothing and end_session
 ```
 
 Words that take the floor stop the mouth (see Mouth, rule 3), so they are answered at once. Everything else
@@ -199,21 +199,41 @@ Four behaviours fall out of the rule:
   new, so it is asked, and it says it has arrived, and dances if that was asked. A search, a move and a timer
   work the same way.
 
-A reply that makes no call ends the loop until something happens. So do `say_nothing` and `not_for_me`:
+A reply that makes no call ends the loop until something happens. So does `say_nothing`:
 silence is a whole answer, and asking "what next?" after it would only invite words.
 
-**An answer to words is not the next step of a job.** A job is a chain: a tool ends, the model is asked, and
-its reply starts the next tool. When words arrive just as a tool ends, the model is asked about both at once,
-and it answers the words: `not_for_me` to the television, or a spoken answer to a question. That reply starts
-no tool, and the chain used to end there (on the robot, a tour of two rooms died on "Then the kid asks what's
-next to do", and the session went idle without a goodbye). So a reply to words leaves the tools that ended
-still owed, and the model is asked about them once more, by themselves. "Stop" is the exception: tools asked
-for before a stop are over, and are not asked about again.
+**What was asked stays in flight until the model lets it go.** A job is a chain: a tool ends, the model is
+asked, and its reply starts the next tool. A chain breaks wherever a reply starts nothing, and two such breaks
+happened on the robot. Words arrived just as a tool ended, the model answered the words (`say_nothing` to the
+television), and a tour of two rooms died on "Then the kid asks what's next to do". And the model said "I'll go
+to the living room next and check the floor there." and called no tool to go.
+
+So the engine keeps a list, `in_flight`: what was asked for and took a tool to do, in the person's own words,
+by when it was heard. A request goes on the list when its first tool starts.
+
+When the list is not empty, nothing is running and there is no news to tell the model, the engine asks once
+more. That call is given one more line after the log, for that call only: "You were asked: (the words).
+Nothing is under way now. If something is left that you can do, do it now: call its tool. If not, call
+say_nothing: all of it is done, or you have said what you could not do, or the person no longer wants it."
+A tool started in answer keeps the job going. Anything else empties the list. So does "stop", and a request
+that reaches its limit of steps or minutes comes off it.
+
+Going quiet does not empty the list. Only the model's answer to that question does.
+
+The question waits until nothing at all is running, not until nothing is running for that one request. The
+first rehearsal asked per request, and was wrong: the model often starts a job's next step in its answer to
+other words ("I'm Bloop. I'll check the office next."), so the trip to the office belonged to the question
+about its name, and the model was told nothing was under way for the tour while it was driving. It called
+`check_navigation` to find out, and then twenty times in a row on the next trip.
+
+The cost is one short call, with nothing spoken, each time the robot comes to rest after using a tool. It is
+not a call per step. What it does not catch: a job that stalls while some other tool is still running (a
+trip, a long wait) is only asked about when that tool ends.
 
 **Nothing to add leaves no trace.** When the model is asked about its tools (a trip has started, a look is
 still running) and answers only `say_nothing`, that reply is not kept in the log. Kept, a row of them taught
 the model that tool news is answered with silence, and it said nothing when the trip arrived (the third
-rehearsal). A `say_nothing` or `not_for_me` in answer to a person's words is kept: see "Who the words are for".
+rehearsal). A `say_nothing` in answer to a person's words is kept: see "Who the words are for".
 
 **One call at a time, and the person does not wait for it.** If the person speaks while a call to the model is
 in flight and that call has produced nothing yet (no sentence, no tool call), it is cancelled and the model is
@@ -278,8 +298,10 @@ been spoken. Voice2's median was 3.2 s.
   the ears ask for the commit themselves.
 - **How loud.** Scribe sends each word's start and end (`include_timestamps`). The loudness of an utterance is
   the level the mic stayed under for nine tenths of that span. It is called `quiet` below a bar of RMS 1,000 at
-  gain 30, or below one and a half times the level of the second before the words, whichever is higher, so that
-  motor noise does not make a murmur count as loud. This is a hint for the model and for one rule of the mouth.
+  gain 30, or below one and a half times the level of the room, whichever is higher, so that
+  motor noise does not make a murmur count as loud. The room's level is the one the mic stayed over for nine
+  tenths of the three seconds before the words: motors hum without a break and a voice has gaps, so a sentence
+  that follows straight on from another is not measured against the first. This is a hint for the model and for one rule of the mouth.
   It is not a gate: quiet words are heard, logged and judged like any others. The real recordings show loudness
   does not separate speech for the robot from speech that is not ("End session." came in at 540 to 800, like the
   aside), so nothing may depend on it being right.
@@ -287,10 +309,15 @@ been spoken. Voice2's median was 3.2 s.
 ### Who the words are for
 
 The model decides, in the same call it would answer with. The prompt says it hears a whole room through one
-microphone and should answer what is said to it and stay out of what is not, and it has two tools for silence:
+microphone and should answer what is said to it and stay out of what is not, and it has one tool for silence, `say_nothing`, which takes a reason:
 
 - `not_for_me`: the words just heard were not said to it. It carries on as if they had not been said.
-- `say_nothing`: it has nothing to say in reply. This is also the answer to a fragment, and to "hang on".
+- `asked_to_wait`: the person wants it quiet, as after "hang on". What it had not said is dropped.
+- `nothing_to_add`: a fragment, or nothing new to say. It carries on.
+
+These were two tools at first (`not_for_me`, and a `say_nothing` that dropped the speech). On the robot the
+model called `say_nothing` for a stray "What?" from across the room and cut its own answer short, having been
+told nothing of what that silence did. Now the speech is dropped only when the model says it was asked to wait.
 
 Measured with one tool for both: 31 of 34 lines judged right; fragments ("Can you-", "So, I was thinking") left
 alone 15 of 15, and the whole request acted on when its second half came, 9 of 9; real requests still answered
@@ -359,9 +386,9 @@ The rules for being spoken to while speaking:
    Then one of three things happens:
    - **The answer has words.** The paused sentence is cut there, what was queued behind it is dropped, and the
      answer is spoken.
-   - **The answer is `not_for_me`.** The speech picks up where it paused and nothing is lost. So does it when
+   - **The answer is `say_nothing`, as `not_for_me` or `nothing_to_add`, or nothing at all.** The speech picks up where it paused and nothing is lost. So does it when
      the model starts tools in answer and they finish without a word.
-   - **The answer is `say_nothing`, `end_session`, or nothing at all.** The robot stays silent, and what it had
+   - **The answer is `say_nothing` as `asked_to_wait`, or `end_session`.** The robot stays silent, and what it had
      not said is dropped. This is "Actually, wait." and "Hang on a second.": a person who says that does not
      want the rest of the answer, and a robot that talks on over them is the worst thing it can do here.
      One thing is kept: the few words of a tool that is still running, if none of them has sounded. The
@@ -446,7 +473,7 @@ a mouth that has emptied. The conversation is the only writer of the log. There 
 
 General ones only, each a plain function, listed in one table with its schema:
 
-`say_nothing`, `not_for_me`, `end_session`, `move`, `turn`, `drive`, `stop_moving`, `navigate_to`,
+`say_nothing`, `end_session`, `move`, `turn`, `drive`, `stop_moving`, `navigate_to`,
 `check_navigation`, `create_place`, `where_am_i`, `check_distances`, `check_health`, `look`, `move_head`,
 `move_eyes`, `set_expression`, `inspect_speaker_direction`, `search_web`, `wait`, `set_timer`, `cancel_timer`,
 `add_note`, `remove_note`, `update_todos`. Twenty-five. The first three change the conversation itself and are
@@ -477,8 +504,8 @@ Short, and about the situation, not about bugs. In substance:
   to six minutes of speech). The personality.
 - It hears the whole room through one microphone as a transcript: the person talking to it, people talking to
   each other, the television, half-words. Each line says when it was heard and whether it was quiet. Do as
-  anyone in a room does: answer what is said to you, and stay out of what is not. For words that are not for
-  you call `not_for_me`; for a fragment that is not yet a sentence call `say_nothing`, the rest will follow.
+  anyone in a room does: answer what is said to you, and stay out of what is not. With nothing to say back it
+  calls `say_nothing` with the reason: `not_for_me`, `asked_to_wait`, or `nothing_to_add` for a fragment.
 - It is asked each time something new happens: someone speaks, a tool starts or finishes, a timer goes off.
   Reply to what is new; a question always gets an answer, even one just given; what was said is not said
   again, and with nothing new to say, `say_nothing`.

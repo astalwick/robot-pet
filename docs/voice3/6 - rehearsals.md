@@ -1107,6 +1107,41 @@ it. The timer once. No dance. About a cent and a quarter.
 **If not.** If the scene still speaks into the trip back, I read the room's rule for `wait` again and not
 the engine. Anything else, as written for run 23.
 
+**What happened.** $0.015, and the scene played as it is meant to at last. Ledger: $0.37 in 27 runs.
+
+The second sentence was answered in words a third time: "I'll look around once I get there, then head back
+to the kitchen.", 1.4 s after it, in place of the trip's own "I'm heading to the office." So the silent
+branch has still not been played in the room.
+
+At the office it looked, and said what it saw as the few words of the trip back: "I see a red circle and a
+blue square; I'm heading back to the kitchen now." In the kitchen: "I'm back in the kitchen. In the office,
+I saw a red circle and a blue square." The same thing twice, 25 seconds apart. Here it can pass, because the
+person is in the kitchen and the first telling came from another room. But the cause is general, so I looked
+for it. That moment 16 times: said again 16 times, though the call's output read "the person has heard: 'I
+see a red circle and a blue square…'". The same moment with those words shown as a sentence of its own ahead
+of the call: said again 1 time in 48. So the model counts as said what it wrote as a sentence, and not what
+it wrote as a tool's few words.
+
+I tried showing every tool's few words that way, over all 116 asks of run 22 and three of them twelve times
+more. It mends the repeat and breaks a start: "Actually, go to the living room instead." then begins its
+trip with no words 4 to 8 times in 12, against 1 in 12 now. A silent start is worse than a sight told
+twice, so the log stays as it is and this goes on the list.
+
+That 1 in 12 was new to me too. When a trip starts with no words the model is asked again half a second
+later, and says something 8 times in 16. So about one changed trip in twenty-four gets no word at all. Told
+in the running line that the person had heard nothing, it did no better (6 and 4 of 16), so that line stays
+as it is as well.
+
+The weather and the battery: the battery three seconds after the question, the weather fifteen after, and
+between them "I'm still checking the weather." six seconds after the weather had come. It was written
+before the result and waited in the mouth behind two battery sentences. Then the battery again after the
+weather and the arrival, whole. That last repeat did not come back in 16 replays of the moment.
+
+The timer was said once, the moon in three sentences. The refused trip: no dance, the trip tried a second
+time after three checks, eleven seconds of telling it. "Did you dance?" "No, I didn't."
+
+Probes for runs 23 to 27: $0.09 in 10 kept logs, outside the room's ledger.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)
@@ -1131,8 +1166,21 @@ Talking
 - When one of two things asked is slow, it says so unasked: "Fifty-six. I'm still making my way to the
   office." By the time it sounds it is sometimes no longer true: "The trip is still underway." half a second
   after arriving (run 22).
-- The three fixes made after run 22 (a murmur logged where it was heard, a tool's few words kept through a
-  silent reply, a stopped tool's result saying it was under way) have been through tests and replays only.
+- What it says as a tool's few words it does not count as said. With something worth hearing in them, it
+  says it again when the job ends: what it saw in the office, 16 times in 16 (run 27).
+- A trip that replaces another starts with no words about 1 time in 12, and half of those get none
+  afterwards either.
+- A second sentence that adds a step to a trip just begun ("Then come back to the kitchen.") is taken about
+  one time in twelve for a new trip, and the first is dropped (run 23). Only about half of 24 replays did
+  what a person would.
+- "Tell me what you see" at the end of a trip goes unanswered about one time in eight (run 24).
+- Of two things asked together, the quick one sometimes waits for the slow one: the battery fourteen seconds
+  behind the weather (run 24). When it does not wait, "I'm still checking the weather." follows it, and has
+  twice sounded after the weather was in (runs 23 and 27).
+- A tool's few words kept through a silent reply have been through their test and no rehearsal: three runs
+  of the moment, and the model answered in words each time.
+- The few words of a move were once about something the call did not do: "…so I'm checking the distance
+  before moving.", on a call that moved at once (run 26).
 - After words that were not for it, it picks up in the middle of the sentence it stopped in. A person would
   go back to the start of it.
 - A loud fragment, or "hang on", drops the rest of the answer for good.

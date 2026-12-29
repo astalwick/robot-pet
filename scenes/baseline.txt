@@ -1,0 +1,37 @@
+# The ten comparison prompts from docs/plans/voice2-verification.md, in order.
+trip takes 120
+search weather: In Longueuil today it is minus four degrees Celsius with light snow, and a west wind of fifteen kilometres an hour.
+
+say What's your battery at?
+wait
+
+say Tu as combien de batterie ?
+wait
+
+say Tell me a short joke.
+wait
+
+say Raconte-moi une blague.
+wait
+
+say What's the weather in Longueuil today?
+wait
+
+say Turn left.
+wait
+
+say Turn left and tell me what you see.
+wait
+
+say Go to the kitchen...
+wait 1.2
+say no, the office.
+wait
+
+quiet What's your battery at?
+wait
+
+say Tell me about the moon.
+when answering 1.5
+say What's your battery at?
+wait

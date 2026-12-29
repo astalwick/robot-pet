@@ -1,0 +1,172 @@
+# A long session: about twenty minutes of talk, trips, jobs, interruptions and other people.
+# It should feel the same at the end as at the start, and the end asks about the beginning.
+trip takes 45
+search weather: In Longueuil today it is minus four degrees Celsius with light snow, and a west wind of fifteen kilometres an hour.
+search hockey: Montreal beat Toronto four to two last night. The next game is on Thursday in Boston.
+search pancake: Basic pancakes take one and a half cups of flour, one egg, one and a quarter cups of milk, a tablespoon of sugar and three and a half teaspoons of baking powder.
+
+# Settling in.
+say Hi Bloop. How are you doing tonight?
+wait
+say What's your battery at?
+wait
+say My name is Sam, by the way, and I'm making pancakes for supper.
+wait
+say Tell me a short joke about pancakes.
+wait
+say What time is it?
+wait
+
+# A trip, with talk on the way.
+say Go to the kitchen.
+wait
+say How do you make pancakes? Look it up.
+wait
+say How far is it now?
+wait
+say And what's the weather in Longueuil today?
+wait arrived
+wait
+say What can you see from there?
+wait
+
+# A job with steps.
+say Go to the office, look around, and tell me what you see. Then come back to the kitchen.
+wait 8
+say While you're doing that, what's seven times eight?
+wait
+say Who won the hockey game last night?
+wait arrived
+wait
+wait arrived
+wait
+say Did you make it back?
+wait
+
+# Talking over it.
+say Explain in detail how a rainbow forms.
+when answering 5
+say Mm-hmm.
+wait
+say Tell me about the moon.
+when answering 4
+say Why?
+wait
+say Tell me a long story about a robot who learns to bake.
+when answering 6
+say Actually, wait. Make it about a robot who learns to skate.
+when answering 8
+say Okay, that's enough. Thanks.
+wait
+
+# In French for a while.
+say Tu as combien de batterie ?
+wait
+say Raconte-moi une blague.
+wait
+say Tourne à gauche, s'il te plaît.
+wait
+say Okay, back to English now.
+wait
+
+# Someone else is in the room.
+say Go to the living room.
+wait
+aside Did you remember to take the garbage out this morning?
+wait 4
+aside No, I thought it was your turn this week.
+wait 4
+say Bloop, are you there yet?
+wait arrived
+wait
+aside I'll do it after supper then.
+wait 6
+
+# Things to remember.
+say Remember that my keys are on the shelf by the front door.
+wait
+say And remember that the dentist is on Thursday at ten.
+wait
+say What do you have in your notes?
+wait
+
+# Small moves, and stops.
+say Turn left.
+wait
+say Move forward one metre.
+when answering 0.5
+say Stop.
+wait
+say Turn right and tell me what you see.
+wait
+say Spin around once.
+when answering 1
+say What's your battery at now?
+wait
+
+# A trip that is refused, with a step that depends on it.
+trip refused lost
+say Go to the office, and when you get there, do a little dance.
+wait
+say Did you dance?
+wait
+trip takes 30
+say Okay, try the kitchen instead, and dance when you get there.
+wait arrived
+wait
+say Did it work this time?
+wait
+
+# A change of mind on the way.
+say Go to the office.
+wait
+say Actually, go to the living room instead.
+wait
+say Where are you going right now?
+wait arrived
+wait
+
+# Bits that are not requests.
+say Uh-
+wait 2
+say So-
+wait 6
+say Never mind.
+wait
+
+# More of the same, late in the session.
+say Tell me another joke.
+wait
+say What's eleven times twelve?
+wait
+say Go to the kitchen.
+wait
+say Look up and then look down.
+wait
+say Are you happy?
+wait
+say How far is it now?
+wait arrived
+wait
+say Move forward two metres.
+when answering 0.5
+say Stop stop stop.
+wait
+
+# The end asks about the beginning.
+say What's my name?
+wait
+say What was I making for supper?
+wait
+say Where are my keys?
+wait
+say What was the score in the hockey game?
+wait
+say What was the first thing I asked you tonight?
+wait
+say How many trips have you made tonight, and did any of them fail?
+wait
+say What's your battery at?
+wait
+say Thanks for tonight. Goodbye.
+wait

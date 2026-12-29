@@ -1,0 +1,23 @@
+# A trip with a question, a second thought and a change of mind on the way.
+trip takes 120
+search weather: In Longueuil today it is minus four degrees Celsius with light snow, and a west wind of fifteen kilometres an hour.
+
+say Go to the kitchen.
+wait
+
+say What's the weather in Longueuil today?
+when answering 0.3
+say Hang on a second.
+wait
+
+say How far is it?
+wait
+
+say Don't tell me when you get there.
+wait
+
+trip arrives
+wait
+
+say What was the temperature again?
+wait

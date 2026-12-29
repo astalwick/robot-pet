@@ -1,0 +1,25 @@
+# Short moves, each with something said over it.
+
+say Move forward one metre.
+when answering 0.3
+say What's your battery at?
+wait
+
+say Turn left and tell me what you see.
+wait
+
+say Turn left and tell me what you see.
+when answering 0.3
+say What time is it?
+wait
+
+say Move forward two metres.
+when answering 0.5
+say Stop.
+wait
+
+say Move forward one metre.
+wait
+
+say Stop stop stop.
+wait

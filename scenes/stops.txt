@@ -1,0 +1,30 @@
+# Every way of telling it to stop talking or stop moving.
+trip takes 120
+
+say Explain in detail how a rainbow forms.
+when answering 3.0
+say Stop talking.
+wait
+
+say Go to the kitchen.
+wait
+
+say Explain in detail how a rainbow forms.
+when answering 3.0
+say Stop talking.
+wait
+
+say Stop.
+wait
+
+say Go to the kitchen.
+wait
+
+say Stop stop stop.
+wait
+
+say Go to the kitchen.
+wait
+
+say Arrête !
+wait

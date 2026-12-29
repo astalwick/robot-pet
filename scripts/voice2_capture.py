@@ -140,11 +140,11 @@ def speech_end_secs(samples: numpy.ndarray) -> float:
     return (loud[-1] + window) / SAMPLE_RATE if loud else 0.0
 
 
-def tts(text: str, voice_id: str) -> numpy.ndarray:
+def tts(text: str, voice_id: str, model_id: str = "eleven_multilingual_v2") -> numpy.ndarray:
     query = urlencode({"output_format": "pcm_16000"})
     request = urllib.request.Request(
         f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?{query}",
-        data=json.dumps({"text": text, "model_id": "eleven_multilingual_v2"}).encode(),
+        data=json.dumps({"text": text, "model_id": model_id}).encode(),
         headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"], "content-type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=60, context=ssl.create_default_context(cafile=certifi.where())) as reply:

@@ -1,0 +1,13 @@
+# The session of 28 December at 21:31, with stock voices: a trip with a dance at its end,
+# while someone else in the room says something that has nothing to do with the robot.
+trip takes 35
+
+say Can you please go to the kitchen, and then when you're there, do a little dance?
+wait
+
+aside Now there's nine of them. Holy crap!
+wait arrived
+wait
+
+say End session.
+wait

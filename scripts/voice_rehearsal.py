@@ -1,21 +1,52 @@
 #!/usr/bin/env python3
-"""Play recorded speech to the voice engine, with the real providers and a fake robot, and time the answers.
+"""Play a scene to the voice engine and write down what happened.
 
-    .venv/bin/python scripts/voice_rehearsal.py [--scene judgment]
+    .venv/bin/python scripts/voice_rehearsal.py scenes/walk_and_talk.txt
+    .venv/bin/python scripts/voice_rehearsal.py --spent
 
-Keys come from the environment (ELEVENLABS_API_KEY, OPENAI_API_KEY). The speech
-is the synthetic WAVs that scripts/voice2_capture.py makes. The robot is the test
-sim's fake motion and nav sockets on temporary paths, so nothing here can move a
-wheel. The engine's settings are a copy of the Pi's:
+Scribe and the model are the real ones, so keys come from the environment
+(ELEVENLABS_API_KEY, OPENAI_API_KEY). Everything else is made up here: the
+person, the robot's voice, the web, the wheels, the head, the eyes and the
+camera. Nothing here can move a wheel.
 
-    ssh pi@robot-pi.local cat .config/robot-pet/voice2.json > data/voice2-rehearsal/voice.json
+A scene is a text file, one thing to a line, done in order:
 
-Each run writes its events, a stereo WAV (the person on the left, the robot on
-the right) and a summary into its own folder under data/voice2-rehearsal/.
+    say <words>               the person says this
+    quiet <words>             the person says this quietly
+    aside <words>             someone else in the room says this, quietly, to somebody else
+    wait                      until the robot has finished answering. A trip may still be under way
+    wait <seconds>
+    wait arrived              until the trip is over
+    when answering <seconds>  once the robot has been talking or moving for this long: the next line is said over it
+    trip takes <seconds>      how long a trip takes, from here on. 20 at first
+    trip arrives              the trip under way arrives now
+    trip refused <reason>     trips are refused from here on, as the nav service refuses them: lost, off_map, busy
+    move takes <seconds>      how long a turn or a drive takes, from here on. 6 at first
+    search <word>: <answer>   what a web search finds when it asks about this word
+    # a comment
 
+The fake house has a kitchen, a living room and an office. The robot starts in
+the living room and always knows where it is.
+
+Speech that hasn't been said before is made once with a stock voice and kept.
+The mic also hears the motors while the robot moves: 22 s of the real robot
+driving, cut from data/voice-recordings/2026-12-28-213925.wav.
+
+The robot's voice is silence of the right length, because nobody here can
+listen and the real voice costs more than everything else together. The web
+search is the scene's own answer after a few seconds. --real-voice and
+--real-search bring the real ones back.
+
+Each run writes timeline.txt, events.jsonl and run.wav (the mic on the left,
+the robot on the right) into its own folder under data/voice2-rehearsal/,
+in a folder named after the git branch.
 Every time is taken on this computer, so the network is this computer's, not
-the Pi's. Latency runs from the end of the person's last word, as fed to the
-engine, to the first robot sample handed to the loudspeaker.
+the Pi's.
+
+What a branch spends is added up in data/voice2-rehearsal/, and no run starts
+once it has reached CAP_USD. One run at a time.
+
+The engine is put together in scripts/voice_rehearsal_engine.py.
 """
 
 from __future__ import annotations
@@ -23,13 +54,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import dataclasses
-import functools
+import fcntl
 import io
 import json
-import os
+import re
+import subprocess
 import sys
+import tempfile
 import time
 import wave
+import zlib
 from pathlib import Path
 
 import numpy
@@ -38,50 +72,37 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from openai import AsyncOpenAI
-
-from config.voice2 import load_voice2_config
-from voice.doa import DoATracker
-from voice.personality import load_personalities, lookup_personality
-from voice2_capture import SAMPLE_RATE, SPEECH_DIR, read_wav, speech_end_secs
+from voice2.flash import ELEVEN_FLASH_MODEL
+from voice2.usage import TTS_USD_PER_1K_CHARS, cost_snapshot
+from voice2_capture import PERSON_VOICE, ROBOT_VOICE, SAMPLE_RATE, SPEECH_DIR, read_wav, speech_end_secs, tts, write_wav
 from voice2_sim import FakeRobot
 
 REHEARSAL_DIR = ROOT / "data" / "voice2-rehearsal"
+MOTOR_NOISE = SPEECH_DIR / "noise_driving.wav"
 FRAME_SAMPLES = 1280        # the mic block size the ReSpeaker driver hands out
 MOVE_SECS = 6.0             # how long a fake move takes: long enough to talk during one
 GESTURE_SECS = 0.5          # and a gesture, as long as a real wiggle
-QUIET_SECS = 3.0            # the robot is done once it has been quiet and idle this long
-STEP_TIMEOUT_SECS = 45.0
-TALK_OVER_AFTER_SECS = 1.5  # how long the robot talks before the person talks over it
-ARRIVE = "(the trip arrives)"
+TRIP_SECS = 20.0
+TRIP_METERS = 3.2           # how far the fake nav says a trip is
+QUIET_SECS = 3.0            # the robot has finished once it has been quiet and idle this long
+WAIT_SECS = 45.0            # a scene waits no longer than this for the robot
+VOICE_STARTS_SECS = 0.35    # Flash's first sound came this long after a line was asked for,
+VOICE_CHARS_PER_SEC = 18.7  # and it spoke this fast: the medians of the 37 runs made with the real voice
+SEARCH_SECS = 6.0           # the hosted search takes 5 to 8 s
+NOTHING_FOUND = "The search found nothing about that."
+CAP_USD = 10.0
 
-# A step is one prompt. A pair means: say the first, and once the robot has been answering
-# or moving for a moment, say the second over it. A third item is how long that moment is.
-SCENES = {
-    # The ten comparison prompts from the verification plan, in order.
-    "baseline": [
-        "battery_en", "battery_fr", "joke_en", "joke_fr", "weather", "turn_left",
-        "turn_left_look", "kitchen_no_office", "quiet_battery", ("moon", "battery_en"),
-    ],
-    "judgment": [
-        "kitchen", ("weather", "hang_on", 0.3), "how_far_is_it", "dont_tell_me", ARRIVE, "temperature_again",
-    ],
-    "moves": [
-        ("forward_one", "battery_en", 0.3), "turn_left_look", ("turn_left_look", "what_time", 0.3),
-        ("forward_two", "stop", 0.5), "forward_one", "stop_stop_stop",
-    ],
-    "talk_over": [("rainbow", "mm_hmm", 6.0), ("rainbow", "actually_wait", 6.0)],
-    "stops": [
-        ("rainbow", "stop_talking", 3.0), "kitchen", ("rainbow", "stop_talking", 3.0), "stop",
-        "kitchen", "stop_stop_stop", "kitchen", "arrete",
-    ],
-    "sustained": [
-        "battery_en", "kitchen", ("weather", "what_time", 0.3), "how_far_is_it", ("moon", "be_quiet"), "joke_fr",
-        "turn_left", "office_instead", ("rainbow", "actually_wait"), "how_far_is_it", "dont_tell_me", ARRIVE,
-        "what_time", "kitchen_no_office", "battery_fr", ("joke_en", "stop_talking"), "stop", "temperature_again",
-        ("weather", "battery_en", 0.3), "joke_en", "quiet_battery", ("moon", "what_time"), "au_revoir",
-    ],
+# Where the fake robot can go, as the nav service tells of its places.
+PLACES = {
+    "kitchen": {"map": "groundfloor", "x": -1.93, "y": 2.71, "yaw": 2.94},
+    "living room": {"map": "groundfloor", "x": 1.30, "y": -0.30, "yaw": -0.54},
+    "office": {"map": "groundfloor", "x": 2.60, "y": 2.40, "yaw": 1.57},
 }
+
+# How each kind of speech sounds: whose voice, and how loud. Both voices are stock ElevenLabs ones.
+VOICES = {"say": (PERSON_VOICE, 1.0), "quiet": (PERSON_VOICE, 0.1), "aside": (ROBOT_VOICE, 0.1)}
+WHO = {"say": "person", "quiet": "person, quietly", "aside": "someone else"}
+SCENE_WORDS = {*VOICES, "wait", "when", "trip", "move", "search"}
 
 
 class Noted(list):
@@ -96,13 +117,16 @@ class Noted(list):
 
 
 class Room:
-    """The mic and the loudspeaker. The mic hears silence until the rehearsal speaks; the loudspeaker plays in real time."""
+    """The mic and the loudspeaker. The mic hears silence until someone speaks or the motors run; the loudspeaker plays in real time."""
 
     def __init__(self):
         self.started = None         # the loop time of the mic's first sample
         self.mic_sent = 0           # samples handed to the engine so far
         self.to_say = numpy.zeros(0, dtype=numpy.int16)
         self.mic = []               # every frame the engine heard, for the WAV
+        self.moving = False         # the fake motors are running, and the mic hears them
+        self.motor_noise = read_wav(MOTOR_NOISE) if MOTOR_NOISE.exists() else None
+        self.lines = []             # every line the fake voice was asked for
         self.sounds = []            # (start, samples) the loudspeaker played, or will play unless it is cleared
         self.playing_until = 0.0
         self.playback_id = 0
@@ -117,15 +141,30 @@ class Room:
         loop = asyncio.get_running_loop()
         self.started = loop.time()
         while not stop_event.is_set():
-            frame = numpy.zeros(FRAME_SAMPLES, dtype=numpy.int16)
+            frame = numpy.zeros(FRAME_SAMPLES, dtype=numpy.int32)
             spoken = self.to_say[:FRAME_SAMPLES]
             frame[:len(spoken)] = spoken
             self.to_say = self.to_say[FRAME_SAMPLES:]
+            if self.moving and self.motor_noise is not None:
+                at = self.mic_sent % (len(self.motor_noise) - FRAME_SAMPLES)
+                frame += self.motor_noise[at:at + FRAME_SAMPLES]
+            frame = numpy.clip(frame, -32768, 32767).astype(numpy.int16)
             self.mic.append(frame)
             self.mic_sent += FRAME_SAMPLES
             # A block is ready once its last sample has been spoken, as on the real device.
             await asyncio.sleep(max(0.0, self.started + self.mic_sent / SAMPLE_RATE - loop.time()))
             yield frame.tobytes()
+
+    async def voice(self, text):
+        """In place of Flash: silence as long as the line takes to say, once Flash would have begun.
+
+        Every sample of a line is that line's number. That is how `heard` knows which lines reached the
+        loudspeaker and how much of each, so an engine has to hand these samples on as they are.
+        """
+        self.lines.append(text)
+        number = len(self.lines)
+        await asyncio.sleep(VOICE_STARTS_SECS)
+        yield numpy.full(voice_samples(text), number, dtype=numpy.int16).tobytes()
 
     async def begin_playback(self):
         self.playback_id += 1
@@ -162,8 +201,21 @@ class Room:
                 spans.append([start, end])
         return spans
 
+    def heard(self):
+        """What the fake voice got out of the loudspeaker, as (start, end, the line, how much of it was heard)."""
+        played = {}     # a line's number -> its start, its end, and how many of its samples were heard
+        for start, samples in self.sounds:
+            if len(samples):
+                line = played.setdefault(int(samples[0]), [start, start, 0])
+                line[1] = start + len(samples) / SAMPLE_RATE
+                line[2] += len(samples)
+        return [
+            (start, end, self.lines[number - 1], count / voice_samples(self.lines[number - 1]))
+            for number, (start, end, count) in played.items()
+        ]
+
     def wav(self):
-        """The run as a stereo WAV: the person on the left, the robot on the right."""
+        """The run as a stereo WAV: the mic on the left, the robot on the right."""
         person = numpy.concatenate(self.mic) if self.mic else numpy.zeros(0, dtype=numpy.int16)
         robot = numpy.zeros(len(person), dtype=numpy.int16)
         for start, samples in self.sounds:
@@ -179,273 +231,284 @@ class Room:
         return buffer.getvalue()
 
 
-def camera_jpeg():
-    """A made-up room for "tell me what you see": a red ball and a blue box on a grey floor."""
-    from PIL import Image, ImageDraw
-
-    image = Image.new("RGB", (640, 480), (225, 215, 195))
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((0, 300, 640, 480), fill=(130, 130, 135))
-    draw.ellipse((160, 300, 260, 400), fill=(210, 30, 30))
-    draw.rectangle((380, 260, 520, 390), fill=(40, 70, 190))
-    buffer = io.BytesIO()
-    image.save(buffer, format="JPEG")
-    return buffer.getvalue()
+def voice_samples(text):
+    return int(len(text) / VOICE_CHARS_PER_SEC * SAMPLE_RATE)
 
 
-async def finish_moves(robot):
-    """The fake motors: every move ends by itself after MOVE_SECS, and a gesture after GESTURE_SECS."""
-    loop = asyncio.get_running_loop()
-    running, started = None, 0.0
-    while True:
-        if robot.move_end is not running and not robot.move_end.done():
-            running, started = robot.move_end, loop.time()
-        move = robot.moves[-1] if robot.moves else {}
-        lasts = GESTURE_SECS if move.get("tool") == "express" else MOVE_SECS
-        if running is robot.move_end and not running.done() and loop.time() - started >= lasts:
-            running.set_result({"ok": True, "result": "completed", "traveled_m": move.get("distance_meters"),
-                                "measured_degrees": move.get("degrees")})
-        await asyncio.sleep(0.05)
+def clip_path(how, words):
+    name = re.sub(r"[^a-z0-9]+", "_", words.lower()).strip("_")[:40]
+    return SPEECH_DIR / f"{name}_{zlib.crc32((VOICES[how][0] + words).encode()):08x}.wav"
+
+
+def read_scene(path):
+    """The scene's lines, without its comments. A line that isn't a scene line stops the run before it costs anything."""
+    lines = [line.strip() for line in path.read_text().splitlines()]
+    lines = [line for line in lines if line and not line.startswith("#")]
+    for line in lines:
+        if line.split()[0] not in SCENE_WORDS:
+            raise SystemExit(f"not a scene line: {line}")
+    return lines
+
+
+def make_clips(lines):
+    """Make the speech that hasn't been said in any scene before. Returns how many characters were sent to be spoken."""
+    characters = 0
+    for line in lines:
+        how, _, words = line.partition(" ")
+        if how in VOICES and not clip_path(how, words).exists():
+            write_wav(clip_path(how, words), tts(words, VOICES[how][0], ELEVEN_FLASH_MODEL))
+            characters += len(words)
+            print("made", clip_path(how, words).name)
+    return characters
 
 
 class Rehearsal:
-    def __init__(self, config_path, folder):
-        self.config_path = config_path
+    """A scene being played. The engine takes its mic, its loudspeaker and its robot from here."""
+
+    def __init__(self, folder, real_voice=False, real_search=False):
         self.folder = folder
+        self.real_voice = real_voice
+        self.real_search = real_search
         self.room = Room()
         self.robot = FakeRobot()
-        self.events = []        # (loop time, what happened)
+        self.events = []            # (loop time, what happened)
+        self.move_secs = MOVE_SECS
+        self.trip_secs = TRIP_SECS
+        self.found = {}             # a word in a search -> what the search finds
+        self.place = "living room"  # where the robot is, or was when it last set off
+        self.last_speech_end = 0.0
+        self.engine = None
+
+    # What the engine is given in place of the robot.
 
     def note(self, kind, **details):
-        self.events.append((asyncio.get_running_loop().time(), {"kind": kind, **details}))
+        self.events.append((time.monotonic(), {"kind": kind, **details}))   # the loop's clock, from any thread
 
-    def busy(self):
-        return self.session.busy()
+    async def search(self, query):
+        """In place of the web: what the scene says is found, after as long as a real search takes."""
+        self.note("search", query=query)
+        await asyncio.sleep(SEARCH_SECS)
+        answer = next((answer for word, answer in self.found.items() if word in query.lower()), NOTHING_FOUND)
+        self.note("search_found", answer=answer)
+        return answer
 
-    async def run(self, steps):
-        loop = asyncio.get_running_loop()
-        await self.robot.start(str(self.folder))
+    def face(self, socket_path, message, timeout=None):
+        """In place of the eyes and the head: they do as they are told, at once."""
+        self.note("face", part=Path(socket_path).stem, message=message)
+        return self.robot.ask_face(socket_path, message)
+
+    def telemetry(self, _socket_path=None):
+        """One real reading of the robot, saved, with the fake robot's place and trip put into it.
+
+        The reading was taken with the drive battery flat and cut off. This robot drives, so its battery is fine.
+        """
+        reading = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
+        nav = {**reading["nav"], "localized": True, "state": "tracking", "places": PLACES,
+               "pose": PLACES[self.place], "goal": self.robot.goal}
+        battery = {**reading["motor_battery"], "pack_voltage": 11.7, "cell_voltage": 3.9, "status": "ok",
+                   "percent_estimate": 76, "stale": False, "stale_reason": None}
+        rail = {**reading["motor_rail"], "state": "on", "reason": None, "last_pack_voltage": 11.7}
+        drive = {**reading["drive_status"], "state": "stopped", "roboclaw_ready": True}
+        return {**reading, "nav": nav, "motor_battery": battery, "motor_rail": rail, "drive_status": drive, "time": time.time()}
+
+    def camera_jpeg(self):
+        """A made-up room for "tell me what you see": a red ball and a blue box on a grey floor."""
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGB", (640, 480), (225, 215, 195))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, 300, 640, 480), fill=(130, 130, 135))
+        draw.ellipse((160, 300, 260, 400), fill=(210, 30, 30))
+        draw.rectangle((380, 260, 520, 390), fill=(40, 70, 190))
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG")
+        return buffer.getvalue()
+
+    # The scene.
+
+    async def play(self, lines):
+        from voice_rehearsal_engine import Engine
+
+        await self.robot.start(tempfile.mkdtemp())     # a socket's path must be short, and a run's folder isn't
         for path in (self.robot.motion_socket, self.robot.nav_socket):
             if path.startswith("/run/robot-pet"):
                 raise SystemExit(f"refusing a real robot socket: {path}")
         self.robot.sent = Noted(self.note)
-        motors = asyncio.create_task(finish_moves(self.robot))
-        config = load_voice2_config(str(self.config_path))
-        self.session = Voice2Run(self, config)
+        body = asyncio.create_task(self.run_body())
+        self.engine = Engine(self)
         while self.room.started is None:
             await asyncio.sleep(0.01)
         await asyncio.sleep(1.0)
-
-        results = []
         try:
-            for step in steps:
-                if step == ARRIVE:
-                    if (self.robot.goal or {}).get("state") == "navigating":    # a cancelled trip arrives nowhere
-                        self.robot.goal = {**self.robot.goal, "state": "arrived"}
-                    results.append(await self.step(None, None))
-                else:
-                    first, over, after = (*step, TALK_OVER_AFTER_SECS)[:3] if isinstance(step, tuple) else (step, None, 0)
-                    results.append(await self.step(first, over, after))
-                print(format_result(results[-1]), flush=True)
+            for line in lines:
+                print(f"{time.monotonic() - self.room.started:8.2f}  {line}", flush=True)
+                await self.do(line)
         finally:
-            await self.session.stop()
-            motors.cancel()
+            await self.engine.stop()
+            body.cancel()
             self.robot.close()
-        return config, results
 
-    async def step(self, name, over, talk_over_after=0):
-        """Say one prompt, and maybe a second over the answer, then wait until the robot is done."""
-        loop = asyncio.get_running_loop()
-        samples = read_wav(SPEECH_DIR / f"{name}.wav") if name else numpy.zeros(FRAME_SAMPLES, dtype=numpy.int16)
-        name = name or ARRIVE
-        said_at = self.room.say(samples)
-        speech_end = said_at + speech_end_secs(samples)
-        self.note("said", name=name, speech_end=speech_end)
-        result = {"name": name, "said_at": said_at, "speech_end": speech_end, "sent": len(self.robot.sent)}
-        result["record"] = len(self.session.conversation.record)
-        deadline = loop.time() + STEP_TIMEOUT_SECS
-        if over:
-            while not self.sounding_after(speech_end) and self.robot.move_end.done() and loop.time() < deadline:
-                await asyncio.sleep(0.02)
-            await asyncio.sleep(talk_over_after)
-            over_samples = read_wav(SPEECH_DIR / f"{over}.wav")
-            over_at = self.room.say(over_samples)
-            result["over"] = {
-                "name": over,
-                "speech_end": over_at + speech_end_secs(over_samples),
-            }
-            self.note("said", name=over, speech_end=result["over"]["speech_end"])
-        last_speech_end = result["over"]["speech_end"] if over else speech_end
-        while loop.time() < deadline:
-            quiet_since = max(last_speech_end, self.room.playing_until)
-            if loop.time() - quiet_since > QUIET_SECS and not self.busy():
-                break
+    async def do(self, line):
+        """One line of the scene."""
+        match line.split():
+            case ["say" | "quiet" | "aside" as how, *_]:
+                await self.say(how, line.partition(" ")[2])
+            case ["wait"]:
+                await self.until(self.finished, WAIT_SECS)
+            case ["wait", "arrived"]:
+                await self.until(lambda: (self.robot.goal or {}).get("state") not in ("held", "navigating"), self.trip_secs + WAIT_SECS)
+            case ["wait", seconds]:
+                await asyncio.sleep(float(seconds))
+            case ["when", "answering", seconds]:
+                await self.until(lambda: self.sounding_after(self.last_speech_end) or not self.robot.move_end.done(), WAIT_SECS)
+                await asyncio.sleep(float(seconds))
+            case ["trip", "takes", seconds]:
+                self.trip_secs = float(seconds)
+                self.robot.refusal = None
+            case ["trip", "arrives"]:
+                if (self.robot.goal or {}).get("state") == "navigating":    # a cancelled trip arrives nowhere
+                    self.arrive()
+            case ["trip", "refused", reason]:
+                self.robot.refusal = {"ok": True, "accepted": False, "reason": reason}
+            case ["move", "takes", seconds]:
+                self.move_secs = float(seconds)
+            case ["search", _word, *_]:
+                word, _, answer = line.partition(" ")[2].partition(":")
+                self.found[word.lower()] = answer.strip()
+            case _:
+                raise SystemExit(f"not a scene line: {line}")
+
+    async def say(self, how, words):
+        """Speak into the mic, and come back when the words are out."""
+        clip = read_wav(clip_path(how, words))
+        said_at = self.room.say((clip * VOICES[how][1]).astype(numpy.int16))
+        self.last_speech_end = said_at + speech_end_secs(clip)
+        self.events.append((said_at, {"kind": how, "words": words, "speech_end": self.last_speech_end}))
+        await asyncio.sleep(max(0.0, said_at + len(clip) / SAMPLE_RATE - time.monotonic()))
+
+    async def until(self, done, at_most):
+        deadline = time.monotonic() + at_most
+        while not done():
+            if time.monotonic() > deadline:
+                self.note("the_scene_gave_up_waiting")
+                return
             await asyncio.sleep(0.05)
-        result["ended"] = loop.time()
-        result["timed_out"] = loop.time() >= deadline
-        return self.measure(result)
+
+    def finished(self):
+        quiet_since = max(self.last_speech_end, self.room.playing_until)
+        return time.monotonic() - quiet_since > QUIET_SECS and not self.engine.busy()
 
     def sounding_after(self, moment):
         return any(start >= moment for start, _end in self.room.audible())
 
-    def measure(self, result):
-        spans = [span for span in self.room.audible() if result["said_at"] <= span[1] and span[0] < result["ended"]]
-        answer_spans = [span for span in spans if span[0] >= result["speech_end"]]
-        result["latency"] = answer_spans[0][0] - result["speech_end"] if answer_spans else None
-        gaps = [later[0] - earlier[1] for earlier, later in zip(answer_spans, answer_spans[1:])]
-        result["longest_gap"] = max(gaps, default=None)
-        result["sounding_secs"] = sum(end - start for start, end in answer_spans)
-        happened = [(at, event) for at, event in self.events if result["said_at"] <= at <= result["ended"]]
-        result["heard"] = [event["text"] for _at, event in happened if event["kind"] == "last_committed_transcript"]
-        result["said"] = [event["text"] for _at, event in happened if event["kind"] == "last_assistant_text"]
-        result["errors"] = [event["text"] for _at, event in happened if event["kind"] == "last_error"]
-        result["robot"] = [message.get("tool") or message.get("cmd") for message in self.robot.sent[result.pop("sent"):]
-                           if message.get("cmd") != "nav_status"]
-        if "record" in result:
-            result["record"] = self.session.conversation.record[result["record"]:]
-            result["heard"] = [entry[8:] for entry in result["record"] if entry.startswith("Person: ")]
-            result["said"] = [entry for entry in result["record"] if not entry.startswith("Person: ")]
-        return result
+    def arrive(self):
+        self.robot.goal = {**self.robot.goal, "state": "arrived", "remaining_m": 0.0}
+        self.note("trip_arrived", place=self.robot.goal["target"])
+        if self.robot.goal["target"] in PLACES:     # the model may also send it to a spot with no name
+            self.place = self.robot.goal["target"]
+
+    async def run_body(self):
+        """The fake motors: a move ends by itself after `move_secs`, a gesture after GESTURE_SECS, and a trip
+        counts its distance down and arrives after `trip_secs`. The mic hears them all the while."""
+        robot = self.robot
+        move, move_began, trip_began = None, 0.0, None
+        while True:
+            now = time.monotonic()
+            if robot.move_end is not move and not robot.move_end.done():
+                move, move_began = robot.move_end, now
+            asked = robot.moves[-1] if robot.moves else {}
+            lasts = GESTURE_SECS if asked.get("tool") == "express" else self.move_secs
+            if move is robot.move_end and not move.done() and now - move_began >= lasts:
+                move.set_result({"ok": True, "result": "completed", "traveled_m": asked.get("distance_meters"),
+                                 "measured_degrees": asked.get("degrees")})
+            if (robot.goal or {}).get("state") != "navigating":
+                trip_began = None
+            else:
+                trip_began = trip_began or now
+                left = 1 - (now - trip_began) / self.trip_secs
+                if left > 0:
+                    robot.goal = {**robot.goal, "remaining_m": round(TRIP_METERS * left, 1)}
+                else:
+                    self.arrive()
+            self.room.moving = not robot.move_end.done() or trip_began is not None
+            await asyncio.sleep(0.05)
 
 
-class Voice2Run:
-    """Voice2's parts, put together as its service will, with a made-up camera and one real telemetry reading."""
-
-    def __init__(self, rehearsal, config):
-        from voice2 import chain, conversation, flash, scribe, speaker, tools, usage, wheels
-
-        self.note = rehearsal.note
-        self.usage = usage.UsageTotals()
-        self.session_over = asyncio.Event()
-        self.mic_off = asyncio.Event()
-        _name, voice_id, prose = lookup_personality(config.personality, load_personalities())
-        key = os.environ["ELEVENLABS_API_KEY"]
-
-        async def synthesize(text):
-            async for pcm in flash.synthesize(text, key, voice_id, self.usage):
-                self.note("pcm", text=text)
-                yield pcm
-
-        events = asyncio.Queue()
-        self.wheels = wheels.Wheels(events, rehearsal.robot.motion_socket, rehearsal.robot.nav_socket)
-        self.speaker = speaker.Speaker(rehearsal.room, synthesize)
-        self.conversation = conversation.Conversation(events, self.speaker, self.wheels, None)
-        self.conversation.think = functools.partial(
-            chain.think, self.conversation, AsyncOpenAI(), config.openai_model, prose, self.run_tool, self.usage,
-            config.max_steps, config.max_minutes,
-        )
-        telemetry = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
-        tools.camera_jpeg = camera_jpeg
-        tools.read_telemetry_snapshot = lambda _socket: {**telemetry, "time": time.time()}
-        tools.send_voice_command = tools.publish_message = lambda *_arguments: None     # no eyes, no head: never the real ones
-        tools.NOTES_PATH = str(rehearsal.folder / "notes.txt")   # its own notes, which start empty: never the robot's
-        self.note_what_happens(events, chain)
-        self.tasks = [
-            asyncio.create_task(self.conversation.run()),
-            asyncio.create_task(scribe.listen(
-                rehearsal.room.mic_frames(self.mic_off), events, key, config.vad_silence_threshold_secs, self.usage
-            )),
-        ]
-
-    async def run_tool(self, request, name, arguments):
-        from voice2 import tools
-
-        self.note("tool", name=name, arguments=arguments, request=request.text)
-        result = await tools.run(self.conversation, self.session_over, DoATracker(), request, name, arguments)
-        self.note("tool_result", name=name, result={key: value for key, value in result.items() if key != "views"})
-        return result
-
-    def note_what_happens(self, events, chain):
-        """Put the times that explain a delay in the event log: hearing, and each sentence."""
-        put, say = events.put_nowait, chain.say
-
-        def noted_put(event):
-            self.note(event[0], details=[str(detail) for detail in event[1:]])
-            put(event)
-
-        def noted_say(speaker, request, text):
-            self.note("sentence", text=text, request=request.text)
-            say(speaker, request, text)
-
-        events.put_nowait, chain.say = noted_put, noted_say
-
-    def busy(self):
-        return bool(self.speaker.playing or self.speaker.lines or self.speaker.person_speaking
-                    or any(not request.task.done() for request in self.conversation.requests))
-
-    async def stop(self):
-        self.mic_off.set()
-        for task in self.tasks:
-            task.cancel()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
-        self.left_behind = {
-            "lines": [line.text for line in self.speaker.lines],
-            "under_way": [request.text for request in self.conversation.requests if not request.task.done()],
-            "news": [outcome for _request, outcome in self.conversation.news],
-            "record_entries": len(self.conversation.record),
-            "record_chars": sum(map(len, self.conversation.record)),
-            "session_over": self.session_over.is_set(),
-        }
-
-
-def format_result(result):
-    latency = "miss" if result["latency"] is None else f"{result['latency']:.2f}s"
-    gap = "" if result["longest_gap"] is None else f" gap {result['longest_gap']:.2f}s"
-    line = f"{result['name']:<18} {latency:>6}{gap}  heard {result['heard']}  robot {result['robot']}  said {[text[:70] for text in result['said']]}"
-    if "over" in result:
-        line += f"\n  over it: {result['over']['name']}"
-    return line
-
-
-def summarize(results):
-    """Counts sounds, not right answers: read what was said to judge those.
-
-    Speech over the robot is played but not timed: whose sound came next can't be told apart.
-    """
-    latencies = sorted(result["latency"] for result in results if result["latency"] is not None)
-    return {
-        "asked": len(results),
-        "made_a_sound": len(latencies),
-        "silent": len(results) - len(latencies),
-        "median_latency": latencies[len(latencies) // 2] if latencies else None,
-        "worst_latency": latencies[-1] if latencies else None,
-        "over_3s": sum(latency > 3 for latency in latencies),
-    }
+def timeline(rehearsal):
+    """The run as lines to read: who said what and when, what the robot was sent, what its face did."""
+    room = rehearsal.room
+    lines = []      # (when, who, what)
+    for at, event in rehearsal.events:
+        match event:
+            case {"kind": "say" | "quiet" | "aside" as how, "words": words}:
+                lines.append((at, WHO[how], f"“{words}”"))
+            case {"kind": "robot_got", "message": {"cmd": "nav_status"}}:
+                pass
+            case {"kind": "robot_got", "message": message}:
+                lines.append((at, "wheels", json.dumps(message, ensure_ascii=False)))
+            case {"kind": "face", "part": part, "message": message}:
+                lines.append((at, part, json.dumps(message, ensure_ascii=False)))
+            case {"kind": kind, **details}:
+                lines.append((at, "", f"{kind} {json.dumps(details, ensure_ascii=False, default=str)[:300]}"))
+    if rehearsal.real_voice:    # which line a real sound belongs to can't be told
+        for start, end in room.audible():
+            lines.append((start, "robot", f"a sound (until {end - room.started:.2f})"))
+    for start, end, text, share in [] if rehearsal.real_voice else room.heard():
+        cut = int(len(text) * share)
+        what = f"“{text}”" if share > 0.98 else f"“{text[:cut]}” [cut off here. Never heard: “{text[cut:]}”]"
+        lines.append((start, "robot", f"{what} (until {end - room.started:.2f})"))
+    return "".join(f"{at - room.started:8.2f}  {who:<16} {what}\n" for at, who, what in sorted(lines))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--scene", choices=SCENES, default="baseline")
+    parser.add_argument("scene", type=Path, nargs="?")
+    parser.add_argument("--spent", action="store_true", help="show what this branch has spent, and stop")
+    parser.add_argument("--real-voice", action="store_true", help="the robot speaks with Flash, to be listened to")
+    parser.add_argument("--real-search", action="store_true", help="searches go to the web")
     parser.add_argument("--debug", action="store_true", help="report every callback that holds the event loop over 100 ms")
-    parser.add_argument("--config", type=Path, default=REHEARSAL_DIR / "voice.json")
-    parser.add_argument("prompts", nargs="*", help="run only these prompts from the scene")
     args = parser.parse_args()
 
-    steps = [step for step in SCENES[args.scene] if not args.prompts or (step[0] if isinstance(step, tuple) else step) in args.prompts]
-    folder = REHEARSAL_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.scene}"
-    folder.mkdir(parents=True)
-    rehearsal = Rehearsal(args.config, folder)
-    config, results = asyncio.run(rehearsal.run(steps), debug=args.debug)
+    branch = subprocess.run(["git", "branch", "--show-current"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    branch = branch.replace("/", "-") or "no-branch"
+    ledger = REHEARSAL_DIR / f"spent-{branch}.json"
+    spent = json.loads(ledger.read_text()) if ledger.exists() else {"usd": 0.0, "runs": 0}
+    if args.spent or not args.scene:
+        print(f"{branch}: ${spent['usd']:.2f} of ${CAP_USD:.2f} in {spent['runs']} runs")
+        return
+    if spent["usd"] >= CAP_USD:
+        raise SystemExit(f"{branch} has spent ${spent['usd']:.2f}: the cap is ${CAP_USD:.2f}")
+    running = open(REHEARSAL_DIR / f"running-{ledger.stem}.lock", "w")
+    try:
+        fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)     # let go of when this process ends, however it ends
+    except BlockingIOError:
+        raise SystemExit(f"a rehearsal of {branch} is already running: one at a time")
 
-    started = rehearsal.room.started
-    summary = {
-        "model": config.openai_model,
-        "personality": config.personality,
-        "vad_silence_threshold_secs": config.vad_silence_threshold_secs,
-        "measured_on": "this computer, not the Pi",
-        **summarize(results),
-        "results": results,
-        "left_behind": rehearsal.session.left_behind,
-        "usage": dataclasses.asdict(rehearsal.session.usage),
-    }
-    (folder / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False, default=str) + "\n")
-    (folder / "events.jsonl").write_text("".join(
-        json.dumps({"at": round(at - started, 3), **event}, ensure_ascii=False, default=str) + "\n"
-        for at, event in rehearsal.events
-    ))
-    (folder / "run.wav").write_bytes(rehearsal.room.wav())
-    print(json.dumps({key: value for key, value in summary.items() if key != "results"}, indent=1))
-    print("saved", folder)
+    lines = read_scene(args.scene)
+    clip_characters = make_clips(lines)
+    folder = REHEARSAL_DIR / branch / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.scene.stem}"
+    folder.mkdir(parents=True)
+    rehearsal = Rehearsal(folder, args.real_voice, args.real_search)
+    try:
+        asyncio.run(rehearsal.play(lines), debug=args.debug)
+    finally:
+        if rehearsal.engine:    # a run that failed part-way was paid for too
+            usage = rehearsal.engine.usage
+            usd = cost_snapshot(usage)["total_usd"] + clip_characters / 1000 * TTS_USD_PER_1K_CHARS
+            ledger.write_text(json.dumps({"usd": spent["usd"] + usd, "runs": spent["runs"] + 1}) + "\n")
+            started = rehearsal.room.started
+            (folder / "timeline.txt").write_text(timeline(rehearsal))
+            (folder / "events.jsonl").write_text("".join(
+                json.dumps({"at": round(at - started, 3), **event}, ensure_ascii=False, default=str) + "\n"
+                for at, event in sorted(rehearsal.events, key=lambda event: event[0])
+            ))
+            (folder / "run.wav").write_bytes(rehearsal.room.wav())
+            (folder / "summary.json").write_text(json.dumps({
+                "scene": str(args.scene), "branch": branch, "real_voice": args.real_voice, "real_search": args.real_search,
+                "measured_on": "this computer, not the Pi", "usd": usd, "usage": dataclasses.asdict(usage),
+            }, indent=1) + "\n")
+    print(f"this run ${usd:.3f}, {branch} so far ${spent['usd'] + usd:.2f} of ${CAP_USD:.2f}")
+    print("saved", folder / "timeline.txt")
 
 
 if __name__ == "__main__":

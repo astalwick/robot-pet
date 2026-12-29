@@ -1,0 +1,11 @@
+# A long answer, talked over twice: once with a sound that changes nothing, once with words that do.
+
+say Explain in detail how a rainbow forms.
+when answering 6.0
+say Mm-hmm.
+wait
+
+say Explain in detail how a rainbow forms.
+when answering 6.0
+say Actually, wait.
+wait

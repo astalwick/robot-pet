@@ -35,7 +35,8 @@ MIN_SPEECH_DURATION_MS = 200
 MIN_SILENCE_DURATION_MS = 300
 FLOOR_RMS = 10              # a frame louder than this opens the upload gate. Times the mic board's gain: 300 at 30
 QUIET_RMS = 1000 / 30       # words under this are quiet. Also times the gain: 1,000 at 30
-QUIET_OVER_ROOM = 1.5       # and so are words under this many times the level just before them
+QUIET_OVER_ROOM = 1.5       # and so are words under this many times the level of the room
+ROOM_SECS = 3.0             # the room's level is taken from this much of the mic, up to the words
 GATE_HOLD_SECS = 1.0        # the gate stays open this long after the last loud frame
 PREROLL_SECS = 0.5          # audio from just before the gate opened, so the first word is not clipped
 TAIL_SECS = 1.2             # silence sent after the gate closes, so Scribe's VAD hears the end and commits
@@ -101,7 +102,7 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
     # words after it, so the wake audio is not taken for the level of the room.
     unsent = [Frame(pcm, level(pcm), quiet_rms, time.monotonic()) for pcm in wake_audio]
     preroll_frames = None
-    room_levels = []            # the last second of the mic
+    room_levels = []            # the last few seconds of the mic
     heard_secs = 0.0            # mic time: the gate and the tail count audio, not the clock
     loud_at = -GATE_HOLD_SECS
     speech_waiting = False      # someone spoke, and no connection has taken it yet
@@ -114,10 +115,12 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
             if preroll_frames is None:
                 preroll_frames = round(PREROLL_SECS / frame_secs)
                 keep_frames = preroll_frames + len(unsent)  # the wake audio leads the pre-roll
-            room_rms = numpy.median(room_levels) if room_levels else 0.0
+            # The room is the level the mic rarely drops under: motors hum without a break, and a voice has gaps.
+            # Taken as the level just before the words, a sentence right after another was measured against the first.
+            room_rms = numpy.percentile(room_levels, 10) if room_levels else 0.0
             frame = Frame(pcm, level(pcm), max(quiet_rms, QUIET_OVER_ROOM * room_rms), time.monotonic())
             room_levels.append(frame.rms)
-            del room_levels[:-round(1.0 / frame_secs)]
+            del room_levels[:-round(ROOM_SECS / frame_secs)]
             if frame.rms > FLOOR_RMS * mic_board_gain:
                 loud_at = heard_secs
             gate_open = heard_secs - loud_at < GATE_HOLD_SECS

@@ -175,6 +175,11 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
                 self.assertAlmostEqual(events[0][2], 102.0, delta=0.11)
                 self.assertIs(events[0][3], quiet)
 
+    async def test_a_sentence_right_after_another_is_not_quiet_because_the_first_was_loud(self):
+        socket = FakeScribe([(2.4, committed("Are you on your way?", 0.5, 1.5)), (3.4, committed("What time is it?", 1.6, 2.5))])
+        events = await self.listen(tone(50, 1.0) + tone(3000, 1.0) + tone(50, 0.1) + tone(2500, 0.9) + tone(50, 3.0), socket)
+        self.assertEqual([(event[1], event[3]) for event in events], [("Are you on your way?", False), ("What time is it?", False)])
+
     async def test_a_commit_after_a_silence_that_was_not_sent_still_finds_its_words(self):
         """Scribe's clock runs only while audio goes up, so it falls behind the mic's."""
         audio = tone(0, 1.0) + tone(3000, 1.0) + tone(0, 10.0) + tone(600, 1.0) + tone(0, 4.0)

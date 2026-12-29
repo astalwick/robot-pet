@@ -8,44 +8,50 @@ design as it is built, and `6 - rehearsals.md` is every run: what I expected, wh
 **One list.** A conversation with Bloop is one list, in the order things happened: what was heard (with the
 time, and the word "quiet" when it was faint), what the robot said aloud, what it did and how that turned
 out, and what happened by itself (a tool ending, a timer going off). The model, Luna, is shown that list
-under the same short prompt every time, whenever the list holds something it has not seen, and only then.
-There are no turns, jobs or modes. To predict the engine, ask what is on the list and what is new on it.
+under the same short prompt every time. It is asked when two things are true: the list holds something it
+has not seen, and the robot is not in the middle of saying something. There are no turns, jobs or modes. To
+predict the engine, ask what is on the list, what is new on it, and whether the mouth is busy.
 
 **From the microphone to the list.** Scribe turns sound into words: partial ones while the person talks, the
-whole sentence after 0.6 s of silence. The ears add how loud they were. Only words change anything, so a
-noise neither starts a reply nor holds one back.
+whole sentence after 0.6 s of silence, and the whole sentence goes on the list. The ears mark it quiet when
+it was under a set loudness. Only words change anything, so a noise neither starts a reply nor holds one
+back.
 
-**From the list to an answer.** Luna writes sentences, tool calls, or one of three calls that belong to the
-conversation itself: `say_nothing` (a half-sentence, "hang on"), `not_for_me` (words meant for someone else,
-judged from the words and their loudness in the call that would have answered them) and `end_session` (with
-the goodbye). Each sentence goes to Flash as it is written. The list holds only what came out of the
-loudspeaker: a sentence that was cut ends at the last word that sounded, and Luna is told what it did not
-get to say.
+**From the list to an answer.** Luna replies with sentences, with tool calls, or with one of three calls
+that belong to the conversation itself: `say_nothing` (what was heard was half a sentence, or "hang on"),
+`not_for_me` (it was meant for someone else, which Luna judges from the words and their loudness) and
+`end_session` (with the goodbye). Each sentence goes to Flash, the voice, as it is written. The list holds
+only what came out of the loudspeaker: a sentence that was cut ends at the last word that sounded, and Luna
+is told what it did not get to say.
 
 **From the list to the wheels, and to everything else.** Every tool call starts the moment it is written,
-all at once. A quick one has its result on the list when Luna is next asked. A slow one (a trip, a move, a
-search, a look) carries a few opening words, spoken as it starts, and Luna is asked again at once, so
-whatever else is owed is said while it runs. Its ending is news on the list, and Luna says how it went. That
-one rule is walking while talking, and "go there, then dance": the dance is called when the arrival is on
-the list, and not when the list says the trip failed. The wheels do one thing at a time. Each wheel call
-says whether it replaces what they are doing or follows it, and a step that follows a failed or stopped one
-does not run.
+and the calls of one reply start together. Half a second later Luna is asked again. A quick tool's result
+is on the list by then. A slow one (a trip, a move, a search, a look) shows as started, with the few
+opening words it carries, which were spoken as it began; so whatever else is owed is said while it runs.
+Its ending is news on the list, and Luna says how it went. That one rule is walking while talking, and it is
+"go there, then dance": Luna calls the dance when the arrival is on the list, and does not when the list
+says the trip failed. Only the wheels take turns. A wheel call says `now` (it ends what the wheels are doing
+and starts) or `after` (it waits for that to end, and does not run if it failed or was stopped), so that
+two moves asked for together follow each other with no model call between them.
 
-**Being talked over.** "Mm-hmm" and quiet words do not stop the robot. They go on the list where they were
-heard, and going on is the reply to them. Loud words that are more than that pause it in the middle of its
-sentence, and Luna is asked. Words in reply: the old answer is dropped for the new one. `not_for_me`: the
-old answer goes on from where it paused. `say_nothing`: silence. At any other time Luna is not asked while
-the mouth has words left, so a result or a timer that comes during an answer is spoken about after it. No
-sentence is ever in two places, which is why none is said twice.
+**Being talked over.** A short list of acknowledgements ("mm-hmm", "okay") and anything quiet do not pause
+the robot. They go on the list, and going on is the reply to them. Any other words pause the mouth in the
+middle of its sentence at their first partial, and Luna is asked when they are whole. Words in reply: the
+old answer is dropped for the new one. `not_for_me`: the old answer goes on from the word where it paused.
+`say_nothing`: silence. A result or a timer does not pause the mouth, so it is spoken about after the
+answer it fell in. No sentence is ever in two places, which is why none is said twice.
 
-**Stop.** A stop phrase ("stop", "halt", "arrête"), even half-heard, at any loudness, does not wait for
-Luna. It halts the wheels, cuts the speech and ends every tool and reply under way, and the list says so.
-After it only words heard later can move the robot; the motion service and the navigation apply the same
-test, so a command already on its way is refused there. Losing Scribe does the same: a robot that cannot
-hear "stop" does not go on driving.
+**Stop.** When the words heard so far, partial or whole, at any loudness, from anyone, are nothing but a
+stop phrase ("stop", "halt", "arrête", "stop stop"), the engine does not wait for Luna. It halts the wheels,
+cuts the speech and ends every reply and tool under way, a search as well; timers stay. The list says so,
+and Luna is then asked as after any words. From then on a wheel call moves the robot only if it answers
+words heard after the stop; the motion service and the navigation apply the same test, so a command already
+on its way is refused there. Losing Scribe does the same as a stop: a robot that cannot hear "stop" does
+not go on driving.
 
 **Goodbye.** The goodbye of `end_session` is said to the end, and three seconds later the robot stops
-listening until it is woken. If the person speaks in those three seconds, it stays.
+listening until its wake word. If the person begins to speak in those three seconds, it stays, and the
+conversation goes on as before.
 
 **Why this way.** Voice2 gave each utterance a job with a conversation of its own, and its repeats, its
 overlapping replies and its slow tools came from those jobs having to be told about each other. With one
@@ -130,7 +136,9 @@ every word.
 - Subagents. Opus subagents reviewed the research and the design, wrote tests (theirs found five faults in
   the engine and three in the service, which I mended) and removed Voice2. Codex was asked for a second
   review of the design, with the brief's sentence in front of the request. Documents 3 and 5 say what I took
-  from them and what I did not.
+  from them and what I did not. At the end one more was given section 1 of this hand-in and nothing else, and
+  asked what the engine does in twelve situations I had written no scene for. Where it had to guess (when
+  Luna is asked, what `after` is for, what exactly counts as a stop) I rewrote the page.
 
 **The room.**
 

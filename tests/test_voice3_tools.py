@@ -1,0 +1,391 @@
+"""Voice3's tools: what the model may call, and what each call does and returns, against a fake robot."""
+
+import asyncio
+import base64
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+from drivers.respeaker import DoAReading
+from robot_head import HEAD_MOVES
+from voice.doa import DoATracker
+from voice3 import tools
+
+ANSWERED_BY_THE_CONVERSATION = ["say_nothing", "end_session"]
+WHEEL_TOOLS = ["move", "turn", "drive", "navigate_to"]
+SLOW_TOOLS = ["search_web", *WHEEL_TOOLS, "look"]
+TOOLS = {tool["name"]: tool for tool in tools.TOOLS}
+
+# Something to call each tool with, and nothing more than its schema asks for.
+ARGUMENTS = {
+    "search_web": {"say": "Let me check.", "query": "weather in Longueuil"},
+    "move": {"say": "Off I go.", "when": "now", "distance_meters": 1.0},
+    "turn": {"say": "Turning.", "when": "after", "degrees": 90},
+    "drive": {"say": "Watch this.", "when": "now", "steps": [
+        {"forward_meters_per_second": 0.2, "turn_degrees_per_second": 30, "seconds": 3}]},
+    "navigate_to": {"say": "On my way.", "when": "now", "place": "kitchen", "x": None, "y": None, "heading_degrees": None},
+    "create_place": {"name": "den"},
+    "look": {"say": "Let me look."},
+    "move_head": {"left_degrees": 30, "up_degrees": 10, "roll_degrees": -15, "seconds": 5},
+    "move_eyes": {"left": 0.5, "up": -0.2},
+    "set_expression": {"name": "happy", "seconds": 20},
+    "wait": {"seconds": 0},
+    "set_timer": {"seconds": 300, "note": "tea is ready"},
+    "cancel_timer": {"note": "tea is ready"},
+    "add_note": {"note": "The dog is called Mia."},
+    "remove_note": {"note": "The dog is called Mia."},
+    "update_todos": {"todos": [{"task": "go to the kitchen", "status": "pending"}]},
+}
+
+
+def marked(picture, _clearances):
+    return b"marked " + picture
+
+
+class ToolCase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        with open(os.path.join(ROOT, "data", "voice2-rehearsal", "telemetry.json")) as file:
+            self.telemetry = json.load(file)
+        self.face = []      # what the eyes and the head were sent, as (which, message)
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.notes_path = os.path.join(folder, "notes.txt")
+        self.wheels = SimpleNamespace(
+            take=mock.AsyncMock(return_value={"ok": True, "result": "completed"}),
+            cancel=mock.AsyncMock(return_value={"ok": True, "result": "cancelled"}),
+            ask_nav=mock.AsyncMock(return_value={"ok": True, "goal": None}),
+        )
+        self.conversation = SimpleNamespace(
+            wheels=self.wheels, timers=[], direction=DoATracker(), search=mock.AsyncMock(return_value="Five degrees."),
+        )
+        for name, fake in {
+            "camera_jpeg": lambda: b"the view",
+            "annotate_snapshot": marked,
+            "save_model_frame": mock.Mock(),
+            "read_telemetry_snapshot": lambda _socket: self.telemetry,
+            "send_voice_command": self.ask_face,
+            "publish_message": self.ask_face,
+            "NOTES_PATH": self.notes_path,
+        }.items():
+            self.enterContext(mock.patch.object(tools, name, fake))
+
+    def ask_face(self, socket_path, message, timeout=None):
+        """The eyes and the head, in place of their sockets. The head points wherever it is told, at once."""
+        self.face.append((os.path.basename(socket_path).removesuffix(".sock"), message))
+        if "look" not in message:
+            return {"ok": True}
+        left, up, roll = message["look"]
+        return {"ok": True, "left": left, "up": up, "roll": roll, "seconds": 0.0}
+
+    async def call(self, name, **changes):
+        return await tools.run(self.conversation, 50.0, name, {**ARGUMENTS.get(name, {}), **changes})
+
+
+class TableTest(ToolCase):
+    def test_the_tools_are_these_in_this_order(self):
+        self.assertEqual(list(TOOLS), [
+            "say_nothing", "end_session", "search_web", "move", "turn", "drive", "stop_moving", "navigate_to",
+            "check_navigation", "create_place", "where_am_i", "check_distances", "check_health", "look", "move_head",
+            "move_eyes", "set_expression", "inspect_speaker_direction", "wait", "set_timer", "cancel_timer", "add_note",
+            "remove_note", "update_todos",
+        ])
+        self.assertEqual(len(tools.TOOLS), len(TOOLS))
+
+    async def test_every_tool_but_the_conversations_own_two_does_something(self):
+        for name in TOOLS:
+            if name not in ANSWERED_BY_THE_CONVERSATION:
+                with self.subTest(name):
+                    result = await self.call(name)
+                    self.assertNotIn("unknown tool", result.get("error", ""))
+        self.assertEqual(await self.call("fly"), {"ok": False, "error": "unknown tool fly"})
+
+    def test_every_schema_is_strict_and_asks_for_every_parameter(self):
+        for name, tool in TOOLS.items():
+            with self.subTest(name):
+                parameters = tool["parameters"]
+                self.assertTrue(tool["strict"])
+                self.assertFalse(parameters["additionalProperties"])
+                self.assertEqual(parameters["required"], list(parameters["properties"]))
+                self.assertEqual(set(parameters["required"]), set(ARGUMENTS.get(name, {})))
+
+    def test_slow_tools_ask_for_words_first_and_wheel_tools_then_ask_when(self):
+        for name, tool in TOOLS.items():
+            with self.subTest(name):
+                asked = tool["parameters"]["required"]
+                self.assertEqual(asked[:1] == ["say"], name in SLOW_TOOLS)
+                self.assertEqual(asked[1:2] == ["when"], name in WHEEL_TOOLS)
+
+    def test_every_expression_the_model_may_ask_for_is_one_the_eyes_know(self):
+        with open(os.path.join(ROOT, "docs", "eyes.md")) as file:
+            documented = re.findall(r"^\| `([a-z]+)` ", file.read().partition("## Everything else")[0], re.MULTILINE)
+        self.assertEqual(TOOLS["set_expression"]["parameters"]["properties"]["name"]["enum"], documented)
+        self.assertLessEqual(set(HEAD_MOVES), set(documented))
+
+
+class WheelToolTest(ToolCase):
+    async def test_a_move_and_a_turn_go_to_the_wheels_and_nothing_else_happens(self):
+        self.assertEqual(await self.call("move"), {"ok": True, "result": "completed"})
+        self.wheels.take.assert_awaited_with(50.0, "move", "now", distance_meters=1.0)
+        self.assertEqual(await self.call("turn"), {"ok": True, "result": "completed"})
+        self.wheels.take.assert_awaited_with(50.0, "turn", "after", degrees=90)
+        self.assertEqual(self.face, [])     # the head stays toward whoever is talking
+
+    async def test_a_drive_sends_its_steps_and_says_whether_the_map_was_known(self):
+        self.assertEqual(await self.call("drive"), {"ok": True, "result": "completed", "map_known": False})
+        self.wheels.take.assert_awaited_with(50.0, "drive", "now", steps=ARGUMENTS["drive"]["steps"])
+        self.telemetry["nav"]["localized"] = True
+        self.assertTrue((await self.call("drive"))["map_known"])
+
+    async def test_a_trip_goes_to_a_place_or_to_a_point_and_returns_how_it_ended(self):
+        arrived = {"ok": True, "accepted": True, "goal": {"target": "kitchen", "state": "arrived"}}
+        self.wheels.take.return_value = arrived
+        self.assertEqual(await self.call("navigate_to"), arrived)
+        self.wheels.take.assert_awaited_with(50.0, "navigate_to", "now", place="kitchen", x=None, y=None, yaw=None)
+        await self.call("navigate_to", when="after", place=None, x=2.5, y=-1.0, heading_degrees=90)
+        self.wheels.take.assert_awaited_with(50.0, "navigate_to", "after", place=None, x=2.5, y=-1.0, yaw=math.pi / 2)
+
+    async def test_wheels_that_did_not_do_it_say_why_in_plain_words(self):
+        for error, note in (
+            ("stopped", "the person said stop after this was asked"),
+            ("replaced", "something asked later took the wheels"),
+            ("cancelled", "ended early, by a newer move or by stop_moving"),
+            ("not_started", "the move before it did not finish, so this one was not started"),
+        ):
+            for name in WHEEL_TOOLS:
+                with self.subTest(error=error, name=name):
+                    self.wheels.take.return_value = {"ok": False, "error": error}
+                    result = await self.call(name)
+                    self.assertEqual((result["ok"], result["error"], result["note"]), (False, error, note))
+
+    async def test_a_blocked_or_stalled_move_comes_with_what_usually_helps(self):
+        for error, details, hint in (
+            ("encoder_no_progress", {}, "Back up straight"),
+            ("lidar_unavailable", {}, "lidar did not start scanning"),
+            ("safety_blocked", {"blocked_by": "forward_left"}, "blocked on the left side"),
+            ("safety_blocked", {"blocked_by": "cliff_right"}, "Back away from the edge"),
+        ):
+            with self.subTest(error=error, details=details):
+                self.wheels.take.return_value = {"ok": False, "error": error, **details}
+                self.assertIn(hint, (await self.call("move"))["hint"])
+        self.wheels.take.return_value = {"ok": False, "error": "encoder_no_progress"}
+        self.assertIn("Drive forward straight", (await self.call("move", distance_meters=-0.5))["hint"])
+
+    async def test_stop_moving_cancels_and_is_not_a_stop(self):
+        self.assertEqual(await self.call("stop_moving"), {"ok": True, "result": "cancelled"})
+        self.wheels.cancel.assert_awaited_once_with(50.0)
+
+    async def test_check_navigation_says_what_a_trip_waits_for(self):
+        self.assertEqual(await self.call("check_navigation"), {"ok": True, "goal": None, "note": "no navigation goal has been given"})
+        self.wheels.ask_nav.return_value = {"ok": True, "goal": {"state": "held", "waiting_for": "lidar"}, "pose": None}
+        self.assertIn("the lidar is starting up", (await self.call("check_navigation"))["note"])
+        self.wheels.ask_nav.return_value = {"ok": False, "error": "no_reply"}
+        self.assertEqual(await self.call("check_navigation"), {"ok": False, "error": "no_reply"})
+
+    async def test_create_place_names_the_spot(self):
+        await self.call("create_place")
+        self.wheels.ask_nav.assert_awaited_once_with("create_place", name="den")
+
+
+class SearchTest(ToolCase):
+    async def test_a_search_returns_its_answer(self):
+        self.assertEqual(await self.call("search_web"), {"ok": True, "answer": "Five degrees."})
+        self.conversation.search.assert_awaited_once_with("weather in Longueuil")
+
+    async def test_a_search_that_breaks_is_a_result_too(self):
+        self.conversation.search.side_effect = ConnectionError("no route")
+        with self.assertLogs(tools.log, "WARNING"):
+            self.assertEqual(await self.call("search_web"), {"ok": False, "error": "the search failed"})
+
+
+class TimerNoteAndTodoTest(ToolCase):
+    async def test_a_timer_is_kept_until_it_is_cancelled(self):
+        timers = self.conversation.timers       # the voice service's own list, so it is changed in place
+        with mock.patch("voice3.tools.time.time", return_value=1000.0):
+            self.assertEqual(await self.call("set_timer"), {"ok": True})
+        self.assertEqual(timers, [{"note": "tea is ready", "rings_at": 1300.0}])
+        self.assertEqual(await self.call("cancel_timer"), {"ok": True})
+        self.assertEqual(timers, [])
+        self.assertEqual(await self.call("cancel_timer"), {"ok": False, "error": "no timer has that note"})
+
+    async def test_a_to_do_list_is_only_acknowledged(self):
+        self.assertEqual(await self.call("update_todos"), {"ok": True})
+
+    async def test_notes_are_kept_a_line_each_and_taken_out_word_for_word(self):
+        self.assertEqual(tools.read_notes(), [])
+        self.assertEqual(await self.call("add_note", note="Arlen's keys live\non the hook by the door."), {"ok": True})
+        self.assertEqual(await self.call("add_note"), {"ok": True})
+        self.assertEqual(tools.read_notes(), ["Arlen's keys live on the hook by the door.", "The dog is called Mia."])
+        self.assertEqual(await self.call("remove_note"), {"ok": True})
+        self.assertEqual(Path(self.notes_path).read_text(), "Arlen's keys live on the hook by the door.\n")
+        self.assertEqual(await self.call("remove_note"), {
+            "ok": False, "error": "there is no such note", "notes": ["Arlen's keys live on the hook by the door."]})
+
+    async def test_full_notes_take_no_more_until_one_is_removed(self):
+        long = "The sofa is blue. " * 60
+        self.assertEqual(await self.call("add_note", note=long), {"ok": True})
+        full = await self.call("add_note", note="The rug is red. " * 60)
+        self.assertEqual((full["ok"], full["error"][:20]), (False, "your notes are full:"))
+        self.assertEqual(tools.read_notes(), [long.strip()])
+        await self.call("remove_note", note=long)
+        self.assertEqual(await self.call("add_note", note="The rug is red. " * 59), {"ok": True})
+
+    async def test_a_note_that_could_not_be_saved_is_an_error(self):
+        nowhere = os.path.join(self.notes_path, "nowhere", "notes.txt")
+        with mock.patch.object(tools, "NOTES_PATH", nowhere), self.assertLogs(tools.log, "WARNING"):
+            self.assertEqual(await self.call("add_note"), {"ok": False, "error": "the notes could not be saved"})
+
+
+class LookTest(ToolCase):
+    async def look(self):
+        """Look, and return the result, the caption and the picture."""
+        result = await self.call("look")
+        caption, image = result["views"]
+        self.assertEqual((caption["type"], image["type"]), ("input_text", "input_image"))
+        kind, _, picture = image["image_url"].partition(",")
+        self.assertEqual(kind, "data:image/jpeg;base64")
+        return result, caption["text"], base64.b64decode(picture)
+
+    def head_points(self, pointing):
+        self.telemetry["sources"]["head"] = {"stale": False}
+        self.telemetry["head"] = {"pointing": pointing}
+
+    async def test_a_look_returns_the_picture_and_moves_nothing(self):
+        result, caption, picture = await self.look()    # this telemetry has no head in it
+        self.assertEqual((result["ok"], result["head"]), (True, {"available": False}))
+        self.assertEqual(caption, "Here is the current camera snapshot from the robot. "
+                                  "Forward sensors: left 0.42 meters, center 0.50 meters, right 0.53 meters.")
+        self.assertEqual(picture, b"marked the view")
+        self.assertEqual(self.face, [])
+
+    async def test_a_picture_with_the_head_turned_has_no_marks_and_says_where_it_points(self):
+        self.head_points([-25, 12, 40])
+        result, caption, picture = await self.look()
+        self.assertEqual(result["head"], {"available": True, "left_degrees": 25, "up_degrees": 40, "roll_degrees": 12})
+        self.assertTrue(caption.endswith(
+            " Your head is turned 25 degrees left and tilted 40 degrees up and rolled 12 degrees toward your left"
+            " shoulder, so this picture has no marks. To face the middle of it with your wheels, call turn with degrees=25."
+        ), caption)
+        self.assertEqual(picture, b"the view")
+
+    async def test_a_head_as_good_as_straight_or_moved_by_the_gamepad_gets_the_marks(self):
+        for pointing in ([-3, 0, -2], None):
+            self.head_points(pointing)
+            _result, caption, picture = await self.look()
+            self.assertNotIn("Your head", caption)
+            self.assertEqual(picture, b"marked the view")
+
+    async def test_a_look_says_where_each_face_is(self):
+        self.telemetry["vision"] = {"status": "detecting", "image_width": 640, "image_height": 480, "faces": [
+            {"x": 0.4, "y": 0.4, "width": 0.2, "height": 0.2},      # in the middle
+            {"x": 0.0, "y": 0.0, "width": 0.1, "height": 0.1},      # top left
+        ]}
+        result, _caption, _picture = await self.look()
+        self.assertEqual(result["face_detection"], {"available": True, "status": "detecting", "faces": [
+            {"left_degrees": 0, "up_degrees": 0, "width": 0.2},
+            {"left_degrees": 40, "up_degrees": 32, "width": 0.1},
+        ]})
+
+    async def test_without_telemetry_there_is_still_a_picture_and_without_a_camera_an_error(self):
+        self.telemetry = None
+        result, _caption, picture = await self.look()
+        self.assertEqual((set(result), picture), ({"ok", "views"}, b"marked the view"))
+        with mock.patch.object(tools, "camera_jpeg", side_effect=OSError("refused")), self.assertLogs(tools.log, "WARNING"):
+            self.assertEqual(await self.call("look"), {"ok": False, "error": "camera_unavailable"})
+
+
+class FaceTest(ToolCase):
+    async def test_an_expression_goes_to_the_eyes_and_the_head(self):
+        self.assertEqual(await self.call("set_expression"), {"ok": True})
+        happy = {"cmd": "happy", "for_seconds": 20}     # both go back to neutral by themselves
+        self.assertEqual(self.face, [("eyes", happy), ("head", happy)])
+
+    async def test_the_eyes_move_by_themselves(self):
+        self.assertEqual(await self.call("move_eyes"), {"ok": True})
+        self.assertEqual(self.face, [("eyes", {"cmd": "look 0.5 0.2"})])     # the eyes count down as plus
+
+    async def test_eyes_that_did_not_take_an_expression_are_an_error(self):
+        for reply, error in ((None, "the eyes aren't answering"), ({"ok": False, "error": "eyes not connected"}, "eyes not connected")):
+            with self.subTest(error), mock.patch.object(tools, "send_voice_command", return_value=reply):
+                self.assertEqual(await self.call("set_expression"), {"ok": False, "error": error})
+
+    async def test_move_head_turns_tilts_and_rolls_it(self):
+        self.assertEqual(await self.call("move_head"), {"ok": True, "left": 30, "up": 10, "roll": -15, "seconds": 0.0})
+        self.assertEqual(self.face, [("head", {"look": [30, 10, -15], "for_seconds": 5})])
+        with mock.patch.object(tools, "send_voice_command", return_value=None):
+            self.assertEqual(await self.call("move_head"), {"ok": False, "error": "head_unavailable"})
+
+    async def test_a_wait_lasts_its_seconds_up_to_a_limit(self):
+        with mock.patch.object(asyncio, "sleep", mock.AsyncMock()) as slept:
+            for seconds in (5, 600):
+                self.assertEqual(await self.call("wait", seconds=seconds), {"ok": True})
+        self.assertEqual([call.args for call in slept.await_args_list], [(5,), (60.0,)])
+
+
+class TelemetryTest(ToolCase):
+    async def test_where_am_i_gives_the_places_and_the_position_once_it_is_known(self):
+        result = await self.call("where_am_i")
+        self.assertEqual((result["map"], result["localized"], result["position"]), ("groundfloor", False, None))
+        self.assertEqual(result["note"], "not localized yet on this map")
+        self.assertEqual(result["places_on_map"], [
+            {"name": "kitchen", "x": -1.93, "y": 2.71}, {"name": "living room", "x": 1.3, "y": -0.3}])
+
+        self.telemetry["nav"].update(localized=True, state="ok", pose={"x": -1.9, "y": 1.7, "yaw": math.pi / 2})
+        result = await self.call("where_am_i")
+        self.assertEqual(result["position"], {"x": -1.9, "y": 1.7, "heading_degrees": 90})
+        self.assertEqual((result["at_place"], result["nearest_place"]), ("kitchen", {"name": "kitchen", "distance_m": 1.0}))
+
+    async def test_check_health_gives_the_batteries_even_when_the_last_reading_is_old(self):
+        result = await self.call("check_health")
+        self.assertEqual((result["battery"]["available"], result["battery"]["stale"]), (True, True))
+        self.assertEqual((result["pi_battery"]["percent"], result["motor_rail"]["state"]), (48, "low_battery_cutoff"))
+
+    async def test_check_distances_gives_the_sensors_and_the_lidar_by_direction_while_it_scans(self):
+        result = await self.call("check_distances")
+        self.assertEqual(result["sensors"]["readings"][:2], [
+            {"name": "cliff_left", "role": "cliff", "status": "floor_normal"},
+            {"name": "forward_left", "role": "forward", "clearance_m": 0.42, "stops_below_m": 0.25, "tripped": False},
+        ])
+        self.assertEqual(result["lidar"], {"available": True, "status": "off"})
+
+        self.telemetry["lidar"] = {"status": "ok", "nearest_meters": [0.8, 1.5, None] + [2.0] * 9}
+        nearest = (await self.call("check_distances"))["lidar"]["nearest"]
+        self.assertEqual(nearest[:3], [
+            {"left_degrees": 0, "meters": 0.8}, {"left_degrees": 30, "meters": 1.5}, {"left_degrees": 60, "meters": None}])
+        self.assertEqual([each["left_degrees"] for each in nearest[5:8]], [150, -180, -150])
+
+    async def test_without_telemetry_the_model_is_told_so(self):
+        self.telemetry = None
+        for name, error in (("check_health", "telemetry_unavailable"), ("check_distances", "telemetry_unavailable"), ("where_am_i", "nav_unavailable")):
+            self.assertEqual(await self.call(name), {"ok": False, "error": error})
+
+
+class SpeakerDirectionTest(ToolCase):
+    def heard_from(self, raw_degrees, ago=0.0):
+        """The person's voice came from here for long enough to be sure of."""
+        now = time.monotonic() - ago
+        for moment in (now - 0.2, now - 0.1, now):
+            self.conversation.direction.update(DoAReading(raw_degrees, True, True), moment, False)
+
+    async def test_where_a_voice_came_from_is_a_number_turn_can_take(self):
+        self.assertEqual(await self.call("inspect_speaker_direction"),
+                         {"ok": True, "relative_degrees": None, "age_seconds": None, "fresh": False})
+        self.heard_from(180, ago=60)
+        self.assertFalse((await self.call("inspect_speaker_direction"))["fresh"])
+        self.heard_from(180)
+        heard = await self.call("inspect_speaker_direction")
+        self.assertEqual((heard["relative_degrees"], heard["fresh"]), (-90, True))     # to the right, as turn counts it
+
+
+if __name__ == "__main__":
+    unittest.main()

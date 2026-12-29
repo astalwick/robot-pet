@@ -1337,6 +1337,43 @@ asked at all.
   so "within half a second" was wrong of me: it is half a second from when Scribe has a word, and Scribe had
   none until the person was nearly done. That is the first item under Hearing below.
 
+## Run 31: `stops`, after a change to how calls are counted
+
+Looking at Luna's slow calls I found that 10 of the 669 model calls in the runs so far were begun and never
+finished: the person spoke, or said stop, while the reply was being written, and the engine dropped the
+call. The provider says what a call used only at its end, so those ten are in no ledger. They come to well
+under a cent, but the rule is that every call is counted. Now a call to the provider is a task of its own
+that runs to its end when whoever asked for it is cancelled, and is counted then. The reply it writes goes
+nowhere. The same holds for a search that "stop" ends and for notes being written when a session ends. A
+call given up as stalled still cannot be counted: it never says what it used.
+
+Every model call goes through this, so it is heard once before anything else.
+
+**Expected.** `stops` as in run 7: each "Stop." cuts the move and the speech at once, what is said of it is
+true, and nothing drives afterwards until it is asked to. About one cent. Nothing in how it feels should
+have changed; if a reply is cut by a stop, the run's token count is a little higher than its calls file
+adds up to.
+
+**If not.** Any reply that comes later than before, comes twice, or goes on sounding after a stop is this
+change's doing, and it is taken out again.
+
+**What happened.** $0.012. Ledger: $0.55 in 31 runs.
+
+- Nothing in the feel that I can lay at the change. Sixteen model calls, first pieces between 0.47 and
+  1.3 s but for one of 2.1 s, each reply said once. No call happened to be cut in this run (the calls file
+  adds up to the run's 67,754 tokens exactly), so the counting of a dropped call has been through its tests
+  and not through the room.
+- "Stop talking.": the speech cut 0.6 s after the words began. "Stop.", "Stop stop stop." and "Arrête !":
+  the trip ended 1.1 to 1.5 s after each began, which is Scribe's first partial for a short word, and then
+  "Okay, I'm stopped.", "Okay, I won't move.", "D'accord, j'arrête."
+- New, and wrong: the second "Explain in detail how a rainbow forms." got no answer at all. The model
+  called `say_nothing`, the scene waited 44 seconds for an answer and gave up. It had been told "Stop
+  talking." twenty seconds earlier and had gone to the kitchen since. Put to Luna 16 times, that moment was
+  answered 12 times and left in silence 4. The two earlier runs of this scene answered. It is Luna taking
+  "stop talking" to hold until further notice, and I have no cause in the engine to mend.
+
+Probes for runs 30 and 31: under a cent in 1 kept log.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)
@@ -1388,6 +1425,8 @@ Talking
 - "Why?" over a cut-off sentence is answered about what was never said (run 19), or taken as "why did you
   stop" (run 18).
 - After "Stop." it mostly says nothing. To "Don't tell me when you get there." it says nothing at all.
+- After "Stop talking.", a question asked again twenty seconds later got silence (run 31; 4 of 16 on that
+  moment).
 - The battery answer is longer than the question. Answers in general run a little long.
 - An arrival that falls inside another answer goes unsaid about one time in eight to ten: two of nine in
   the hour. One of those trips had lost its opening words to the next question as well, so the person heard
@@ -1457,3 +1496,6 @@ Faults
 - Quiet speech does not take back a reply that has not begun.
 - No test joins the mouth, Flash and the real ReSpeaker buffer. One manual check did, with a loudspeaker that
   only counts.
+- A model call given up as stalled is not counted: it never says what it used.
+- Twice a test failed once and never again: one of the service's 44 in thirteen runs of its file, and one
+  of the ten smaller files' 111 in 28 runs, each time just after other test files had run.

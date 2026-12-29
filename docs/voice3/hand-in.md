@@ -6,69 +6,56 @@ design as it is built, and `6 - rehearsals.md` is every run: what I expected, wh
 ## 1. The explanation
 
 **One list.** A conversation with Bloop is one list, in the order things happened: what was heard (with the
-time, and the word "quiet" when it was faint), what the robot said aloud, what it did and how that turned out,
-and what happened by itself (a tool starting or finishing, a timer going off). The model, Luna, is shown that
-list under the same short prompt every time, and nothing else. It is asked whenever the list holds something
-it has not seen, and only then. There are no turns, jobs or modes. To predict the engine, ask what is on the
-list and what is new on it.
+time, and the word "quiet" when it was faint), what the robot said aloud, what it did and how that turned
+out, and what happened by itself (a tool ending, a timer going off). The model, Luna, is shown that list
+under the same short prompt every time, whenever the list holds something it has not seen, and only then.
+There are no turns, jobs or modes. To predict the engine, ask what is on the list and what is new on it.
 
-**From the microphone to the list.** Sound goes to Scribe whenever the microphone is over a low floor. Scribe
-sends back words: partial ones while the person is talking, and the whole sentence once they have been silent
-for 0.6 s. The ears add how loud the words were. Only words change anything, so a noise neither starts a
-reply nor holds one back. The sentence becomes a line on the list.
+**From the microphone to the list.** Scribe turns sound into words: partial ones while the person talks, the
+whole sentence after 0.6 s of silence. The ears add how loud they were. Only words change anything, so a
+noise neither starts a reply nor holds one back.
 
-**From the list to an answer.** Luna reads the list and writes sentences, or tool calls, or one of three calls
-that belong to the conversation itself: `say_nothing` (nothing to say: a half-sentence, "hang on"),
-`not_for_me` (those words were for someone else) and `end_session` (with the goodbye). Whether words are for
-the robot is Luna's judgement, made in the call that would have answered them, from the words and the
-loudness. Each sentence goes to Flash as soon as it is written, and they are played in order. The list holds
-only the words that came out of the loudspeaker. A sentence that was cut ends at the last word that sounded,
-and Luna is told what it had ready and did not say. So what it knows of its own speech is what the person
-heard.
+**From the list to an answer.** Luna writes sentences, tool calls, or one of three calls that belong to the
+conversation itself: `say_nothing` (a half-sentence, "hang on"), `not_for_me` (words meant for someone else,
+judged from the words and their loudness in the call that would have answered them) and `end_session` (with
+the goodbye). Each sentence goes to Flash as it is written. The list holds only what came out of the
+loudspeaker: a sentence that was cut ends at the last word that sounded, and Luna is told what it did not
+get to say.
 
 **From the list to the wheels, and to everything else.** Every tool call starts the moment it is written,
-each by itself, all at once. One that is done within half a second has its result on the list when Luna is
-next asked. One that takes longer (a trip, a move, a search, a look at the camera) carries a few opening words
-of Luna's own, which are spoken as it starts. It shows on the list as started, and Luna is asked again
-straight away, so whatever else is owed (the joke, the other question) is said while it runs. When it ends,
-that is news on the list, Luna is asked, and it says how it went. That one rule is walking while talking,
-"look it up and meanwhile tell me", and "go there, then dance": the dance is called when the arrival is on
-the list, and is not called when the list says the trip failed. The wheels do one thing at a time. Each wheel
-call says whether it replaces what the wheels are doing or follows it, and a step that follows something
-that failed or was stopped does not run.
+all at once. A quick one has its result on the list when Luna is next asked. A slow one (a trip, a move, a
+search, a look) carries a few opening words, spoken as it starts, and Luna is asked again at once, so
+whatever else is owed is said while it runs. Its ending is news on the list, and Luna says how it went. That
+one rule is walking while talking, and "go there, then dance": the dance is called when the arrival is on
+the list, and not when the list says the trip failed. The wheels do one thing at a time. Each wheel call
+says whether it replaces what they are doing or follows it, and a step that follows a failed or stopped one
+does not run.
 
-**Being talked over.** While the robot is speaking, "mm-hmm" and its like do not stop it, and neither do quiet
-words: those go on the list where they were heard, with the rest of the answer after them. Quiet words are
-read when it has said what it had. An "mm-hmm" with more of the answer still to come is not a reason to ask
-Luna at all: going on is the reply. Loud words that are more than an acknowledgement make it pause in the middle
-of the sentence, and Luna is asked. If it answers with words, the rest of the old answer is dropped and the
-new one is spoken. If it answers `not_for_me`, the old answer goes on from where it paused. If it answers
-`say_nothing`, the robot stays silent, but for the opening words of something still under way that the
-person has not heard yet. At any other time Luna is not asked while the mouth still has words to say, so a
-result or a timer that comes in during an answer is spoken about after it. No sentence is ever in two
-places, which is why none is said twice.
+**Being talked over.** "Mm-hmm" and quiet words do not stop the robot. They go on the list where they were
+heard, and going on is the reply to them. Loud words that are more than that pause it in the middle of its
+sentence, and Luna is asked. Words in reply: the old answer is dropped for the new one. `not_for_me`: the
+old answer goes on from where it paused. `say_nothing`: silence. At any other time Luna is not asked while
+the mouth has words left, so a result or a timer that comes during an answer is spoken about after it. No
+sentence is ever in two places, which is why none is said twice.
 
-**Stop.** One thing does not wait for Luna. A stop phrase ("stop", "halt", "arrête" and the like), even
-half-heard, at any loudness, halts the wheels, cuts the speech and ends every tool and call under way; the
-list says of each that it was stopped while under way. After it, only words heard later can move the robot, and the motion service and the navigation apply the same test
-themselves, so a command already on its way is refused there. If Scribe cannot be reached the same halt
-happens: a robot that cannot hear "stop" does not go on driving.
+**Stop.** A stop phrase ("stop", "halt", "arrête"), even half-heard, at any loudness, does not wait for
+Luna. It halts the wheels, cuts the speech and ends every tool and reply under way, and the list says so.
+After it only words heard later can move the robot; the motion service and the navigation apply the same
+test, so a command already on its way is refused there. Losing Scribe does the same: a robot that cannot
+hear "stop" does not go on driving.
 
-**Goodbye.** When Luna calls `end_session` its goodbye is said to the end, and three seconds later the robot
-stops listening until it is woken. If the person says something aloud in those three seconds, it stays, and
-Luna is told so.
+**Goodbye.** The goodbye of `end_session` is said to the end, and three seconds later the robot stops
+listening until it is woken. If the person speaks in those three seconds, it stays.
 
-**Why this way.** Voice2 gave each utterance a job with a private conversation of its own, and its repeats,
-its overlapping replies and its slow tools all came from those jobs having to be told about each other. With
-one list there is nothing to tell. And because the prompt and the tools never change and the list only grows
-at its end, nearly all of every call is read from the provider's cache, which keeps a long evening cheap.
+**Why this way.** Voice2 gave each utterance a job with a conversation of its own, and its repeats, its
+overlapping replies and its slow tools came from those jobs having to be told about each other. With one
+list there is nothing to tell. And because the prompt and the tools never change and the list only grows at
+its end, nearly all of every call is read from the provider's cache, which keeps a long evening cheap.
 
-**A long sitting.** Cached or not, a longer list is slower to answer from: about a hundredth of a second for
-every thousand tokens. So when the list passes 40,000 letters (about ninety-five things said to the robot:
-twenty minutes of steady talk, or the fifty-third minute of my hour), the engine waits for a quiet moment
-and has Luna write notes on its older half, and the notes take that half's place. From then on the robot
-knows the early part of the evening as a person does: what mattered, not every word. Section 5 has the
-numbers.
+**A long sitting.** A longer list answers more slowly, cached or not. Past 40,000 letters (the fifty-third
+minute of my hour) the engine waits for a quiet moment, has Luna write notes on the older half, and puts
+them in its place. From then on the robot knows the early evening as a person does: what mattered, not
+every word.
 
 ## 2. Rules broken, and room fixes
 
@@ -116,6 +103,12 @@ numbers.
   changing the engine for it. Every "21 of 32" in these documents is from that. In the research step I
   called Scribe and Flash directly too, and at the end I ran the real mouth against the real Flash for one
   sentence, because the evaluation uses `--real-voice` and I may not. Section 5 has what all of it cost.
+- *Every call counted in the engine's `usage`.* For the first thirty runs this was not quite kept. The
+  provider says what a call used only when the call ends, and a call the person talked over, or a stop cut,
+  was dropped before that: 10 of 669 model calls, well under a cent together, are in no ledger. Since run 31
+  each call runs to its end apart from whoever asked for it, and the room's hookup waits for those calls
+  before a run's cost is taken. One kind is still not counted: a call given up as stalled, which never says
+  what it used.
 - *The shared speech folder.* Early on I listed the file names in `data/voice2-speech/` once, to see how
   clips are kept. The folder is shared, so the names of clips made for the other builder's scenes may have
   been among them. I opened none, took nothing from the names, and have not listed it since.
@@ -203,6 +196,9 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - Scribe's mishearings are answered as heard ("moon" as "move", "Longueuil" as "Mongol"). When Scribe ends a
   sentence at a comma, the robot acts on the first half (run 15).
 - Steady loud talk in the room can hold the mouth for up to ten seconds at a time.
+- Scribe is now and then late with a whole sentence: its first partial 3.9 s after the person began, and
+  the commit 2.7 s after they finished (run 29). Everything waits for it, and the next thing the person says
+  lands on top.
 
 **Talking**
 
@@ -221,7 +217,11 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - A second sentence that adds a step to a trip just begun ("Then come back to the kitchen.") is taken about
   one time in twelve for a new trip, and the first is dropped (run 23). Only about half of 24 replays did
   what a person would.
-- "Tell me what you see" at the end of a trip goes unanswered about one time in eight (run 24).
+- "Tell me what you see" at the end of a trip goes unanswered about one time in eight (run 24), and did in
+  the hour, where the arrival fell on another question (run 29).
+- On arriving it adds a sentence that goes back to what was being talked about, 16 times in 16. About half
+  the time that sentence is one it has just said: the Saturn fact again, where the keys are again (run 29).
+  The prompt already says to reply to what is new, and I wrote no line against this one habit.
 - The few words of a move were once about something the call did not do: "…so I'm checking the distance
   before moving.", on a call that moved at once (run 26).
 - The rule that a silent reply keeps the unheard opening words of something under way has been through its
@@ -232,9 +232,16 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - "Why?" over a cut-off sentence is answered about what was never said (run 19), or taken as "why did you
   stop" (run 18).
 - After "Stop." it mostly says nothing. To "Don't tell me when you get there." it says nothing at all.
+- After "Stop talking.", a question asked again twenty seconds later got silence, and the person waited
+  for nothing (run 31; 4 of 16 on that moment). Luna takes the words to hold until further notice.
 - The battery answer is longer than the question, and answers in general run a little long.
-- An arrival that falls inside another answer goes unsaid about one time in eight to ten. So does what it
-  saw, once, when a look ended during a second question (run 20).
+- An arrival that falls inside another answer goes unsaid about one time in eight to ten: two of nine in
+  the hour. One of those trips had lost its opening words to the next question as well, so the person heard
+  nothing of it at either end (run 29). What it saw went unsaid once too, when a look ended during a second
+  question (run 20).
+- "Where are you right now?" is answered in numbers: "about one point three meters along the x-axis".
+- When a search finds nothing, it has said "I'll check" and then answers from what it knows: slower than
+  answering, though what it says of the search is true.
 - A result, a timer or a quiet line that comes during a long answer is spoken about only after it: the end
   of a turn was told six seconds late (run 19).
 - About a second of silence between a trip's few words and the joke asked for with it.
@@ -251,12 +258,16 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - Asked the time while a turn was under way, it searched the web for it (run 20; 5 of 12 on that moment,
   0 of 12 on the same moment of an earlier run, and I do not know why).
 - It sometimes looks around unasked on arriving.
-- Asked to count its trips at the end of an evening, it is off by one.
+- Asked to count its trips at the end of an evening, it was off by one after fifteen minutes (run 22) and
+  right after an hour (run 29).
 - "Look up and then look down" takes two model calls (3.4 s), or two head moves 0.8 s apart, so that the
-  look up is over before it is seen (run 22). So may an expression with words.
-- The face is hardly used: three expressions in twenty-two runs.
-- After a tool starts, the model now and then checks on the trip (nobody hears it), and once in 96 replays
-  stopped its own move.
+  look up is over before it is seen (run 22). Asked during a trip it took five calls and two looks through
+  the camera that nobody asked for: first words after 8.2 s (run 29). So may an expression with words.
+- "Look to your left." takes a picture as well as turning the head.
+- The face is hardly used: five expressions in thirty-one runs, four of them asked for.
+- After a tool starts, the model now and then checks on the trip (nobody hears it), once in 96 replays
+  stopped its own move, and once in the hour started a dance a second time, which cut the first short
+  (0 of 16 on that moment). It said so truthfully.
 - To decline, or to have somewhere to put a few words, it sometimes calls a move of zero metres or a search
   for nothing.
 - A refused trip is sometimes tried a second time before it is reported: 4.6 s without a word in run 22.
@@ -269,16 +280,28 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - A search's few words were a question twice, "Which team or league do you mean?", and the answer followed
   without waiting for one (runs 21 and 22).
 - "Mm-hmm." in the middle of a long answer was taken for a yes to the offer the answer ended on (runs 21
-  and 22), because the list showed it after the whole answer. It is now shown where it was heard (12 of 16
-  before, 1 of 16 after, on that moment). One case is left: words heard while Luna is still writing the
-  answer, whose later sentences are still listed ahead of them.
+  and 22), because the list showed it after the whole answer. Shown where it was heard, it still got six
+  sentences of a rainbow told again in the hour (13 of 16 on that moment said more). Luna is no longer asked
+  about one the robot talks on past, and run 30 heard the answer once and nothing after it. Two cases are
+  left. One heard in the answer's last sentence is still put to Luna, which may add something. And words
+  heard while Luna is still writing the answer have its later sentences listed ahead of them.
 - Two results that end apart get two model calls and sometimes two sentences.
 
 **Speed**
 
-- Luna has slow moments that nothing covers: first pieces of 3.4, 3.9 and 4.6 s in run 19, so "Move forward
-  two metres." began after five seconds, and 2.8, 2.9 and 3.1 s in run 22. The engine does not hedge with a
-  second call or a filler word.
+- Luna has slow moments that nothing covers: 20 of 675 calls took more than two seconds to their first
+  piece, all of them short and fully cached. First pieces of 3.4, 3.9 and 4.6 s in run 19, so "Move forward
+  two metres." began after five seconds; 3.7 and 5.65 s in the hour. The engine does not hedge with a second
+  call or a filler word.
+- One call in the hour sent nothing for 19.7 s, at the second question of the evening, and the robot was
+  silent for all of it. A silent stream is now given up after 8 s and asked again, so the same moment would
+  cost about nine seconds: still far too long. No rehearsal has played it, because the room cannot make
+  Luna stall.
+- The first piece slows as the list grows: 0.6 s in the first minutes, 0.8 s at minute thirty, 1.0 s near
+  minute fifty. The fold stops it there and does not bring it back: after the hour's one fold a call was
+  still 11,000 tokens and 0.93 s. The call after a fold finds nothing in the cache.
+- What the notes drop is gone. After the fold the robot did not know the first thing it had been asked that
+  evening, and named a joke where it had been a greeting.
 - A reply that starts something slow costs one more short model call, and each slow tool one cache miss.
 - An arrival is known up to half a second late.
 
@@ -292,7 +315,9 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - No test joins the mouth, Flash and the real ReSpeaker buffer. One manual check did, with a loudspeaker that
   only counts.
 - One of the service's 44 tests failed once in thirteen runs of its file, while other test files had just
-  run. I did not see which, and could not make it fail again.
+  run. I did not see which, and could not make it fail again. The same happened once more with the ten
+  smaller test files: one failure in 28 runs, right after the large files had run, and none in 60 runs after.
+- A model call given up as stalled is not counted: it never says what it used.
 
 **What the room cannot play, and so I have not heard**
 
@@ -308,4 +333,64 @@ Counts like "5 of 12" are one moment from a rehearsal put to Luna again that man
 - How exactly "the words that sounded" matches the real loudspeaker: the mouth counts samples handed to the
   board, and the board plays them a little later.
 - `--real-voice`. The real Flash was joined to the real mouth once, for one sentence, outside the room.
+- Luna stalling, and a model call cut by the person just as it is being written: the first has been through
+  its tests only, and the second did not happen in the one run since it was changed.
+
+## 5. What I spent
+
+**In the room's ledger: $0.55 of $10.00, in 31 runs.** Each was one scene, with what I expected of it written
+down first.
+
+| scene | runs | cost | what they were for |
+|---|---|---|---|
+| `walk_and_talk` | 3 | $0.020 | the first sound of the engine, and the joke told on the way |
+| `cross_talk` | 1 | $0.013 | other people and the television left alone |
+| `talk_over` | 4 | $0.010 | "Mm-hmm" and "Actually, wait." over an answer; the last one after the hour changed the rule |
+| `stops` | 3 | $0.026 | every way of saying stop; the last one to hear the change in how calls are counted |
+| `moves` | 4 | $0.034 | moves in a row and at once, and the wording of "started" |
+| `judgment` | 2 | $0.013 | "hang on" and "don't tell me"; the second with the one real search |
+| `baseline` | 2 | $0.020 | the plain scene, before and after the first mending |
+| `one_breath` (mine) | 5 | $0.066 | two things in one request, and a job said in two sentences |
+| `not_for_me` (mine) | 2 | $0.013 | speech that is not for the robot |
+| `picked_up` (mine) | 1 | $0.006 | only what was said aloud counts |
+| `long_evening` | 3 | $0.171 | fifteen minutes: speed and cost as the list grows |
+| `a_whole_hour` (mine) | 1 | $0.154 | the hour, and the fold |
+
+Most of a run's cost is not the model. The hour's $0.154 was $0.028 for Luna (169 calls), $0.067 for Scribe
+(ten minutes of sound in the hour; silence is not sent) and $0.058 for making the person's new lines into
+speech, which the room pays once. A second run of the hour would cost about ten cents.
+
+**The first minute, the twentieth and the sixtieth.** From the hour, by block of talk. A first piece is the
+time from asking Luna to its first sentence or tool call.
+
+| block that starts at minute | first piece, median | tokens a call | Luna, a call |
+|---|---|---|---|
+| 0 | 0.61 s | 4,600 | $0.00009 |
+| 23 | 0.66 s | 9,300 | $0.00013 |
+| 38 | 0.74 s | 12,300 | $0.00015 |
+| 51 (the fold is in this block) | 1.01 s | 14,300 | $0.0005 |
+| 59 | 0.93 s | 11,800 | $0.00019 |
+
+The hour has five-minute silences, so its twentieth minute has less behind it than twenty minutes of steady
+talk would. The fifteen-minute evening is steady talk: 0.60 s and $0.0005 of Luna a minute in its first
+five minutes, 0.73 s and $0.0012 a minute in its last five, at 11,000 tokens a call. So at the twentieth
+minute of steady talk a reply starts about 0.15 s later than at the first and Luna costs about a tenth of a
+cent a minute, against Scribe's 0.65 cents for each minute of sound at any time. Put behind lists of five
+lengths, all cached, the same question got its first piece in 0.50 s at 4,400 tokens, 0.66 s at 12,400,
+0.75 s at 20,900, 1.02 s at 37,900 and 1.33 s at 72,000. The fold keeps a sitting at the second of those.
+It took 5.8 s and half a cent, and nothing was heard of it.
+
+**Outside the ledger.** Provider calls of mine that the room did not count:
+
+- Single moments put to Luna again, 8 to 32 times each, to learn how often it does a thing: about $1.05 in
+  the logs I kept, and at most about $1.50 with the early ones whose output I did not keep.
+- The research step's direct calls to Scribe, Flash and Luna: $0.031.
+- The real Flash joined to the real mouth for one sentence: $0.002.
+- The run I stopped twenty seconds in: under half a cent.
+- Ten model calls in the first thirty runs that the person cut short. The engine did not count a call that
+  never finished; it does now. Well under a cent.
+
+So about $2.10 in all, at most.
+
+**Real searches: one**, of the five allowed, in run 28. Its fee is in no ledger. I never ran `--real-voice`.
 

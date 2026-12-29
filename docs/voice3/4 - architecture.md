@@ -46,7 +46,7 @@ nothing to reconcile.
 |---|---|---|---|
 | Ears | `voice3/ears.py` | The Scribe connection. Turns mic frames into `partial` and `commit` events, each with how loud the words were. | Decide what words mean. |
 | Conversation | `voice3/conversation.py` | The list (the "log"), how it is shown to the model, and every decision: when to ask the model, what a reply replaces, when the session is over. One task reads one queue of events, so no two decisions race. | Talk to a provider or a socket. |
-| Model | `voice3/model.py` | One call to Luna: streams the reply as pieces (a sentence, a tool's few opening words, a tool call) as each is complete. The search's own call, and the call that writes notes on a long log. | Know about the log or the mouth. |
+| Model | `voice3/model.py` | One call to Luna: streams the reply as pieces (a sentence, a tool's few opening words, a tool call) as each is complete. The search's own call, and the call that writes notes on a long log. Each call runs to its end and is counted in `usage`, also when whoever asked for it was cancelled: the provider says what a call used only when it ends. | Know about the log or the mouth. |
 | Mouth | `voice3/mouth.py` | The speech queue and the loudspeaker. Knows by the clock what has sounded. Pauses, resumes, cuts. | Decide what to say. |
 | Tools | `voice3/tools.py` | The table of tools and what each does. A tool is a plain async function that returns its result. | Know about turns or speech. |
 | Wheels | `voice3/wheels.py` | The motion and nav sockets, the order wheel work runs in, and the stop rule. | Move for anything heard before a stop. |

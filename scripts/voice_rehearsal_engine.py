@@ -99,7 +99,7 @@ class Engine:
             self.wheels.halt(time.monotonic())
             for part in parts:
                 part.cancel()
-            await asyncio.wait([*parts, *self.wheels.stop_sends], timeout=ENDING_SECS)
+            await asyncio.wait([*parts, *self.wheels.stop_sends, *model.UNFINISHED], timeout=ENDING_SECS)
 
     async def think(self, model_input, tool_choice):
         """The model call. What it was sent is kept, so that any one question of a run can be put to Luna again.

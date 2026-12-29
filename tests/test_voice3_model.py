@@ -118,6 +118,18 @@ class ReplyTest(unittest.IsolatedAsyncioTestCase):
         await self.pieces(*said("Hello."), COMPLETED)
         self.assertEqual((self.usage.llm_input_tokens, self.usage.llm_cached_input_tokens, self.usage.llm_output_tokens), (100, 40, 10))
 
+    async def test_a_reply_dropped_half_way_is_read_to_its_end_and_counted(self):
+        rest = asyncio.Event()
+        client = FakeClient(*said("Hello there. How")[:-1], rest, *said(" are you?"), COMPLETED)
+        pieces = model.reply(client, MODEL, self.usage, QUESTION)
+        self.assertEqual(await anext(pieces), ("sentence", "Hello there."))
+        waiting = asyncio.create_task(anext(pieces))
+        await asyncio.sleep(0)
+        waiting.cancel()    # the person said something else
+        rest.set()
+        await asyncio.wait(model.UNFINISHED, timeout=1)
+        self.assertEqual((self.usage.llm_input_tokens, self.usage.llm_output_tokens), (100, 10))
+
     async def test_a_stream_that_ends_without_completing_has_failed(self):
         with self.assertRaisesRegex(RuntimeError, "without completing"):
             await self.pieces(*said("Hello."))
@@ -139,6 +151,20 @@ class ReplyTest(unittest.IsolatedAsyncioTestCase):
 
 
 class SearchTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_search_that_was_stopped_is_still_counted(self):
+        usage, found = UsageTotals(), asyncio.Event()
+
+        async def create(**request):
+            await found.wait()
+            return SimpleNamespace(output_text="It is five degrees.", usage=USAGE)
+
+        searching = asyncio.create_task(model.search(SimpleNamespace(responses=SimpleNamespace(create=create)), MODEL, usage, "weather"))
+        await asyncio.sleep(0)
+        searching.cancel()  # the person said stop
+        found.set()
+        await asyncio.wait(model.UNFINISHED, timeout=1)
+        self.assertEqual((usage.llm_input_tokens, usage.llm_output_tokens), (100, 10))
+
     async def test_a_search_returns_words_that_can_be_said(self):
         usage = UsageTotals()
         answer = SimpleNamespace(output_text="It is **five** degrees ([meteo.gc.ca](https://meteo.gc.ca)).", usage=USAGE)

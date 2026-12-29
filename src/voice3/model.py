@@ -5,6 +5,10 @@ The start of the conversation is the same from one call to the next, so the
 provider has it cached, and that keeps a long conversation cheap. It does not
 keep it quick: the first words come later the more there is to read, which is
 why the conversation puts the older half of a long log away as notes on it.
+
+The provider says what a call used only when the call ends. So a call goes on
+to its end when whoever asked is cancelled: every call is counted, the ones
+the person talked over too.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ STALL_SECS = 8      # a stream that sends nothing for this long has failed, and 
 SEARCH_SECS = 30
 SEARCH_PROMPT = "Search the web and answer in one or two short sentences, with the figures that matter. No links."
 SEARCH_PLACE = {"type": "approximate", "city": "Longueuil", "region": "Quebec", "country": "CA"}
+SEARCH_TOOLS = [{"type": "web_search", "user_location": SEARCH_PLACE}]
 SUMMARY_SECS = 60
 SUMMARY_PROMPT = (
     "This is the earlier part of a conversation between a robot and the people in its house, as the robot's own "
@@ -38,6 +43,16 @@ CITATION = re.compile(r"\s*\(\[[^\]]*\]\([^)]*\)\)")
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MARKUP = re.compile(r"[*#`]+")
 
+UNFINISHED = set()  # the calls to the provider that are under way
+
+
+def to_its_end(call):
+    """Start a call to the provider as a task of its own. Cancelling whoever awaits it leaves the call running."""
+    task = asyncio.create_task(call)
+    UNFINISHED.add(task)
+    task.add_done_callback(UNFINISHED.discard)
+    return asyncio.shield(task)
+
 
 async def reply(client, model: str, usage, model_input: list[dict], tool_choice: str = "auto"):
     """Ask the model once. Yields ("sentence", text) as each sentence is whole, and ("call", name, arguments, call_id).
@@ -45,8 +60,18 @@ async def reply(client, model: str, usage, model_input: list[dict], tool_choice:
     A tool's `say` comes first in its arguments. It is yielded as ("say", text) as soon as it is whole, ahead of
     its call: the steps of a long drive take seconds to write, and the person should not wait for them in silence.
     """
+    pieces = asyncio.Queue()
+    reading = to_its_end(read(client, model, usage, model_input, tool_choice, pieces))
+    reading.add_done_callback(lambda _: pieces.put_nowait(None))
+    while piece := await pieces.get():
+        yield piece
+    await reading   # a call that failed raises here
+
+
+async def read(client, model: str, usage, model_input: list[dict], tool_choice: str, pieces: asyncio.Queue) -> None:
+    """Read the model's reply as it is written, and put each piece of it in `pieces` as soon as it is whole."""
     text = ""
-    written = ""    # the arguments of the tool call being written, until its `say` has been yielded
+    written = ""    # the arguments of the tool call being written, until its `say` has been handed on
     async with asyncio.timeout(STALL_SECS) as stall:
         stream = await client.responses.create(
             model=model,
@@ -64,21 +89,21 @@ async def reply(client, model: str, usage, model_input: list[dict], tool_choice:
                     text += event.delta
                     while end := SENTENCE_END.search(text):
                         if sentence := spoken(text[:end.end()]):
-                            yield "sentence", sentence
+                            pieces.put_nowait(("sentence", sentence))
                         text = text[end.end():]
                 case "response.output_text.done":
                     if sentence := spoken(text):
-                        yield "sentence", sentence
+                        pieces.put_nowait(("sentence", sentence))
                     text = ""
                 case "response.function_call_arguments.delta" if written is not None:
                     written += event.delta
                     if say := SAY_FIRST.match(written):
                         written = None
                         if words := json.loads(say[1]).strip():
-                            yield "say", words
+                            pieces.put_nowait(("say", words))
                 case "response.output_item.done" if event.item.type == "function_call":
                     written = ""
-                    yield "call", event.item.name, json.loads(event.item.arguments), event.item.call_id
+                    pieces.put_nowait(("call", event.item.name, json.loads(event.item.arguments), event.item.call_id))
                 case "response.completed":
                     record_openai_usage(usage, event.response.usage, model)
                     return
@@ -93,28 +118,18 @@ def spoken(text: str) -> str:
 
 async def search(client, model: str, usage, query: str) -> str:
     """Look something up on the web. A call of its own, so that the conversation's calls don't carry the search tool."""
-    async with asyncio.timeout(SEARCH_SECS):
-        response = await client.responses.create(
-            model=model,
-            instructions=SEARCH_PROMPT,
-            input=query,
-            tools=[{"type": "web_search", "user_location": SEARCH_PLACE}],
-            reasoning={"effort": "low"},
-            store=False,
-        )
-    record_openai_usage(usage, response.usage, model)
-    return spoken(response.output_text)
+    request = ask(client, model, usage, SEARCH_SECS, instructions=SEARCH_PROMPT, input=query, tools=SEARCH_TOOLS)
+    return spoken(await to_its_end(request))
 
 
 async def summary(client, model: str, usage, earlier: list[dict]) -> str:
     """Write down what matters of the earlier part of a conversation, to stand in the log in its place."""
-    async with asyncio.timeout(SUMMARY_SECS):
-        response = await client.responses.create(
-            model=model,
-            instructions=SUMMARY_PROMPT,
-            input=earlier,
-            reasoning={"effort": "low"},
-            store=False,
-        )
+    return (await to_its_end(ask(client, model, usage, SUMMARY_SECS, instructions=SUMMARY_PROMPT, input=earlier))).strip()
+
+
+async def ask(client, model: str, usage, limit_secs: float, **request) -> str:
+    """One call that is answered all at once."""
+    async with asyncio.timeout(limit_secs):
+        response = await client.responses.create(model=model, reasoning={"effort": "low"}, store=False, **request)
     record_openai_usage(usage, response.usage, model)
-    return response.output_text.strip()
+    return response.output_text

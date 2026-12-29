@@ -17,6 +17,13 @@ say Set a timer for twenty seconds, and tell me about the moon.
 wait 30
 wait
 
+# One job in two sentences. The second is being said as the first one's trip starts. The person is still
+# told that it started, and the way back is not forgotten.
+say Go to the office, look around, and tell me what you see. Then come back to the kitchen.
+wait arrived
+wait arrived
+wait
+
 # The trip is refused. The dance hangs on it, so there is no dance, and the robot says so.
 trip refused blocked
 say Go to the kitchen, and when you get there, do a little dance.

@@ -967,6 +967,48 @@ calls where one would do, already on the list. 7 is the price of trying a refuse
 
 Probes for this: $0.078 in 13 kept logs, outside the room's ledger.
 
+## Runs 23 to 25: the three fixes, heard
+
+Three short scenes, one at a time, each for one fix. About two and a half cents together.
+
+### Run 23: `one_breath`, with a job in two sentences
+
+The scene has a fifth request now, the one that began in silence in run 22: "Go to the office, look around,
+and tell me what you see. Then come back to the kitchen." Scribe hears it as two sentences, and the second
+is being said as the first one's trip starts.
+
+**Expected.** The first four requests as in run 15. At the fifth, the trip starts on the first sentence and
+its few words are held while the person finishes. Whatever the model answers to "Then come back to the
+kitchen.", the person hears within about a second of the end of it that the robot is going. At the office it
+looks and says what it sees, goes back to the kitchen, and says it is there. Then the refused trip with no
+dance, as before. About a cent and a half.
+
+**If not.** If the start is silent again, I look at whether the words were still in the mouth when the
+silent reply ended, or had been dropped earlier by something else. If the start is told twice (the kept
+words, and then the model's own), the model is being shown the kept words as unsaid when it is asked next,
+and what it is shown is what I change. If the way back is forgotten, that is the model's, and I count it.
+
+### Run 24: `talk_over`
+
+**Expected.** "Mm-hmm." six seconds into the rainbow changes nothing that is heard: the answer goes on to its
+end. When it is over the model is asked about the murmur and says nothing, whether or not the answer ended
+on an offer. The second rainbow is cut at "Actually, wait." and followed by silence or a short "Yes?". Under
+half a cent.
+
+**If not.** If it goes on unasked after the first rainbow, I read the ask: either the log is not in the
+order things sounded (the murmur fell while the model was still writing, the case I know is left), or it is
+and the model went on anyway, and then the order was not the whole cause.
+
+### Run 25: `moves`
+
+**Expected.** As run 20, but after "Stop." and "Stop stop stop." whatever the robot says of the move is true:
+that it stopped, or was cut short. Never that it did not start, when it had. In run 20 it said nothing after
+the first and "Stopped." after the second, and either is fine again. Under a cent.
+
+**If not.** If it still says the move never started, I read what the ask showed for the move's result. If
+the stopped move is now talked about at length where "Stopped." did before, the fuller result has made the
+robot wordier after a stop, and I weigh that against the untruth it mended.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

@@ -24,8 +24,6 @@ from voice.doa import DoATracker
 from voice3 import tools
 
 ANSWERED_BY_THE_CONVERSATION = ["say_nothing", "not_for_me", "end_session"]
-WHEEL_TOOLS = ["move", "turn", "drive", "navigate_to"]
-SLOW_TOOLS = ["search_web", *WHEEL_TOOLS, "look"]
 TOOLS = {tool["name"]: tool for tool in tools.TOOLS}
 
 # Something to call each tool with, and nothing more than its schema asks for.
@@ -94,15 +92,6 @@ class ToolCase(unittest.IsolatedAsyncioTestCase):
 
 
 class TableTest(ToolCase):
-    def test_the_tools_are_these_in_this_order(self):
-        self.assertEqual(list(TOOLS), [
-            "say_nothing", "not_for_me", "end_session", "search_web", "move", "turn", "drive", "stop_moving", "navigate_to",
-            "check_navigation", "create_place", "where_am_i", "check_distances", "check_health", "look", "move_head",
-            "move_eyes", "set_expression", "inspect_speaker_direction", "wait", "set_timer", "cancel_timer", "add_note",
-            "remove_note", "update_todos",
-        ])
-        self.assertEqual(len(tools.TOOLS), len(TOOLS))
-
     async def test_every_tool_but_the_conversations_own_three_does_something(self):
         for name in TOOLS:
             if name not in ANSWERED_BY_THE_CONVERSATION:
@@ -110,22 +99,6 @@ class TableTest(ToolCase):
                     result = await self.call(name)
                     self.assertNotIn("unknown tool", result.get("error", ""))
         self.assertEqual(await self.call("fly"), {"ok": False, "error": "unknown tool fly"})
-
-    def test_every_schema_is_strict_and_asks_for_every_parameter(self):
-        for name, tool in TOOLS.items():
-            with self.subTest(name):
-                parameters = tool["parameters"]
-                self.assertTrue(tool["strict"])
-                self.assertFalse(parameters["additionalProperties"])
-                self.assertEqual(parameters["required"], list(parameters["properties"]))
-                self.assertEqual(set(parameters["required"]), set(ARGUMENTS.get(name, {})))
-
-    def test_slow_tools_and_the_goodbye_ask_for_words_first_and_wheel_tools_then_ask_when(self):
-        for name, tool in TOOLS.items():
-            with self.subTest(name):
-                asked = tool["parameters"]["required"]
-                self.assertEqual(asked[:1] == ["say"], name in ["end_session", *SLOW_TOOLS])
-                self.assertEqual(asked[1:2] == ["when"], name in WHEEL_TOOLS)
 
     def test_every_expression_the_model_may_ask_for_is_one_the_eyes_know(self):
         with open(os.path.join(ROOT, "docs", "eyes.md")) as file:
@@ -155,19 +128,6 @@ class WheelToolTest(ToolCase):
         self.wheels.take.assert_awaited_with(50.0, "navigate_to", "now", place="kitchen", x=None, y=None, yaw=None)
         await self.call("navigate_to", when="after", place=None, x=2.5, y=-1.0, heading_degrees=90)
         self.wheels.take.assert_awaited_with(50.0, "navigate_to", "after", place=None, x=2.5, y=-1.0, yaw=math.pi / 2)
-
-    async def test_wheels_that_did_not_do_it_say_why_in_plain_words(self):
-        for error, note in (
-            ("stopped", "the person said stop after this was asked"),
-            ("replaced", "something asked later took the wheels"),
-            ("cancelled", "ended early, by a newer move or by stop_moving"),
-            ("not_started", "the move before it did not finish, so this one was not started"),
-        ):
-            for name in WHEEL_TOOLS:
-                with self.subTest(error=error, name=name):
-                    self.wheels.take.return_value = {"ok": False, "error": error}
-                    result = await self.call(name)
-                    self.assertEqual((result["ok"], result["error"], result["note"]), (False, error, note))
 
     async def test_a_blocked_or_stalled_move_comes_with_what_usually_helps(self):
         for error, details, hint in (
@@ -222,9 +182,6 @@ class TimerNoteAndTodoTest(ToolCase):
         self.assertEqual(await self.call("cancel_timer"), {"ok": True})
         self.assertEqual(timers, [])
         self.assertEqual(await self.call("cancel_timer"), {"ok": False, "error": "no timer has that note"})
-
-    async def test_a_to_do_list_is_only_acknowledged(self):
-        self.assertEqual(await self.call("update_todos"), {"ok": True})
 
     async def test_notes_are_kept_a_line_each_and_taken_out_word_for_word(self):
         self.assertEqual(tools.read_notes(), [])

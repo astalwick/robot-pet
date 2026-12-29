@@ -11,7 +11,11 @@ paragraph says so and why, and `6 - rehearsals.md` has the evidence. The changes
 - It is asked again after the tools it starts, and not only when they finish.
 - A tool's few opening words are spoken only when the reply has no words of its own.
 - The goodbye is carried by `end_session`.
-- An acknowledgement said over the robot's speech is shown to the model. It still does not stop the speech.
+- An acknowledgement said over the robot's speech is shown to the model, once the robot has said what it had.
+  It still does not stop the speech.
+- The model is never asked while the mouth still has words to say, unless a person has stopped it.
+- Silence has two tools, not one. `not_for_me` lets a stopped answer carry on; `say_nothing` does not.
+- A reply to a tool's news that has nothing to add leaves no trace in the log.
 - The summary of a very long log was not built.
 
 ## The idea in one paragraph
@@ -78,17 +82,21 @@ developer   You stopped speaking there to listen. Not yet said aloud: "passes th
 user        [14:05:35] Why?
 ```
 
-When the mouth is not waiting (a search came back during a joke) the line reads `You are still saying this. Not
-yet said aloud: "…"`. Either way the model knows what the person has heard, what they have not, and so what
-there is to answer from, say again, or leave to carry on. Nothing is ever shown as said that was not.
+So the model knows what the person has heard, what they have not, and so what there is to answer from, say
+again, or leave unsaid. Nothing is ever shown as said that was not.
+
+The line appears only when a person has stopped the mouth. The design also asked the model while the mouth
+was still talking (a search came back during a joke), with a line that read "You are still saying this". Asked
+in that state, Luna wrote the unsaid part again in new words: the fifth rehearsal heard an explanation start
+over after "Mm-hmm". Asked once everything was said, it had nothing to add 24 times of 24. So it is never
+asked in that state (next section).
 
 The first version of this design showed a reply's words as said from the moment they were written. Both
 reviewers found the same fault: asked "Why?" two words into an answer, the model would see its whole answer as
 already given. Measured with the line above, placed before the person's words, 4 calls each: "Why?" answered
-(3, and once a face first); "What time is it?" answered 4; "Wait, sunlight or any light?" answered 4; "Wow."
-and "Mm, okay, that's cool." left alone so the answer carries on, 7 of 8; an aside, quiet or loud, left alone 8
-of 8. The same line placed after the person's words did much worse (the time question ignored 3 of 4), so the
-order is part of the design.
+(3, and once a face first); "What time is it?" answered 4; "Wait, sunlight or any light?" answered 4; an aside,
+quiet or loud, left alone 8 of 8. The same line placed after the person's words did much worse (the time
+question ignored 3 of 4), so the order is part of the design.
 
 ### A tool still running
 
@@ -101,15 +109,18 @@ the model was next asked simply has its result as its output.
 
 ```
 ask when:   no call to the model is in flight, nobody is in the middle of a loud sentence,
+            the mouth has said what it had or has been stopped by a person,
             and the log has something the model has not seen
 
-something new is:   words from the person, a timer      -> ask at once
-                    a tool that started or finished      -> ask once the mouth has said what it had
-                                                            (or at once, when the mouth is held for the
-                                                            person); a tool that has only just started
-                                                            gets half a second to finish first
-never new:          say_nothing and end_session
+something new is:   words from the person, a timer
+                    a tool that started or finished (one that has only just started gets half a
+                    second to finish first)
+never new:          say_nothing, not_for_me and end_session
 ```
+
+Words that take the floor stop the mouth (see Mouth, rule 3), so they are answered at once. Everything else
+that happens during an answer waits for its last sentence: a result, a timer, a quiet line from across the
+room, an "mm-hmm". The price is that a timer going off in the middle of a long answer is announced after it.
 
 That is the whole agent loop, and it is the ordinary one (call, result, ask again) with one difference: it does
 not wait for a tool that is still running. A tool still running half a second after it started is shown as
@@ -121,9 +132,10 @@ any agent loop, and nobody asked. Asked again with the trip shown running, it te
 questions) or, with nothing owed, calls `say_nothing` (53 of 54). The cost is one short call for each reply that
 starts something slow.
 
-Tool news waits for the mouth so that everything the model has written shows as said when it is asked. Shown
-its own sentence as "still being said", it tended to say it again (6 of 6 in one probe). So a result that
-arrives in the middle of a sentence is answered about a second after the sentence, not straight behind it.
+The ask waits for the mouth so that everything the model has written shows as said when it is asked. Shown
+its own sentence as "still being said", it tended to say it again (6 of 6 in one probe, and the fifth
+rehearsal). So a result that arrives in the middle of a sentence is answered about a second after the
+sentence, not straight behind it.
 
 Four behaviours fall out of the rule:
 
@@ -150,8 +162,13 @@ Four behaviours fall out of the rule:
   new, so it is asked, and it says it has arrived, and dances if that was asked. A search, a move and a timer
   work the same way.
 
-A reply that makes no call ends the loop until something happens. So does `say_nothing`: silence is a whole
-answer, and asking "what next?" after it would only invite words.
+A reply that makes no call ends the loop until something happens. So do `say_nothing` and `not_for_me`:
+silence is a whole answer, and asking "what next?" after it would only invite words.
+
+**Nothing to add leaves no trace.** When the model is asked about its tools (a trip has started, a look is
+still running) and answers only `say_nothing`, that reply is not kept in the log. Kept, a row of them taught
+the model that tool news is answered with silence, and it said nothing when the trip arrived (the third
+rehearsal). A `say_nothing` or `not_for_me` in answer to a person's words is kept: see "Who the words are for".
 
 **One call at a time, and the person does not wait for it.** If the person speaks while a call to the model is
 in flight and that call has produced nothing yet (no sentence, no tool call), it is cancelled and the model is
@@ -222,13 +239,18 @@ been spoken. Voice2's median was 3.2 s.
 ### Who the words are for
 
 The model decides, in the same call it would answer with. The prompt says it hears a whole room through one
-microphone and should answer what is said to it and stay out of what is not, and it has a tool, `say_nothing`.
-Measured with this arrangement: 31 of 34 lines judged right; fragments ("Can you-", "So, I was thinking") left
-alone 15 of 15, and the whole request acted on when its second half came, 9 of 9; real requests still answered
-after six overheard lines in a row, 24 of 24.
+microphone and should answer what is said to it and stay out of what is not, and it has two tools for silence:
 
-A `say_nothing` call stays in the log. Measured: with it kept, the robot later announced its arrival properly;
-with it dropped, it took the overheard line as part of the conversation.
+- `not_for_me`: the words just heard were not said to it. It carries on as if they had not been said.
+- `say_nothing`: it has nothing to say in reply. This is also the answer to a fragment, and to "hang on".
+
+Measured with one tool for both: 31 of 34 lines judged right; fragments ("Can you-", "So, I was thinking") left
+alone 15 of 15, and the whole request acted on when its second half came, 9 of 9; real requests still answered
+after six overheard lines in a row, 24 of 24. One tool could not say what to do with an answer the person had
+just stopped, so there are two; the numbers for the pair are under Mouth, rule 3.
+
+A silent call in answer to someone's words stays in the log. Measured: with it kept, the robot later announced
+its arrival properly; with it dropped, it took the overheard line as part of the conversation.
 
 A fragment needs no machinery. It is a line in the log; the rest of the sentence is the next line; the model
 reads both.
@@ -258,31 +280,41 @@ The rules for being spoken to while speaking:
    problem 5, where any partial held every reply.
 2. **An acknowledgement does not stop the speech.** A commit that is only "mm-hmm", "okay", "yeah", "right",
    "uh-huh", "I see" (or French "oui", "d'accord"), arriving while the mouth still has speech to play, neither
-   pauses the mouth nor takes it. It goes in the log and the model is asked, like anything heard; if the model
-   does answer it, the answer waits its turn behind what is being said. (The design dropped these words
-   unseen. But the log is what was heard, and "okay" over the end of "Shall I go?" is an answer.) When the
-   mouth is empty the same words are treated like any others (measured: acted on 12 of 12).
+   pauses the mouth nor takes it. It goes in the log, and the model is asked about it when the mouth has said
+   what it had; by then the model nearly always has nothing to add. (The design dropped these words unseen.
+   But the log is what was heard, and "okay" over the end of "Shall I go?" is an answer.) When the mouth is
+   empty the same words are treated like any others (measured: acted on 12 of 12).
 3. **Loud words that are not an acknowledgement make the mouth wait.** When a partial or a commit is loud and is
    not an acknowledgement, the sentence in the air pauses where it is and no new one starts. The wait lasts
    while the person goes on talking (each new partial renews it) and until the model has answered their words.
-   Then one of two things happens. If the answer has words, the paused sentence is cut there, what was queued
-   behind it is dropped, and the answer is spoken. If the answer has none (`say_nothing`, or tools that finish
-   without a word), the speech picks up where it paused and nothing is lost. A wait also ends three seconds
-   after the ears last heard anything new, and ten seconds after it began whatever is being heard, so steady
-   loud talk in the room cannot hold the robot silent. The ten seconds start again when the sentence is
-   committed, for the answer. A tool the model starts in answer, without a word, keeps the mouth held until its
-   result has been answered or the ten seconds are over.
-4. **Quiet words do not make it wait.** They are still judged. If the model answers them, its answer replaces
-   the speech as in rule 3, a moment later.
+   Then one of three things happens:
+   - **The answer has words.** The paused sentence is cut there, what was queued behind it is dropped, and the
+     answer is spoken.
+   - **The answer is `not_for_me`.** The speech picks up where it paused and nothing is lost. So does it when
+     the model starts tools in answer and they finish without a word.
+   - **The answer is `say_nothing`, `end_session`, or nothing at all.** The robot stays silent, and what it had
+     not said is dropped. This is "Actually, wait." and "Hang on a second.": a person who says that does not
+     want the rest of the answer, and a robot that talks on over them is the worst thing it can do here.
 
-So "Why?" in the middle of an answer is answered, "mm-hmm" costs nothing, and an aside across the room costs
-nothing.
+   Measured, loud words in the middle of an answer, 16 calls each: "Actually, wait." and "Hang on a second."
+   `say_nothing` 16 and 16; "Kids, dinner's ready! Come and wash your hands." and "Yeah, hi Mom, no, I can't on
+   Friday." `not_for_me` 16 and 16; "Why does it bend?" answered 16. With one tool for both kinds of silence,
+   Luna called it for "Actually, wait." 15 times of 16, and the robot talked on (the fifth rehearsal).
 
-Who gives way to whom: when the person says something that is not dropped by rule 2, they have taken the floor.
-The first words the robot has **in answer to those words** (the reply's `heard_at` is theirs) replace whatever
-speech has not sounded. Every other reply (to a result, to a timer) queues behind what is being said. Nothing
-is said twice, because nothing is in two queues, and nothing is lost unseen, because what was dropped was shown
-to the model as not yet said.
+   A wait also ends three seconds after the ears last heard anything new, and ten seconds after it began
+   whatever is being heard, so steady loud talk in the room cannot hold the robot silent. The ten seconds start
+   again when the sentence is committed, for the answer. A tool the model starts in answer, without a word,
+   keeps the mouth held until its result has been answered or the ten seconds are over.
+4. **Quiet words do not make it wait.** They are judged when the mouth has said what it had.
+
+So "Why?" in the middle of an answer is answered, "wait" is obeyed, and "mm-hmm" or an aside across the room
+does not disturb the answer.
+
+Who gives way to whom: when the person says something loud that is more than an acknowledgement, they have
+taken the floor. The first words the robot has **in answer to those words** (the reply's `heard_at` is theirs)
+replace whatever speech has not sounded. Every other reply (to a result, to a timer) is asked for only when the
+mouth is done, so it follows what was being said. Nothing is said twice, because nothing is in two queues, and
+nothing is lost unseen, because what was dropped was shown to the model as not yet said.
 
 ### Wheels
 
@@ -307,7 +339,8 @@ it says so.
   words that began that work, and the step that would follow it is refused, however much talk came between.
   This is Voice2's rule, kept, and `tests/test_stop_ordering.py` asks its seven questions of this `Wheels`.
 
-A trip is a tool call like any other: `navigate_to` returns when the trip is over. If the trip is refused, the
+A trip is a tool call like any other: `navigate_to` returns when the trip is over, which it learns by asking
+the navigation twice a second. If the trip is refused, the
 result says so at once, the model is asked, and it tells the person. "Go to the kitchen, then dance" needs
 nothing special: the arrival is a result, the model is asked, and it dances. If the trip failed, the result says
 so and the model sees there is nothing to dance about.
@@ -338,10 +371,11 @@ a mouth that has emptied. The conversation is the only writer of the log. There 
 
 General ones only, each a plain function, listed in one table with its schema:
 
-`say_nothing`, `end_session`, `move`, `turn`, `drive`, `stop_moving`, `navigate_to`, `check_navigation`,
-`create_place`, `where_am_i`, `check_distances`, `check_health`, `look`, `move_head`, `move_eyes`,
-`set_expression`, `inspect_speaker_direction`, `search_web`, `wait`, `set_timer`, `cancel_timer`, `add_note`,
-`remove_note`, `update_todos`. Twenty-four.
+`say_nothing`, `not_for_me`, `end_session`, `move`, `turn`, `drive`, `stop_moving`, `navigate_to`,
+`check_navigation`, `create_place`, `where_am_i`, `check_distances`, `check_health`, `look`, `move_head`,
+`move_eyes`, `set_expression`, `inspect_speaker_direction`, `search_web`, `wait`, `set_timer`, `cancel_timer`,
+`add_note`, `remove_note`, `update_todos`. Twenty-five. The first three change the conversation itself and are
+done by it as they are called; the rest are functions in `tools.py`.
 
 - Voice2's `start_job` is gone: it was a way to speak, and the model can speak. `cancel_navigation` is gone too:
   `stop_moving` ends a trip as it ends a move.
@@ -361,19 +395,24 @@ the wake word on (`gaze.py`, unchanged); `move_head` wins for its seconds, then 
 
 Short, and about the situation, not about bugs. In substance:
 
-- Who it is and that its words are spoken aloud: short sentences, numbers as words, no markup. The personality.
+- Who it is and that its words are spoken aloud: short sentences, numbers as words, no markup. A few sentences
+  at a time; asked for a lot, about a hundred words and an offer to go on (unprompted, a "long story" was three
+  to six minutes of speech). The personality.
 - It hears the whole room through one microphone as a transcript: the person talking to it, people talking to
   each other, the television, half-words. Each line says when it was heard and whether it was quiet. Do as
-  anyone in a room does: answer what is said to you, also while busy with something else, and stay out of what
-  is not; for that and for half-sentences call `say_nothing`.
+  anyone in a room does: answer what is said to you, and stay out of what is not. For words that are not for
+  you call `not_for_me`; for a fragment that is not yet a sentence call `say_nothing`, the rest will follow.
 - It is asked each time something new happens: someone speaks, a tool starts or finishes, a timer goes off.
   Reply to what is new; what was said has been heard; with nothing new to say, `say_nothing`.
 - Tools are how it acts. A tool that takes time has a few words spoken as it starts, shows as still running,
   and you are told when it finishes: then say how it went.
-- When the person is done, call `end_session` with the goodbye.
+- Call `end_session` with the goodbye only when the person says goodbye or tells you to end the
+  conversation. (It said "when the person is done with you", and "Stop talking." and "Okay, that's enough.
+  Thanks." ended the session more often than not. The tool's description now says what ending costs: the robot
+  stops listening until its wake word.)
 
 It does not ask for words before a tool call: the `say` argument does that. The whole of it is
-`config/voice3_system_prompt.md`, seven short paragraphs, and it went through ten wordings, each tried on
+`config/voice3_system_prompt.md`, seven short paragraphs, and it went through seventeen wordings, each tried on
 single questions to Luna before a scene was spent on it (`6 - rehearsals.md`).
 
 ## The session's edges

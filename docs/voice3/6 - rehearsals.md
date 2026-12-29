@@ -208,7 +208,57 @@ A fragment gets `say_nothing`, not `not_for_me`: when the prompt put fragments w
   earlier round), "that's enough" 24 of 24, and "Thanks. Goodbye.", "End session." and "That's all for now,
   thanks." ended it every time.
 
-## What still feels wrong
+## Run 6: `talk_over` again
+
+**Expected.** "Mm-hmm." changes nothing while the answer is being said: no model call until the last sentence
+is out, then one call that ends in `say_nothing` or `not_for_me`, and no second explanation. "Actually, wait."
+stops the mouth within half a second, the model calls `say_nothing` (or says a few words), and the rest of the
+answer is never said.
+
+**If not.** If the answer is still said twice, I look at when the model was asked. If the robot talks on after
+"Actually, wait.", I look at which tool it called and what the conversation did with it.
+
+**Run 6** (02:27). Both as expected, and one thing I had let pass in run 5 that I should not have.
+
+- "Mm-hmm." eleven seconds in: the answer went on without a hitch, and no model call was made for it.
+- "Actually, wait.": the robot stopped mid-word, the model called `say_nothing`, and the rest was never said.
+  It stopped 1.6 s after the person began to speak, because that is when Scribe's first partial came; half a
+  second of a new sentence started under the person's words before it. The model then took 2.2 s to decide on
+  silence, which nobody hears.
+- **The answer was seventy seconds long.** Fifteen sentences were written in two seconds and then read out for
+  over a minute. The scene waits 45 s for an answer and then gives up, so the second question was asked over
+  the first answer, and the robot, asked the same thing twice, began its second answer by repeating the
+  sentence it had just finished. A person asked to explain a rainbow in detail does not talk for seventy
+  seconds without looking up.
+
+Measured, six calls each, the seconds of speech in the reply:
+
+| asked | before | after |
+|---|---|---|
+| "Explain in detail how a rainbow forms." | 42 to 73 | 33 to 44 |
+| "Tell me a long story about a robot who learns to bake." | 185 to 352 | 34 to 38 |
+| "Tell me about the moon." | 15 to 33 | 22 to 25 |
+| "How do you make pancakes?" | 26 to 28 | 15 to 27 |
+| "Tell me a short joke about pancakes." | 5 | 5 |
+
+"After" is one sentence more in the prompt's first paragraph, about speech in general: "Talk as people do, a few
+sentences at a time. When you are asked for a lot, like a long story or every detail, say about a hundred words
+of it and offer to go on." The long story now ends "Want to hear what she baked next?". The other single
+questions did not move (27 cases, six each; the four overheard-speech cases 64 of 64).
+
+## Run 7: `stops`
+
+**Expected.** "Stop talking." three seconds into the rainbow: the robot is silent within half a second of the
+first partial, stays silent or says a word ("Okay."), and the session stays open. "Go to the kitchen." starts a
+trip with a few words. The second "Stop talking." silences the answer and **the trip goes on**. "Stop." halts
+the wheels on the partial, before the commit, and the robot says a word. Each later "Go to the kitchen." starts
+a new trip; "Stop stop stop." and "Arrête !" halt it the same way. The short moves: the battery and the time
+are answered while the move runs; "Turn left and tell me what you see" turns, then looks, then tells. "Stop."
+half a second into a two-metre move halts it, and the robot does not claim it moved two metres.
+
+**If not.** If "Stop talking." ends the session (one in eight on single questions), everything after it is
+lost and I look again at the ending. If a stop is slow, I read the time between the person's first sound and
+the wheels' stop. If a stopped move is reported as done, I look at what the tool's result said.
 
 (kept current; the hand-in copies it)
 

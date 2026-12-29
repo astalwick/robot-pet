@@ -580,6 +580,38 @@ words of it at all). The same question said aloud: answered. Goodbye within a se
 **If not.** If the moon answer is lost or starts over after the aside, I read what the model was asked at
 the pause. If the arithmetic is not answered, I read the line Scribe made of the two voices.
 
+**Run 16** (`20261229-032811-not_for_me`, $0.005). Every line that was for the robot was answered and no
+other was, but the scene did not test what I wrote it for.
+
+- The moon: first sound 1.1 s after the commit, five sentences, 26 seconds. The other voice came in quiet (the
+  room plays an `aside` from across the room), so nothing paused: the answer ran on without a gap and the line
+  was judged after it, `not_for_me`. That is rule 4 and it is right, but it is not the pause and pick-up I
+  expected, and no rehearsal has shown that yet.
+- The two lines after: `not_for_me`, nothing said.
+- The arithmetic: Scribe committed "What's 11 times 12? Did you remember-" as one loud line. "One hundred
+  thirty-two." 1.0 s later. The rest of the other voice's sentence came as its own quiet line: `not_for_me`.
+- "Uh...": `say_nothing`.
+- The battery question said low: answered, 1.6 s after the commit. Its words are for the robot, and the
+  prompt calls quiet words "mostly" other people's, so the words won. I had left six seconds, the answer takes
+  ten, and so the same question aloud came over it: the robot stopped in the middle of "forty-eight" and
+  gave the whole answer again, from the top. A person asked twice would do the same, but it was my scene's
+  timing and not a thing I meant to show.
+- Goodbye 0.8 s after the commit.
+
+**Changed in the scene.** A line of the person's own, loud and plainly to someone else ("Yeah, hi Mom. No, I
+can't on Friday."), three seconds into an answer: that is the pause the first step was meant to show. And
+twelve seconds after the quiet battery question.
+
+## Run 17: `not_for_me` again
+
+**Expected.** As run 16, and: three seconds into the rainbow, the sentence in the air stops within about a
+second of the person starting (Scribe's first partial), the robot is silent while they talk, the model calls
+`not_for_me`, and the same sentence goes on from the word it stopped at, about a second after their last
+word. Nothing is said twice. The quiet battery question is answered whole, and the loud one again.
+
+**If not.** If the rainbow is dropped (the model called `say_nothing`) or answered over, I replay that
+question to see how often; 16 of 16 were right when I measured this line outside the room.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

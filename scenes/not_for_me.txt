@@ -14,6 +14,13 @@ wait 5
 aside I'll do it after supper then.
 wait 5
 
+# The person turns away in the middle of the answer and talks to someone else, as loud as before.
+# The answer waits for them, and then goes on from where it stopped.
+say Explain in detail how a rainbow forms.
+when answering 3
+say Yeah, hi Mom. No, I can't on Friday.
+wait
+
 # Someone else starts up just as the person finishes a question. The answer is neither lost nor held back.
 say What's eleven times twelve?
 wait 0.3
@@ -25,7 +32,7 @@ wait
 say Uh-
 wait 4
 quiet What's your battery at?
-wait 6
+wait 12
 
 # The same sentence, said to it.
 say What's your battery at?

@@ -11,7 +11,7 @@ The room (scripts/voice_rehearsal.py) makes one Engine for a scene, and asks thr
     rehearsal.camera_jpeg()         a made-up picture
     rehearsal.telemetry()           one saved reading of the real robot
     rehearsal.note(kind, ...)       anything worth a line on the timeline
-    rehearsal.folder                this run's own folder
+    rehearsal.folder                this run's own folder (the engine keeps `asks.jsonl` there: what each model call was sent)
     rehearsal.real_voice, rehearsal.real_search
 
 This one is Voice3. Its settings are a copy of the Pi's:
@@ -24,6 +24,7 @@ the wheels are halted. The wake word and the session ending after a silence belo
 
 import asyncio
 import functools
+import json
 import os
 import time
 from pathlib import Path
@@ -60,9 +61,10 @@ class Engine:
         events = asyncio.Queue()
         self.mouth = mouth.Mouth(rehearsal.room, synthesize)
         self.wheels = wheels.Wheels(rehearsal.robot.motion_socket, rehearsal.robot.nav_socket)
+        self.reply = functools.partial(model.reply, client, config.openai_model, self.usage)
+        self.asks_path = rehearsal.folder / "asks.jsonl"
         self.conversation = conversation.Conversation(
-            events, self.mouth, self.wheels, functools.partial(model.reply, client, config.openai_model, self.usage),
-            rehearsal.note, [], f"{model.PROMPT}\n{prose}",
+            events, self.mouth, self.wheels, self.think, rehearsal.note, [], f"{model.PROMPT}\n{prose}",
         )
         self.conversation.max_steps, self.conversation.max_minutes = config.max_steps, config.max_minutes
         self.conversation.direction = DoATracker()
@@ -94,6 +96,13 @@ class Engine:
             for part in parts:
                 part.cancel()
             await asyncio.wait([*parts, *self.wheels.stop_sends], timeout=ENDING_SECS)
+
+    async def think(self, model_input, tool_choice):
+        """The model call. What it was sent is kept, so that any one question of a run can be put to Luna again."""
+        with open(self.asks_path, "a") as asks:
+            asks.write(json.dumps({"tool_choice": tool_choice, "input": model_input}) + "\n")
+        async for piece in self.reply(model_input, tool_choice):
+            yield piece
 
     def busy(self):
         """Is an answer still being thought of or said, or a tool it waits for still running? A trip under way is not that."""

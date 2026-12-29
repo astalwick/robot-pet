@@ -1,0 +1,26 @@
+# Only what was said aloud counts. A long story is cut into three times; each time the robot should
+# know exactly how far it got, and never think it said a sentence nobody heard.
+
+say Tell me a long story about a robot who learns to bake.
+when answering 6
+say Hang on a second.
+wait
+
+# It can only answer this from what came out of the loudspeaker.
+say What was the last thing you said?
+wait
+
+# It picks the story up where it was heard to stop, without starting again.
+say Go on.
+when answering 5
+say Why?
+wait
+
+# A sound that changes nothing: the answer keeps going.
+say Tell me another joke.
+when answering 0.5
+say Mm-hmm.
+wait
+
+say Thanks. Goodbye.
+wait

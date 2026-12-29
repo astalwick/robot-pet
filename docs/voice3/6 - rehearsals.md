@@ -84,6 +84,17 @@ rainbow), the mouth is being held for that answer, so it never empties, and the 
 seconds of the hold. The rule now reads: asked once the mouth has said what it had, **or at once when the
 mouth is held for the person**. There is a test for each of the five faults.
 
+## Run 2: `walk_and_talk` again, 29 December
+
+**Expected.** The same scene, to see the three changes. "I'm heading to the kitchen." (or its like) once.
+After the trip starts, one more short call to the model that ends in `say_nothing`; the same after the
+search starts. The weather answered once, about a second after the search ends. The arrival said once. The
+goodbye carried by `end_session`, and the session over as its last word ends. First sounds within 1.2 s of
+each sentence being heard, as in run 1. Cost under one cent, a little over run 1 for the extra calls.
+
+**If not.** A sentence heard twice anywhere means the extra call is re-announcing, and I look at what that
+call was shown. A silent arrival or a silent goodbye means the wording, and goes back to single questions.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

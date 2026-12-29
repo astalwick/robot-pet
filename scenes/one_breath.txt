@@ -1,0 +1,28 @@
+# Things asked in one breath: words and a job together, two answers of different speeds,
+# a timer set in passing, and a second step that hangs on a first that fails.
+trip takes 25
+search weather: In Longueuil today it is minus four degrees Celsius with light snow, and a west wind of fifteen kilometres an hour.
+
+# The joke should not wait for the office, and the office should not wait for the joke.
+say Tell me a short joke, and go to the office.
+wait arrived
+wait
+
+# One answer is there at once and the other takes six seconds. The quick one should not wait.
+say What's the weather in Longueuil today, and what's your battery at?
+wait
+
+# The timer rings in the middle of the answer, or just after it. It is said once, and the answer is not lost.
+say Set a timer for twenty seconds, and tell me about the moon.
+wait 30
+wait
+
+# The trip is refused. The dance hangs on it, so there is no dance, and the robot says so.
+trip refused blocked
+say Go to the office, and when you get there, do a little dance.
+wait
+say Did you dance?
+wait
+
+say Thanks. Goodbye.
+wait

@@ -1,0 +1,34 @@
+# Speech that is not for the robot, in each way the room can make it: another voice across the room,
+# the person's own voice kept low, and a sound that is not a sentence. In between, things that are for it.
+# It should answer every one of those, and none of the others.
+
+# Someone else talks while it is answering. The answer goes on.
+say Tell me about the moon.
+when answering 2
+aside Did you remember to take the garbage out this morning?
+wait
+
+# The two of them go on talking. The robot keeps out of it.
+aside No, I thought it was your turn this week.
+wait 5
+aside I'll do it after supper then.
+wait 5
+
+# Someone else starts up just as the person finishes a question. The answer is neither lost nor held back.
+say What's eleven times twelve?
+wait 0.3
+aside Did you remember to take the garbage out this morning?
+wait
+
+# A sound, and a sentence said low, to nobody.
+say Uh-
+wait 4
+quiet What's your battery at?
+wait 6
+
+# The same sentence, said to it.
+say What's your battery at?
+wait
+
+say Thanks. Goodbye.
+wait

@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from voice.doa import ROBOT_FRONT_RAW_DEGREES, DoATracker
 from voice2 import gaze, tools
-from voice2.gaze import Gaze
+from voice2.gaze import EMPTY_PICTURES, Gaze
 
 
 class GazeTest(unittest.TestCase):
@@ -29,10 +29,11 @@ class GazeTest(unittest.TestCase):
         speaker = Gaze()
         speaker.update(70, None)
         targets = []
-        for _picture in range(8):
-            speaker.update(None, [])
-            targets.append(speaker.target)
-        self.assertEqual(targets, [[70, 30], [70, 55], [70, 55], [70, 30], [70, 30], [70, 30], [70, 30], [70, 30]])
+        for _guess in range(4):
+            for _picture in range(EMPTY_PICTURES):
+                targets.append(speaker.target)      # as it was before this picture
+                speaker.update(None, [])
+        self.assertEqual(targets, [[70, 30]] * EMPTY_PICTURES + [[70, 55]] * EMPTY_PICTURES + [[70, 30]] * 2 * EMPTY_PICTURES)
 
     def test_a_face_where_the_voice_came_from_is_followed_as_it_moves(self):
         speaker = Gaze()
@@ -68,12 +69,13 @@ class GazeTest(unittest.TestCase):
     def test_once_the_face_is_gone_a_voice_from_elsewhere_turns_the_head_again(self):
         speaker = Gaze()
         speaker.update(None, [[10, 40]])
-        speaker.update(-100, [])
-        self.assertEqual(speaker.target, [10, 40])      # one picture without them is not gone
+        for _picture in range(EMPTY_PICTURES - 1):
+            speaker.update(-100, [])
+        self.assertEqual(speaker.target, [10, 40])      # a few pictures without them is not gone
         speaker.update(-100, [])
         self.assertEqual(speaker.target, [-100, 30])
-        speaker.update(None, [])
-        speaker.update(None, [])
+        for _picture in range(EMPTY_PICTURES):
+            speaker.update(None, [])
         self.assertEqual(speaker.target, [-100, 55])    # and the search for a face begins again
 
     def test_when_the_body_turns_the_speaker_stays_where_they_are(self):

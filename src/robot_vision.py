@@ -148,7 +148,9 @@ class VisionService:
         self.publish = publish
         self.fetch_snapshot = fetch_snapshot
         self.detector_factory = detector_factory
-        self.faces_wanted = faces_wanted    # true while another service needs faces found, whatever the switch says
+        # true while another service needs faces found. Then the switch does not matter, and the pictures come
+        # at conversation_rate_hz
+        self.faces_wanted = faces_wanted
         self.time_fn = time_fn
         self.profile_every = profile_every
 
@@ -161,6 +163,7 @@ class VisionService:
         self._last_update: dict[str, Any] | None = None     # sent again between two pictures
         self._last_disabled_publish: float | None = None
         self._next_detection_time: float | None = None
+        self._wanted = False                # what faces_wanted() last said
         self._profile_count = 0
 
     def tick(self) -> float:
@@ -176,7 +179,11 @@ class VisionService:
             self._publish_status("error", error=self._config_error)
             return CONFIG_POLL_INTERVAL
 
-        if not self.config.enabled and not self.faces_wanted():
+        wanted = self.faces_wanted()
+        if wanted != self._wanted:
+            self._wanted, self._next_detection_time = wanted, None     # the other rate, from this moment
+
+        if not self.config.enabled and not wanted:
             now = self.time_fn()
             if (
                 self._last_disabled_publish is None
@@ -199,10 +206,10 @@ class VisionService:
                 self._detector_error = str(exc)
                 log.warning("face detector unavailable: %s", exc)
                 self._publish_status("detector_unavailable", error=self._detector_error)
-                self._next_detection_time = now + self._detection_period()
+                self._next_detection_time = now + 1.0 / self._rate_hz()
                 return self._next_sleep(now)
 
-        self._next_detection_time = now + self._detection_period()
+        self._next_detection_time = now + 1.0 / self._rate_hz()
 
         tick_started = time.perf_counter()
         fetch_started = time.perf_counter()
@@ -239,7 +246,7 @@ class VisionService:
             faces=faces,
             image_width=image_width,
             image_height=image_height,
-            detection_rate_hz=self.config.detection_rate_hz,
+            detection_rate_hz=self._rate_hz(),
             last_detection_time=self._last_detection_time,
         )
         self.publish(self._last_update)
@@ -293,8 +300,9 @@ class VisionService:
             total_seconds * 1000,
         )
 
-    def _detection_period(self) -> float:
-        return 1.0 / self.config.detection_rate_hz
+    def _rate_hz(self) -> float:
+        """Pictures a second: more of them while another service wants faces."""
+        return self.config.conversation_rate_hz if self._wanted else self.config.detection_rate_hz
 
     def _next_sleep(self, now: float) -> float:
         if self._next_detection_time is None:
@@ -308,7 +316,7 @@ class VisionService:
             faces=[],
             image_width=None,
             image_height=None,
-            detection_rate_hz=self.config.detection_rate_hz,
+            detection_rate_hz=self._rate_hz(),
             last_detection_time=self._last_detection_time,
             error=error,
         )
@@ -335,9 +343,10 @@ class VisionService:
             self._config_error = None
             self._next_detection_time = None
             log.info(
-                "vision config loaded: enabled=%s rate_hz=%.2f",
+                "vision config loaded: enabled=%s rate_hz=%.2f conversation_rate_hz=%.2f",
                 self.config.enabled,
                 self.config.detection_rate_hz,
+                self.config.conversation_rate_hz,
             )
         except VisionConfigError as exc:
             self._config_error = str(exc)

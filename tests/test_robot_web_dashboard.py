@@ -259,6 +259,7 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
             {
                 "enabled",
                 "detection_rate_hz",
+                "conversation_rate_hz",
                 "detection_max_width",
             },
         )
@@ -268,6 +269,7 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
             {
                 "enabled": "boolean",
                 "detection_rate_hz": "number",
+                "conversation_rate_hz": "number",
                 "detection_max_width": "number",
             },
         )
@@ -279,6 +281,7 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
         body = {
             "enabled": False,
             "detection_rate_hz": 1.5,
+            "conversation_rate_hz": 3.0,
             "detection_max_width": 480,
         }
         async with self.client.post("/config/vision", json=body) as resp:
@@ -293,6 +296,7 @@ class WebDashboardHandlersTest(unittest.IsolatedAsyncioTestCase):
             {
                 "enabled": False,
                 "detection_rate_hz": 1.5,
+                "conversation_rate_hz": 3.0,
                 "detection_max_width": 480,
             },
         )

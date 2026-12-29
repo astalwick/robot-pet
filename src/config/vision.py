@@ -29,7 +29,8 @@ def clamp(value: float, minimum: float, maximum: float) -> float:
 @dataclass(frozen=True)
 class VisionConfig:
     enabled: bool = True
-    detection_rate_hz: float = 1.0
+    detection_rate_hz: float = 0.5          # pictures a second
+    conversation_rate_hz: float = 4.0       # and while the voice service follows a speaker with the head
     detection_max_width: int = 320
 
     @classmethod
@@ -39,6 +40,11 @@ class VisionConfig:
             enabled=bool(values.get("enabled", defaults.enabled)),
             detection_rate_hz=clamp(
                 float(values.get("detection_rate_hz", defaults.detection_rate_hz)),
+                MIN_DETECTION_RATE_HZ,
+                MAX_DETECTION_RATE_HZ,
+            ),
+            conversation_rate_hz=clamp(
+                float(values.get("conversation_rate_hz", defaults.conversation_rate_hz)),
                 MIN_DETECTION_RATE_HZ,
                 MAX_DETECTION_RATE_HZ,
             ),
@@ -66,7 +72,16 @@ VISION_FIELDS = (
         "key": "detection_rate_hz",
         "label": "Detection rate (Hz)",
         "type": "number",
-        "help": "0.2 .. 10.0",
+        "help": "0.2 .. 10.0; pictures a second outside a conversation",
+        "min": 0.2,
+        "max": 10.0,
+        "step": 0.1,
+    },
+    {
+        "key": "conversation_rate_hz",
+        "label": "Detection rate in a conversation (Hz)",
+        "type": "number",
+        "help": "0.2 .. 10.0; pictures a second while the head follows whoever is talking",
         "min": 0.2,
         "max": 10.0,
         "step": 0.1,

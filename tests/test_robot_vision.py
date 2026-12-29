@@ -295,6 +295,29 @@ class VisionServiceTest(unittest.TestCase):
         self.assertAlmostEqual(message["faces"][0]["width"], 0.05)
         self.assertEqual(sleep_seconds, 0.5)
 
+    def test_while_faces_are_wanted_the_pictures_come_faster_from_that_moment(self):
+        wanted = [False]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = os.path.join(tmpdir, "vision.json")
+            write_config(config_path, {"enabled": True, "detection_rate_hz": 0.5, "conversation_rate_hz": 4.0})
+            clock = FakeClock()
+            service, published, fetched = make_service(config_path, clock=clock, faces_wanted=lambda: wanted[0])
+
+            self.assertEqual(service.tick(), 0.5)       # the next picture is two seconds off
+            wanted[0] = True
+            clock.advance(0.5)
+            self.assertEqual(service.tick(), 0.25)      # a picture now, and four a second
+            clock.advance(0.25)
+            self.assertEqual(service.tick(), 0.25)
+            wanted[0] = False
+            clock.advance(0.25)
+            self.assertEqual(service.tick(), 0.5)       # one more now, then slowly again
+            clock.advance(0.5)
+            service.tick()
+
+        self.assertEqual(len(fetched), 4)
+        self.assertEqual([message["detection_rate_hz"] for message in published], [0.5, 4.0, 4.0, 0.5, 0.5])
+
     def test_between_two_pictures_the_last_faces_are_sent_again_so_they_never_go_stale(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             config_path = os.path.join(tmpdir, "vision.json")

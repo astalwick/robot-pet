@@ -20,11 +20,13 @@ from telemetry.socket_client import publish_message, send_voice_command
 from voice.doa import to_relative_degrees
 from voice2 import tools
 
-FOLLOW_SECS = 1.0           # how often the head is told where the speaker is. It gives up after five seconds without
+FOLLOW_SECS = 0.25          # how often the head is told where the speaker is. It gives up after five seconds without.
+                            # robot-vision takes a picture as often in a conversation: conversation_rate_hz
 RETRY_SECS = 10.0           # before asking again after the head refused, as it does when its servos have no power
 WORDS_SECS = 2.0            # the mic's direction counts when Scribe heard words this close to it: other sound is not a speaker
 UP_GUESSES = [30, 55, 30]   # degrees up to look for a face, when only the mic knows the way. People stand over the robot
-EMPTY_PICTURES = 2          # pictures without a face before the next guess, or before a face it followed counts as gone
+EMPTY_PICTURES = 8          # pictures without a face before the next guess, or before a face it followed counts as gone.
+                            # Two seconds of them
 SAME_PERSON_DEGREES = 30    # a face this close to where a voice came from is taken to be the one speaking
 SAME_PLACE_DEGREES = 20     # a voice from this close to where the head points already moves nothing: the mic is rough
 SMALLEST_TURN = 8           # degrees. A face nearer than this to where the head points is left alone

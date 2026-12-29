@@ -32,6 +32,7 @@ class VisionConfigTest(unittest.TestCase):
                 VisionConfig(
                     enabled=False,
                     detection_rate_hz=4.0,
+                    conversation_rate_hz=8.0,
                     detection_max_width=480,
                 ),
                 path,
@@ -41,6 +42,7 @@ class VisionConfigTest(unittest.TestCase):
 
         self.assertFalse(config.enabled)
         self.assertEqual(config.detection_rate_hz, 4.0)
+        self.assertEqual(config.conversation_rate_hz, 8.0)
         self.assertEqual(config.detection_max_width, 480)
 
     def test_malformed_file_raises_clear_config_error(self):
@@ -62,11 +64,13 @@ class VisionConfigTest(unittest.TestCase):
                 load_vision_config(path)
 
     def test_detection_rate_is_clamped(self):
-        too_low = VisionConfig.from_dict({"detection_rate_hz": 0.0})
-        too_high = VisionConfig.from_dict({"detection_rate_hz": 100.0})
+        too_low = VisionConfig.from_dict({"detection_rate_hz": 0.0, "conversation_rate_hz": 0.0})
+        too_high = VisionConfig.from_dict({"detection_rate_hz": 100.0, "conversation_rate_hz": 100.0})
 
         self.assertEqual(too_low.detection_rate_hz, MIN_DETECTION_RATE_HZ)
         self.assertEqual(too_high.detection_rate_hz, MAX_DETECTION_RATE_HZ)
+        self.assertEqual(too_low.conversation_rate_hz, MIN_DETECTION_RATE_HZ)
+        self.assertEqual(too_high.conversation_rate_hz, MAX_DETECTION_RATE_HZ)
 
     def test_detector_tuning_values_are_clamped(self):
         too_low = VisionConfig.from_dict(

@@ -101,9 +101,18 @@ question ignored 3 of 4), so the order is part of the design.
 ### A tool still running
 
 The API wants an output for every call it is shown. When the model is asked while a call is still running, that
-call's output reads `Still running. You will be told when it finishes.`, and when it does finish its result
-arrives as a `developer` line: `[14:07:02] navigate_to finished: arrived at kitchen.` A call that finished before
-the model was next asked simply has its result as its output.
+call's output reads `Started. It goes on by itself, and you will be told when it finishes.`, and when it does
+finish its result arrives as a `developer` line at the end of the log, where news is looked for:
+`[14:07:02] navigate_to finished: arrived at kitchen.` A call that finished before the model was next asked
+simply has its result as its output.
+
+Once the model has answered that news, the result also takes the call's place, and the line stays where it is.
+The design left the call reading "Still running" for good. After three trips the log then showed three trips
+still running, and Luna, asked about the fourth, stopped it or checked on it or ended the session (16 times of
+48 on one question from the seventh rehearsal). Two other ways of mending it were worse, each on 12 calls: the
+result put in place at once made the robot silent at its arrival 8 times, and a note in place saying "it is
+over" made it repeat its last answer 10 times. Rewriting an old line means the provider's cache misses from
+that line on, once for each slow tool.
 
 ## When the model is asked
 

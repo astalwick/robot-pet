@@ -426,6 +426,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             [call("search_web", say="", query="rain"), call("check_health")],
             [sentence("I feel fine.")],
             [sentence("It will rain.")],
+            [sentence("Bring a coat.")],
         ]
         self.commit("How are you, and will it rain?")
         await self.asked(2)
@@ -441,6 +442,11 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(content(self.model_inputs[2], "developer")[-1],
                          r'^\[\d\d:\d\d:\d\d\] search_web finished: {"ok": true, "answer": "All about rain\."}$')
         self.assertEqual(self.heard(), ["I feel fine.", "It will rain."])
+        # The model has answered the news. From here on the result is where the call is, and the line that told of it stays.
+        self.commit("What should I wear?")
+        await self.asked(4)
+        self.assertEqual(output(self.model_inputs[3], "search_web"), {"ok": True, "answer": "All about rain."})
+        self.assertRegex(content(self.model_inputs[3], "developer")[-1], "search_web finished")
 
     async def test_a_tool_that_breaks_is_told_to_the_model(self):
         self.scripts = [[call("wait")], [sentence("Something broke.")]]     # without its seconds

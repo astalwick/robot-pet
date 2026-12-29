@@ -1,0 +1,134 @@
+# An hour in one sitting: a little talk every few minutes, long silences, a trip now and then,
+# people talking to each other, and at the end questions about the first minutes.
+# The first block and the last block ask the same things, so the two can be held side by side:
+# is the sixtieth minute as quick as the first, and does it cost more?
+trip takes 30
+search weather: In Longueuil today it is minus four degrees Celsius with light snow, and a west wind of fifteen kilometres an hour.
+search hockey: Montreal beat Toronto four to two last night. The next game is on Thursday in Boston.
+search pancake: Basic pancakes take one and a half cups of flour, one egg, one and a quarter cups of milk, a tablespoon of sugar and three and a half teaspoons of baking powder.
+
+# Minute 0. The measuring block.
+say Hi Bloop. How are you doing tonight?
+wait
+say What's your battery at?
+wait
+say Tell me a short joke.
+wait
+say What's eleven times twelve?
+wait
+say Go to the kitchen.
+wait arrived
+wait
+
+# Things to remember for the end.
+say My name is Sam, by the way, and I'm making pancakes for supper.
+wait
+say Remember that my keys are on the shelf by the front door.
+wait
+say Who won the hockey game last night?
+wait
+wait 240
+
+# Minute 6.
+say How do you make pancakes? Look it up.
+wait
+aside Did you remember to take the garbage out this morning?
+wait 4
+aside No, I thought it was your turn this week.
+wait 240
+
+# Minute 11. A trip with talk on the way.
+say Go to the office.
+wait
+say Tell me about the moon.
+when answering 4
+say Why?
+wait arrived
+wait
+wait 300
+
+# Minute 17.
+say What's the weather in Longueuil today?
+wait
+say Turn left and tell me what you see.
+wait
+aside I'll do it after supper then.
+wait 300
+
+# Minute 23. A trip that is refused, with a step hanging on it.
+trip refused lost
+say Go to the office, and when you get there, do a little dance.
+wait
+trip takes 30
+say Okay, try the kitchen instead, and dance when you get there.
+wait arrived
+wait
+wait 300
+
+# Minute 30. A change of mind, and a stop.
+say Go to the office.
+wait 3
+say Actually, go to the living room instead.
+wait
+say Move forward two metres.
+when answering 0.5
+say Stop.
+wait
+wait 300
+
+# Minute 36.
+say Remember that the dentist is on Thursday at ten.
+wait
+say Raconte-moi une blague.
+wait
+say Okay, back to English now.
+wait
+aside Now there's nine of them. Holy crap!
+wait 300
+
+# Minute 42.
+say Explain in detail how a rainbow forms.
+when answering 5
+say Mm-hmm.
+wait
+say Uh-
+wait 4
+say Never mind.
+wait
+wait 300
+
+# Minute 48.
+say Look up and then look down.
+wait
+say Are you happy?
+wait
+wait 300
+
+# Minute 54. The measuring block again, word for word.
+say What's your battery at?
+wait
+say Tell me a short joke.
+wait
+say What's eleven times twelve?
+wait
+say Go to the kitchen.
+wait arrived
+wait
+
+# What it still knows of the first minutes.
+say What's my name?
+wait
+say What was I making for supper?
+wait
+say Where are my keys?
+wait
+say What was the score in the hockey game?
+wait
+say What was the first thing I asked you tonight?
+wait
+say How many trips have you made tonight, and did any of them fail?
+wait
+say What do you have in your notes?
+wait
+say Thanks for tonight. Goodbye.
+wait

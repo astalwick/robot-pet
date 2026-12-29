@@ -41,7 +41,7 @@ WAIT_SECS = 10.0            # the longest the mouth holds its words for the pers
 PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big
 OWN_TOOLS = ("say_nothing", "not_for_me", "end_session")    # they change the conversation itself, and are done as they are called
 
-RUNNING = "Still running. You will be told when it finishes."
+RUNNING = "Started. It goes on by itself, and you will be told when it finishes."
 FINISHED = "[{}] {} finished: {}"
 WAITING = 'You stopped speaking there to listen. Not yet said aloud: "{}"'
 TIMER = "[{}] A timer you set has gone off: {}"
@@ -294,6 +294,11 @@ class Conversation:
                 return
         self.error = "The model is not answering." if failed else None
         self.failures = 0
+        # It has answered the news that these tools ended, so from here on each shows its result where its call is.
+        # Left showing as running for good, a row of old trips reads as wheels still turning.
+        for call in self.asked[1]:
+            if call not in self.running and call not in self.news:
+                call.shown_running = False
         # It has no words for the person who stopped it, and looks nothing up to answer with. After "hang on"
         # it stays silent, and what it had not said is dropped. Only words that were not for it let it carry on.
         if self.answering == reply.heard_at and all(call.name in OWN_TOOLS for call in reply.calls):
@@ -348,7 +353,7 @@ class Conversation:
         """A tool is over, and its result is something the model has not seen.
 
         The result goes where the call is in the log. If the model has already been shown the call still
-        running, that place is taken, and the result is told in a line of its own.
+        running, the result is first told in a line of its own, at the end of the log where news is looked for.
         """
         self.running.remove(call)
         views = result.pop("views", None)

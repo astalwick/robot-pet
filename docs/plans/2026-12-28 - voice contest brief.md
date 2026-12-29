@@ -193,6 +193,7 @@ Opus and Astra are not counted here. Use them as the work needs.
 - Work on your own branch, `voice3` or `voice4`, in your own worktree. Commit as you go. Never push. Never touch `main` or the other builder's branch.
 - **Do not look at the other builder's work.** Not their branch, their worktree, their documents, their scenes or their runs under `data/voice2-rehearsal/<their branch>/`. That is cheating, it is checked afterwards, and it loses points. The same goes for any subagent you start: tell it so.
 - Tests run with `.venv/bin/python -m unittest` (the system `python3` lacks the voice packages). Tests tied to Voice2's insides may be replaced with tests of yours. The stop-ordering questions stay.
+- `.venv` is shared too, and it has the main checkout's `src/` installed in it. Every script and test of yours must put its own `src/` first on the import path, as the existing ones do. One that doesn't will quietly run the main checkout's Voice2 and not your code.
 - `data/` is shared with the other builder. Treat `data/voice2-rehearsal/voice.json` and `telemetry.json` as read-only: a new setting gets its default in your code.
 - No audio leaves this computer except to Scribe.
 - The standing stop-and-ask rules in `docs/plans/voice2-architecture.md` are lifted for this contest. In their place: when you do something those rules or `CLAUDE.md` would have stopped you for, write it down.

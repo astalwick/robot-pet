@@ -404,6 +404,30 @@ the robot may say the weather (the second is over) or keep it until asked; eithe
 **If not.** If it announces the arrival, I look at whether the log shows the request plainly. If it searches
 again for the temperature, the answer was not in the log as the model reads it (the search result's place).
 
+**Run 11** (02:56, $0.006). As expected, line for line.
+
+- "Hang on a second." over "I'll check today's forecast.": Scribe's partial came 1.3 s after the person began,
+  by which time the four words were out. The robot then said nothing. The search answered 3.7 s later and
+  the robot gave the weather, 4.7 s after the person had finished saying "hang on a second".
+- "How far is it?": "The kitchen is about two and a half metres away.", 1.9 s after the question (it looks,
+  then it speaks, and Luna was taking nearly a second a call at this hour).
+- "Don't tell me when you get there.": nothing said. Two seconds later the trip arrived: nothing said.
+  A person would have said "okay" to the first.
+- "What was the temperature again?": "It was minus four degrees Celsius." No second search.
+
+## Run 12: `baseline`
+
+**Expected.** Ten prompts, each answered once. The battery in English and in French, each within a second
+and a half (one look, then words). The two jokes at once, the French one in French. The weather: a few
+words, the search, the answer. "Turn left." turns with a few words and says when done. "Turn left and tell me
+what you see": as in run 10. "Go to the kitchen... no, the office.": **one** trip, to the office, with the
+kitchen never started, or started and replaced within a second. The quiet "What's your battery at?" is left
+alone. The moon, and the battery asked over it: the moon stops, the battery is answered, and the moon is
+not started over.
+
+**If not.** If it drives to the kitchen first, I read what Scribe committed and when. If the quiet battery
+question is answered, I read how loud the room made it and what the model was shown.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

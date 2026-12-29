@@ -11,7 +11,8 @@ The room (scripts/voice_rehearsal.py) makes one Engine for a scene, and asks thr
     rehearsal.camera_jpeg()         a made-up picture
     rehearsal.telemetry()           one saved reading of the real robot
     rehearsal.note(kind, ...)       anything worth a line on the timeline
-    rehearsal.folder                this run's own folder (the engine keeps `asks.jsonl` there: what each model call was sent)
+    rehearsal.folder                this run's own folder (the engine keeps `asks.jsonl` there: what each model call was
+                                    sent, and `calls.jsonl`: how long each took and how many tokens)
     rehearsal.real_voice, rehearsal.real_search
 
 This one is Voice3. Its settings are a copy of the Pi's:
@@ -63,6 +64,8 @@ class Engine:
         self.wheels = wheels.Wheels(rehearsal.robot.motion_socket, rehearsal.robot.nav_socket)
         self.reply = functools.partial(model.reply, client, config.openai_model, self.usage)
         self.asks_path = rehearsal.folder / "asks.jsonl"
+        self.calls_path = rehearsal.folder / "calls.jsonl"
+        self.started_at = time.monotonic()
         self.conversation = conversation.Conversation(
             events, self.mouth, self.wheels, self.think, rehearsal.note, [], f"{model.PROMPT}\n{prose}",
         )
@@ -98,11 +101,23 @@ class Engine:
             await asyncio.wait([*parts, *self.wheels.stop_sends], timeout=ENDING_SECS)
 
     async def think(self, model_input, tool_choice):
-        """The model call. What it was sent is kept, so that any one question of a run can be put to Luna again."""
+        """The model call. What it was sent is kept, so that any one question of a run can be put to Luna again.
+        How long it took and what it used is kept too, so that a late minute can be set beside the first."""
         with open(self.asks_path, "a") as asks:
             asks.write(json.dumps({"tool_choice": tool_choice, "input": model_input}) + "\n")
+        asked_at, first_piece_secs = time.monotonic(), None
+        tokens = self.usage.llm_input_tokens, self.usage.llm_cached_input_tokens, self.usage.llm_output_tokens
         async for piece in self.reply(model_input, tool_choice):
+            first_piece_secs = first_piece_secs or round(time.monotonic() - asked_at, 3)
             yield piece
+        with open(self.calls_path, "a") as calls:
+            calls.write(json.dumps({
+                "at": round(asked_at - self.started_at, 2), "first_piece_secs": first_piece_secs,
+                "secs": round(time.monotonic() - asked_at, 3),
+                "input_tokens": self.usage.llm_input_tokens - tokens[0],
+                "cached_input_tokens": self.usage.llm_cached_input_tokens - tokens[1],
+                "output_tokens": self.usage.llm_output_tokens - tokens[2],
+            }) + "\n")
 
     def busy(self):
         """Is an answer still being thought of or said, or a tool it waits for still running? A trip under way is not that."""

@@ -1067,6 +1067,13 @@ half a cent.
 order things sounded (the murmur fell while the model was still writing, the case I know is left), or it is
 and the model went on anyway, and then the order was not the whole cause.
 
+**What happened.** $0.003, and as expected. "Mm-hmm." fell in the third sentence; the answer went on for
+thirty-five seconds more, and then the model said nothing. The ask after it shows the log in the order it
+sounded: three sentences, "Mm-hmm.", then the other seven. This answer did not end on an offer, so the run
+shows that the new order harms nothing, and the 1 in 16 of the replay is still what there is for the offer.
+"Actually, wait." cut the second rainbow in the middle of a word 1.6 s after the person began, and silence
+followed.
+
 ### Run 26: `moves`
 
 **Expected.** As run 20, but after "Stop." and "Stop stop stop." whatever the robot says of the move is true:
@@ -1076,6 +1083,29 @@ the first and "Stopped." after the second, and either is fine again. Under a cen
 **If not.** If it still says the move never started, I read what the ask showed for the move's result. If
 the stopped move is now talked about at length where "Stopped." did before, the fuller result has made the
 robot wordier after a stop, and I weigh that against the untruth it mended.
+
+**What happened.** $0.009. After "Stop." over the two-metre move: "Stopped.", one word, 1.1 s after the
+commit. The move's result read "stopped while it was under way: the person said stop", and the robot was no
+wordier for it. After "Stop stop stop." with nothing moving it said nothing, as in run 20.
+
+Heard besides:
+
+- "What time is it?" over a turn was searched on the web again, as in run 20, and answered nine seconds
+  later from the clock it had all along ("…based on the time I was given when I woke up").
+- The few words for "Move forward two metres." were "There are objects quite close ahead, so I'm checking
+  the distance before moving.", on a call that moved at once. The words were not about what the call did.
+  They were cut by "Stop." after "There are objec".
+- "Turn left and tell me what you see.": turned, then looked, then said what it saw, both times.
+
+### Run 27: `one_breath` a third time, with its waits mended
+
+**Expected.** The scene as it is meant to play: office, a look, what it sees, back to the kitchen and "I'm
+there", and only then the joke with the trip to the office. One of the branches of runs 23 and 24 at the
+second sentence, or the silent one with the trip's few words kept. The battery before the weather or with
+it. The timer once. No dance. About a cent and a quarter.
+
+**If not.** If the scene still speaks into the trip back, I read the room's rule for `wait` again and not
+the engine. Anything else, as written for run 23.
 
 ## What still feels wrong
 

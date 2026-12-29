@@ -699,6 +699,42 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.robot.goal["state"], "cancelled")
         self.assertIn(f"navigate_to finished: {json.dumps(STOPPED)}", content(self.model_inputs[2], "developer")[-1])
 
+    async def test_a_trip_the_model_replaced_is_not_told_as_news(self):
+        self.scripts = [
+            [call("navigate_to", "kitchen", **TO_THE_KITCHEN)], [call("say_nothing")],
+            [call("navigate_to", "office", **{**TO_THE_KITCHEN, "place": "office"})], [call("say_nothing")],
+        ]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        await self.asked(2)
+        self.commit("No, the office.")
+        await self.asked(4)
+        await self.rest()
+        cancelled = {"ok": False, "error": "cancelled", "note": tools.REFUSAL_NOTES["cancelled"]}
+        self.assertEqual((output(self.model_inputs[3], "kitchen"), output(self.model_inputs[3], "office")), (cancelled, RUNNING))
+        self.assertFalse([text for text in content(self.model_inputs[3], "developer") if "finished" in text])
+        self.assertEqual(self.robot.goal["target"], "office")
+
+    async def test_a_trip_stops_when_the_robot_cannot_hear(self):
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [call("say_nothing")], [sentence("I stopped: I could not hear you.")]]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        await self.asked(2)
+        self.events.put_nowait(("deaf",))
+        await self.rest()
+        self.assertEqual(self.robot.goal["state"], "cancelled")
+        self.assertIn(f"navigate_to finished: {json.dumps(conversation.DEAF)}", content(self.model_inputs[2], "developer")[-1])
+        self.assertEqual(self.heard()[-1], "I stopped: I could not hear you.")
+
+    async def test_not_hearing_changes_nothing_when_nothing_is_under_way(self):
+        self.scripts = [[sentence(RAINBOW)]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.events.put_nowait(("deaf",))
+        await self.rest()
+        self.assertEqual(self.heard(), [RAINBOW])
+        self.assertEqual(self.robot.names(), [])
+
     # Limits
 
     async def test_past_the_most_steps_the_model_may_only_say_where_things_stand(self):

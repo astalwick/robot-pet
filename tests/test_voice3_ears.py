@@ -229,8 +229,9 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_connection_that_would_not_open_is_tried_again(self):
         socket = FakeScribe()
-        await self.listen(tone(3000, 1.0) + tone(0, 3.0), OSError("no network"), socket)
+        events = await self.listen(tone(3000, 1.0) + tone(0, 3.0), OSError("no network"), socket)
         self.assertEqual(bytes(socket.uploaded[:SECOND]), tone(3000, 1.0))
+        self.assertEqual(events, [("deaf",)])
 
     async def test_a_connection_that_goes_silent_mid_words_is_replaced(self):
         silent = FakeScribe([(0.6, partial("What"))])

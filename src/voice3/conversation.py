@@ -49,6 +49,7 @@ TIMER = "[{}] A timer you set has gone off: {}"
 LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
 PICTURE_GONE = " (The picture is no longer kept.)"
 STOPPED = {"ok": False, "error": "the person said stop"}
+DEAF = {"ok": False, "error": "you could not hear the person for a moment, so everything was stopped"}
 ENDED = {"ok": False, "error": "the conversation ended"}
 
 
@@ -155,6 +156,9 @@ class Conversation:
             case ("commit", text, heard_at, quiet):
                 self.note("commit", text=text, quiet=quiet)
                 self.hear(text, heard_at, quiet)
+            case ("deaf",):
+                if self.running:    # a robot that could not hear "stop" does not go on driving
+                    self.stop(DEAF)
             case ("tool_ended", call, result):
                 if call in self.running:    # a stop may have ended it first
                     self.finish(call, result)
@@ -191,7 +195,7 @@ class Conversation:
         self.drop_unbegun_reply()
         self.settle()
 
-    def stop(self) -> None:
+    def stop(self, result: dict = STOPPED) -> None:
         """The person said stop. The wheels halt, the mouth falls silent, and what was being thought and done is dropped."""
         self.note("stop")
         self.wheels.halt(time.monotonic())
@@ -203,7 +207,7 @@ class Conversation:
                 self.log.remove(self.reply)
         for call in list(self.running):
             call.task.cancel()
-            self.finish(call, dict(STOPPED))
+            self.finish(call, dict(result))
 
     def settle(self) -> None:
         """Hold the mouth while the person talks or waits for their answer. Otherwise let it talk."""
@@ -364,6 +368,8 @@ class Conversation:
         """
         self.running.remove(call)
         views = result.pop("views", None)
+        if result.pop("own_doing", False):  # ended by the model's own newer call: it knows, so there is nothing to tell it
+            call.shown_running = False
         call.result, call.ended_at = result, time.monotonic()
         self.note("tool_result", name=call.name, result=result)
         if call.line:

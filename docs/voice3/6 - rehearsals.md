@@ -428,6 +428,42 @@ not started over.
 **If not.** If it drives to the kitchen first, I read what Scribe committed and when. If the quiet battery
 question is answered, I read how loud the room made it and what the model was shown.
 
+**Run 12** (02:59, $0.010). Right for eight prompts, then this computer's network went away (the name
+lookups failed for about a minute) and the last two prompts were heard by nobody. Run 13 plays them again.
+
+- Battery: 1.7 s after the commit in English (one look, then words), 1.2 s in French. The English answer was
+  two sentences and eight seconds, more than was asked.
+- Jokes: 0.9 s after the commit, both. The French one in French.
+- Weather: "I'll check today's forecast." at 0.9 s; the answer 0.9 s after the search came back.
+- "Turn left.": "Turning left." at 0.9 s, the turn, "I turned ninety degrees to the left."
+- "Turn left and tell me what you see.": the turn, the look, the description 1.6 s after the turn ended.
+- **"Go to the kitchen..." (1.2 s) "no, the office."** Scribe commits after 0.6 s of silence, so the kitchen
+  trip was asked for and started. "Headi" was all that was heard of its announcement before the person's
+  "no" cut it. The office trip then replaced it ("Changing course to the office."), 1.0 s after the commit.
+  **Then the robot said it again**: "The kitchen trip was canceled. I'm heading to the office instead." The
+  model had been told, as news, that the kitchen trip had finished cancelled, and reported it.
+- **The network.** From 2:00 on Scribe could not be reached. The robot heard nothing, and the office trip went
+  on. Nobody could have stopped it by voice.
+
+Two changes, both in the architecture:
+
+1. A tool that the model's own newer call ended is not news. Its result goes where its call is, and it says
+   "cancelled, by a newer move or by stop_moving" as a move cut short already did. The question replayed, 32
+   times each: as built, 6 silent, 18 looks at the trip, 8 that said it again; with the result in place, 6
+   silent and 26 looks; in place and in the wheels' words, 23 silent, 6 looks, 3 that said it again.
+2. When Scribe cannot be reached, whatever is under way is stopped as for "stop", and the result says why.
+
+## Run 13: `baseline` again
+
+**Expected.** As run 12 for the first eight prompts, with one difference: after "Changing course to the
+office." nothing more. Then the two that were lost. The quiet "What's your battery at?" is left alone
+(`not_for_me`, nothing said). "Tell me about the moon." is answered; "What's your battery at?" over it stops
+the moon within a second, the battery is answered, and the moon is not started over.
+
+**If not.** If it says the change of course twice again, I read whether the kitchen trip's result was in
+place at that ask. If the quiet question is answered, I read how loud the room made it and what the model
+was shown.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

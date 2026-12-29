@@ -182,6 +182,8 @@ class Wheels:
                 goal = status.get("goal") or {"state": "forgotten"}
             elif last_look or missed == TRIP_POLLS_MISSED:
                 goal = {"state": "unknown", "reason": "no_reply"}
+        if last_look and goal["state"] == "cancelled":
+            return {"ok": False, "error": "cancelled"}  # we ended it for newer work: said as a move cut short says it
         return with_trip_note({"ok": True, "accepted": True, "goal": goal})
 
     async def ask_motion(self, tool: str, **parameters) -> dict:

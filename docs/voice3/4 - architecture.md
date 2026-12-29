@@ -18,6 +18,8 @@ paragraph says so and why, and `6 - rehearsals.md` has the evidence. The changes
 - A reply to a tool's news that has nothing to add leaves no trace in the log.
 - A slow tool that has ended shows its result where its call is, once the model has answered the news of it.
 - A tool that has started is told in a line of its own, as one that has finished is.
+- A tool that the model's own newer call ended is not told as news: its result goes where its call is.
+- When Scribe cannot be reached, whatever is under way stops, as if the person had said stop.
 - The summary of a very long log was not built.
 
 ## The idea in one paragraph
@@ -121,6 +123,15 @@ still running, and Luna, asked about the fourth, stopped it or checked on it or 
 result put in place at once made the robot silent at its arrival 8 times, and a note in place saying "it is
 over" made it repeat its last answer 10 times. Rewriting an old line means the provider's cache misses from
 that line on, once for each slow tool.
+
+**A tool the model ended itself is not news.** "Go to the kitchen... no, the office": the second trip takes the
+wheels and so ends the first. The wheels know they did that, and say so: the first trip's result is
+`cancelled`, with the note a move cut short carries ("ended early, by a newer move or by stop_moving"), and
+it goes straight to where its call is, with no line of its own. Any agent harness does the same when the
+model stops one of its own tasks. Told as news, with the nav node's own words for it (`ok`, `accepted`,
+`cancelled`), the model reported it: after "Changing course to the office." the twelfth rehearsal heard "The
+kitchen trip was canceled. I'm heading to the office instead." On that question the model said something of
+the kind 8 times in 32 and checked the trip 18 times; with the rule, 3 and 6.
 
 ## When the model is asked
 
@@ -235,7 +246,10 @@ been spoken. Voice2's median was 3.2 s.
 ### Ears
 
 - **One connection for the whole session**, opened as the session starts so that it is warm, and opened again
-  if it drops (audio heard meanwhile is kept and sent). A frame goes to Scribe when the mic is over a floor,
+  if it drops (audio heard meanwhile is kept and sent). **If it will not open**, the ears say so, and the
+  conversation stops whatever is under way as it does for "stop", with a result that says why: a robot that
+  could not hear "stop" does not go on driving. The network went away for a minute in the twelfth rehearsal
+  with a trip under way, and the trip went on with nobody able to stop it by voice. A frame goes to Scribe when the mic is over a floor,
   with the half second before it, and for a second after; then 1.2 s of silence is sent so that Scribe hears
   the end and commits, and nothing more until the mic is over the floor again. The ears remember which frame
   went where, so Scribe's word times can be laid over the mic's levels. The floor (RMS 300 at the board's gain

@@ -358,6 +358,8 @@ async def use_wheels(wheels, heard_at: float, name: str, say: str, when: str, **
 def with_refusal_note(result: dict) -> dict:
     """What the wheels answered, with a sentence about why if they did not do it, or not to the end."""
     note = REFUSAL_NOTES.get(result.get("error"))
+    if result.get("error") in ("replaced", "cancelled"):
+        return {**result, "note": note, "own_doing": True}  # the model's own newer call did this
     return {**result, "note": note} if note else result
 
 

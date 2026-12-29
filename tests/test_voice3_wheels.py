@@ -144,11 +144,11 @@ class WheelsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([await move, await turn], [CANCELLED, NOT_STARTED])
         self.assertEqual((await self.wheels.take(2.0, "move"))["error"], "replaced")
 
-    async def test_cancel_ends_a_trip_which_returns_its_final_goal(self):
+    async def test_cancel_ends_a_trip_which_says_it_was_cancelled(self):
         trip = self.start(1.0, "navigate_to", place="kitchen")
         await self.driving("kitchen")
         self.assertEqual(await self.wheels.cancel(2.0), {"ok": True, "result": "cancelled"})
-        self.assertEqual((await trip)["goal"]["state"], "cancelled")
+        self.assertEqual(await trip, CANCELLED)
 
     async def test_a_trip_lasts_until_it_ends(self):
         trip = self.start(1.0, "navigate_to", place="kitchen")
@@ -168,8 +168,7 @@ class WheelsTest(unittest.IsolatedAsyncioTestCase):
         kitchen = self.start(1.0, "navigate_to", place="kitchen")
         await self.driving("kitchen")
         office = self.start(2.0, "navigate_to", place="office")
-        goal = (await kitchen)["goal"]
-        self.assertEqual((goal["target"], goal["state"]), ("kitchen", "cancelled"))
+        self.assertEqual(await kitchen, CANCELLED)
         await self.driving("office")
         self.robot.goal = {**self.robot.goal, "state": "arrived"}
         self.assertEqual((await office)["goal"]["target"], "office")

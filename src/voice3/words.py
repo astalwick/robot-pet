@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import re
 
-# A phrase matches only when it is the whole of what was said, give or take
-# the filler words below. "Stop" halts; "can you stop by the kitchen" does not.
+# A phrase matches only when it is a whole clause of what was said, give or take
+# the filler words below. "Stop" halts, and so do "Whoa, stop!" and "Stop! You'll
+# hit the chair."; "can you stop by the kitchen" does not.
 STOP_PHRASES = {
-    "stop", "stop moving", "stop it", "halt", "freeze", "don't move",
+    "stop", "stop moving", "stop it", "stop there", "stop here", "halt", "freeze", "don't move",
     "arrête", "arrête-toi", "arrêtez", "stoppe", "halte", "ne bouge pas", "ne bouge plus",
 }
 FILLER_WORDS = {
-    "bloop", "hey", "ok", "okay", "please", "now", "right", "just",
-    "s'il", "te", "plaît", "plait", "maintenant",
+    "bloop", "hey", "ok", "okay", "no", "please", "now", "right", "just",
+    "non", "s'il", "te", "plaît", "plait", "maintenant",
 }
+CLAUSE_END = re.compile(r"[.,!?;]+")
 
 # What people say to show they are following, without wanting the floor.
 ACKNOWLEDGEMENTS = {
@@ -40,10 +42,20 @@ def phrase(text: str) -> str:
     return " ".join(word for word in normalize(text) if word not in FILLER_WORDS)
 
 
+def stops(text: str) -> list[bool]:
+    """What was said, clause by clause: is each a stop phrase, or stop words said over and over?"""
+    clauses = filter(None, map(phrase, CLAUSE_END.split(text)))
+    return [clause in STOP_PHRASES or all(word in STOP_PHRASES for word in clause.split()) for clause in clauses]
+
+
 def is_stop(text: str) -> bool:
-    """A stop phrase, or stop words said over and over: "stop stop stop"."""
-    said = phrase(text)
-    return said in STOP_PHRASES or bool(said) and all(word in STOP_PHRASES for word in said.split())
+    """Is a stop among what was said? Whatever else was said with it, the wheels do not wait for it."""
+    return any(stops(text))
+
+
+def is_only_stop(text: str) -> bool:
+    """A stop and nothing else: "Stop.", "Okay, stop, stop!". There is no request here to act on."""
+    return is_stop(text) and all(stops(text))
 
 
 def is_acknowledgement(text: str) -> bool:

@@ -201,6 +201,10 @@ class Conversation:
         self.waited_out = False
         if words.is_stop(text):
             self.stop()
+            if not words.is_only_stop(text):
+                # "Stop, and go to the kitchen instead." What was asked for with the stop comes after it,
+                # so it may move the wheels again. The model reads the whole sentence and decides.
+                heard_at = time.monotonic()
         if self.ending and not quiet:   # a goodbye is not the end when the person goes on talking
             self.note("stayed")
             self.ending.result = STAYED

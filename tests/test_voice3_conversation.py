@@ -749,6 +749,36 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.robot.goal["state"], "cancelled")
         self.assertIn(f"navigate_to finished: {json.dumps(STOPPED)}", content(self.model_inputs[2], "developer")[-1])
 
+    async def test_the_answer_to_a_stop_cannot_be_to_move_again(self):
+        self.scripts = [
+            [call("navigate_to", "kitchen", **TO_THE_KITCHEN)], [call("say_nothing")],
+            [call("navigate_to", "again", **TO_THE_KITCHEN)], [sentence("Stopped.")],
+        ]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        await self.asked(2)
+        self.commit("Okay, stop!")
+        await self.rest()
+        self.assertEqual(self.robot.goal["state"], "cancelled")
+        self.assertEqual(output(self.model_inputs[3], "again"), {"ok": False, "error": "stopped", "note": tools.REFUSAL_NOTES["stopped"]})
+
+    async def test_what_is_asked_for_along_with_a_stop_may_move_the_wheels_again(self):
+        self.scripts = [
+            [call("navigate_to", "kitchen", **TO_THE_KITCHEN)], [call("say_nothing")],
+            [call("navigate_to", "office", **{**TO_THE_KITCHEN, "place": "office"})], [call("say_nothing")],
+        ]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        await self.asked(2)
+        self.partial("Stop,")
+        await until(lambda: self.robot.goal["state"] == "cancelled")
+        self.commit("Stop, and go to the office instead.")
+        await self.asked(4)
+        await self.rest()
+        self.assertIn(f"navigate_to finished: {json.dumps(STOPPED)}", content(self.model_inputs[2], "developer")[-1])
+        self.assertEqual(output(self.model_inputs[3], "office"), ON_MY_WAY)
+        self.assertEqual((self.robot.goal["target"], self.robot.goal["state"]), ("office", "navigating"))
+
     async def test_a_trip_the_model_replaced_is_not_told_as_news(self):
         self.scripts = [
             [call("navigate_to", "kitchen", **TO_THE_KITCHEN)], [call("say_nothing")],

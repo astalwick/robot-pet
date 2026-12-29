@@ -5,7 +5,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from voice3.words import is_acknowledgement, is_stop
+from voice3.words import is_acknowledgement, is_only_stop, is_stop
 
 
 class WordsTest(unittest.TestCase):
@@ -14,9 +14,22 @@ class WordsTest(unittest.TestCase):
                      "Arrête!", "Arrête-toi, s'il te plaît.", "Ne bouge plus."):
             self.assertTrue(is_stop(text), text)
 
-    def test_stop_inside_a_longer_sentence_is_not_a_stop(self):
-        for text in ("Can you stop by the kitchen?", "Stop talking.", "Don't stop.", "Okay.", "", "..."):
+    def test_a_stop_among_other_things_said(self):
+        for text in ("Whoa, stop!", "Stop! You'll hit the chair.", "Stop, and go to the kitchen instead.",
+                     "Wait, stop right there.", "Go forward. No, stop!"):
+            self.assertTrue(is_stop(text), text)
+            self.assertFalse(is_only_stop(text), text)
+
+    def test_a_stop_and_nothing_else(self):
+        for text in ("Stop.", "Okay, Bloop, stop!", "Stop, stop, stop.", "Stop. Stop it!", "No, no, stop.", "No stop.",
+                     "Arrête-toi, s'il te plaît."):
+            self.assertTrue(is_only_stop(text), text)
+
+    def test_stop_inside_a_clause_is_not_a_stop(self):
+        for text in ("Can you stop by the kitchen?", "Stop talking.", "Don't stop.", "Please don't stop until you get there.",
+                     "He should stop doing that, honestly.", "Okay.", "", "..."):
             self.assertFalse(is_stop(text), text)
+            self.assertFalse(is_only_stop(text), text)
 
     def test_acknowledgements_one_or_several(self):
         for text in ("Mm-hmm.", "Okay", "Yeah.", "Right.", "Uh-huh.", "I see.", "Okay, yeah.", "Right, I see, okay.",

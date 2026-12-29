@@ -295,10 +295,13 @@ reads both.
 
 ### Words that act without the model
 
-Only **stop**. A stop phrase (the list Voice2 had: "stop", "halt", "freeze", "arrête", and so on, the whole of
-what was said give or take "Bloop", "please", "okay") halts the wheels, cuts the speech, and cancels every tool
-still running and any call to the model in flight. It acts on a partial too, and at any loudness. Then the words
-go in the log like any others and the model is asked, so the robot can say "okay". Each tool it ended shows
+Only **stop**. A stop phrase (the list Voice2 had: "stop", "halt", "freeze", "arrête", and so on, a whole clause
+of what was said give or take "Bloop", "please", "okay") halts the wheels, cuts the speech, and cancels every tool
+still running and any call to the model in flight. So "Whoa, stop!" and "Stop! You'll hit the chair." halt, and
+"Can you stop by the kitchen?" does not. It acts on a partial too, and at any loudness. Then the words
+go in the log like any others and the model is asked, so the robot can say "okay". No move in answer to a stop
+and nothing else is taken; said with more ("Stop, and go to the kitchen instead"), what was asked for may move
+the wheels again. Each tool it ended shows
 `{"ok": false, "error": "stopped while it was under way: the person said stop"}`. The result first said only
 "the person said stop", and with `stop_moving` then finding nothing to cancel, the model told the person
 that a move it had started "didn't start" (16 of 16 on that moment; with the fuller result, cut short 16 of

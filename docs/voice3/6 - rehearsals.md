@@ -674,6 +674,21 @@ cached share stays over nine tenths. I expect about five cents for the run.
 mine. If the cached share falls, something is being put into the old part of the log more often than once per
 slow tool, and I find what. If it forgets the start, I read what the log showed it.
 
+**Run 19, numbers only** (`20261229-033435-long_evening`, $0.074; the ledger stands at $0.21 after 19 runs).
+The timeline has not been read yet as the person in the room, so this is not a judgement.
+
+| minutes | model calls | first piece, median | worst | input tokens a call | cached | cost a call |
+|---|---|---|---|---|---|---|
+| 0 to 5 | 32 | 0.59 s | 1.28 s | 5,347 | 95% | $0.00010 |
+| 5 to 10 | 39 | 0.68 s | 3.92 s | 8,310 | 94% | $0.00015 |
+| 10 to 15 | 42 | 0.80 s | 4.64 s | 11,008 | 99% | $0.00014 |
+
+Against what I expected: the log did pass 10,000 tokens and the cached share stayed over nine tenths. The
+median first piece rose by 0.21 s from the first five minutes to the third five, which is just outside the
+0.2 s I said, and the run cost seven cents where I expected five. Two calls took about four seconds to their
+first piece. Still to do: read the timeline, check the end-of-scene memory questions, and find what those two
+slow calls were.
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

@@ -176,6 +176,7 @@ class Conversation:
             case ("folded", cut, notes):
                 self.folding = None
                 if notes:
+                    self.note("folded", notes=notes)
                     self.log[1:cut] = [Message("developer", EARLIER.format(notes))]
 
     # Hearing

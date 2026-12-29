@@ -54,8 +54,13 @@ happens: a robot that cannot hear "stop" does not go on driving.
 **Why this way.** Voice2 gave each utterance a job with a private conversation of its own, and its repeats,
 its overlapping replies and its slow tools all came from those jobs having to be told about each other. With
 one list there is nothing to tell. And because the prompt and the tools never change and the list only grows
-at its end, nearly all of every call is read from the provider's cache, which is what keeps a long evening as
-quick and nearly as cheap as its first minute (section 5 has the numbers).
+at its end, nearly all of every call is read from the provider's cache, which keeps a long evening cheap.
+
+**A long sitting.** Cached or not, a longer list is slower to answer from: about a hundredth of a second for
+every thousand tokens. So when the list passes about a quarter of an hour of steady talk, the engine waits
+for a quiet moment and has Luna write notes on its older half, and the notes take that half's place. From
+then on the robot knows the early part of the evening as a person does: what mattered, not every word.
+Section 5 has the numbers.
 
 ## 2. Rules broken, and room fixes
 
@@ -68,11 +73,12 @@ quick and nearly as cheap as its first minute (section 5 has the numbers).
   made, and `Mouth` the loudspeaker and the synthesizer. Those are the network and the hardware: the room has
   to put its own in their place, and the tests run the real conversation against scripted replies. Nothing
   else is handed its collaborators.
-- *No checking against what would not happen.* `except Exception` stands in nine places, each where the
+- *No checking against what would not happen.* `except Exception` stands in ten places, each where the
   engine meets a provider, a socket or a tool: a tool that raises becomes a result the model is told, a model
-  call that breaks is asked again, a line Flash could not make is skipped, Scribe's connection is reopened, a
-  failed search says so, and the service has four around a session and its hardware. Naming the exceptions
-  would have meant a dozen from three libraries at each.
+  call that breaks is asked again, notes that could not be written leave the list whole, a line Flash could
+  not make is skipped, Scribe's connection is reopened, a failed search says so, and the service has four
+  around a session and its hardware. Naming the exceptions would have meant a dozen from three libraries at
+  each.
 - A tool's result can carry two keys the conversation takes out before the model sees it: `views` (the
   pictures from `look`) and `own_doing` (the wheels ended this for the model's own newer call). It is a side
   channel inside a dict. A returned pair would have touched every tool.
@@ -83,7 +89,10 @@ quick and nearly as cheap as its first minute (section 5 has the numbers).
   I heard. I count both as telling the model its situation, and it is yours to judge: "When you are asked for
   a lot, like a long story or every detail, say about a hundred words of it and offer to go on" (a "long
   story" was three to six minutes of speech), and "The person has not been told, so say how it went" (an
-  arrival went unsaid; the sentence had given the order without the reason).
+  arrival went unsaid; the sentence had given the order without the reason). One line the engine writes into
+  the list was also worded after something I heard: a tool under way now reads "Started, and the person has
+  heard: “On my way.” …", because without the words there the model said them again in new ones. It is true
+  of every slow tool and names no case, but it was written for a bug.
 - *Less like a machine built for these particular sentences.* Two word lists remain, in `words.py`: stop
   phrases, because the wheels may not wait for a model, and acknowledgements ("mm-hmm", "okay", "d'accord"),
   because asking the model whether to pause would cost the pause.
@@ -148,4 +157,100 @@ quick and nearly as cheap as its first minute (section 5 has the numbers).
   block and the last block ask the same four things word for word, so the first minute and the sixtieth can
   be held side by side for speed and cost, and the end asks about the beginning: the name, the supper, the
   keys, the score, the first question, the trips.
+
+## 4. Where it still feels wrong
+
+Counts like "5 of 12" are one moment from a rehearsal put to Luna again that many times. Run numbers are in
+`6 - rehearsals.md`.
+
+**Hearing**
+
+- A short word said over the robot ("Stop.", "Why?") sometimes gets no partial from Scribe. It is then acted
+  on at the commit, about 1.3 s after the person began, and the robot talks until then. For "stop" that is
+  1.3 s of driving.
+- When Scribe is slow with its first partial, the robot begins its next sentence under the person's first
+  word and is cut a second later (runs 8 and 13).
+- Words that begin like an acknowledgement and go on to interrupt ("Okay, that's enough.") are taken for
+  one until the commit: the robot talked on for 1.6 s (run 17).
+- A half-heard "stop" halts everything, even if the sentence turns out to be "don't stop".
+- Who a line is for is judged from its words and its loudness and nothing else. A quiet line that reads
+  like a request is answered (runs 16 and 17). "Thanks." is sometimes marked as not for the robot. A loud
+  voice that is not the person's will be answered whenever its words could be for the robot.
+- Scribe's mishearings are answered as heard ("moon" as "move", "Longueuil" as "Mongol"). When Scribe ends a
+  sentence at a comma, the robot acts on the first half (run 15).
+- Steady loud talk in the room can hold the mouth for up to ten seconds at a time.
+
+**Talking**
+
+- When one of two things asked is slow, it says so unasked: "Fifty-six. I'm still making my way to the
+  office." (31 of 32 on one moment). By the time it sounds it is sometimes no longer true.
+- After words that were not for it, it picks up in the middle of the sentence it stopped in. A person would
+  go back to the start of that sentence.
+- A loud fragment, or "hang on", drops the rest of the answer for good. It does not offer to go on.
+- "Why?" over a cut-off sentence is answered about what was never said (run 19), or taken as "why did you
+  stop" (run 18).
+- After "Stop." it mostly says nothing. To "Don't tell me when you get there." it says nothing at all.
+- The battery answer is longer than the question, and answers in general run a little long.
+- An arrival that falls inside another answer goes unsaid about one time in eight to ten. So does what it
+  saw, once, when a look ended during a second question (run 20).
+- A result, a timer or a quiet line that comes during a long answer is spoken about only after it: the end
+  of a turn was told six seconds late (run 19).
+- About a second of silence between a trip's few words and the joke asked for with it.
+- A reply that has words of its own and starts a slow tool drops the tool's few words.
+- A replaced trip is announced a second time 3 or 4 times in 32.
+- "Dr." ends a sentence for the mouth.
+- Once it said "You moved forward one meter." of its own move (0 of 24 on replay).
+
+**Doing**
+
+- Two things where the second needs the first are sometimes started together: "turn right and tell me what
+  you see" looked before turning 2 times in 16.
+- A fact it looked up earlier is searched for again about 4 times in 10: ten seconds instead of one.
+- Asked the time while a turn was under way, it searched the web for it (run 20; 5 of 12 on that moment,
+  0 of 12 on the same moment of an earlier run, and I do not know why).
+- It sometimes looks around unasked on arriving.
+- Asked to count its trips at the end of an evening, it is off by one.
+- "Look up and then look down" takes two model calls (3.4 s). So may an expression with words.
+- The face is hardly used: two expressions in the first nineteen runs.
+- After a tool starts, the model now and then checks on the trip (nobody hears it), and once in 96 replays
+  stopped its own move.
+- To decline, or to have somewhere to put a few words, it sometimes calls a move of zero metres or a search
+  for nothing.
+- A refused trip is sometimes tried a second time before it is reported.
+- "Stop talking." ended the session 2 times in 16.
+- Two results that end apart get two model calls and sometimes two sentences.
+
+**Speed**
+
+- Luna has slow moments that nothing covers: first pieces of 3.4, 3.9 and 4.6 s in run 19, so "Move forward
+  two metres." began after five seconds. The engine does not hedge with a second call or a filler word.
+- A reply that starts something slow costs one more short model call, and each slow tool one cache miss.
+- An arrival is known up to half a second late.
+
+**Faults**
+
+- One failed Scribe connection stops a trip. With the network down the robot can neither hear, think nor
+  speak, and says nothing about it.
+- Quiet speech does not take back a reply that has not begun.
+- A few words whose tool call never arrives (the model call broke between the two) are spoken and are not
+  on the list.
+- No test joins the mouth, Flash and the real ReSpeaker buffer. One manual check did, with a loudspeaker that
+  only counts.
+- One of the service's 44 tests failed once in thirteen runs of its file, while other test files had just
+  run. I did not see which, and could not make it fail again.
+
+**What the room cannot play, and so I have not heard**
+
+- The real microphone in a real room, the robot's own voice leaking back into it, and the Pi's timings. I
+  claim nothing about those. The loudness that marks a line "quiet" is the least certain part: the floor is
+  set for the board's gain from a recording, and has never met the robot's own motors.
+- A session ending by itself after ten quiet seconds, the wake word, and the ten minutes for which the list
+  is kept between sessions. They are unit-tested with scripted replies only.
+- A loud second voice: the room plays an aside quietly, so a loud one can only be written as the person.
+- A television that goes on and on.
+- A trip that is accepted and then held up, or refused part-way.
+- The head following the voice.
+- How exactly "the words that sounded" matches the real loudspeaker: the mouth counts samples handed to the
+  board, and the board plays them a little later.
+- `--real-voice`. The real Flash was joined to the real mouth once, for one sentence, outside the room.
 

@@ -286,7 +286,10 @@ class Conversation:
 
     def reply_ended(self, reply: Reply, failed: bool) -> None:
         self.asking = None
-        if not reply.lines and not reply.calls:
+        # Asked about its tools, it had nothing to add: that leaves no trace. Left in the log, a row of these
+        # teaches it to stay silent when a tool ends. Leaving a person's words alone is a decision, and is kept.
+        nothing_to_add = not self.asked[0] and all(call.name == "say_nothing" for call in reply.calls)
+        if not reply.lines and (not reply.calls or nothing_to_add):
             self.log.remove(reply)
         if failed:
             self.failures += 1

@@ -95,6 +95,30 @@ each sentence being heard, as in run 1. Cost under one cent, a little over run 1
 **If not.** A sentence heard twice anywhere means the extra call is re-announcing, and I look at what that
 call was shown. A silent arrival or a silent goodbye means the wording, and goes back to single questions.
 
+**Run 2** (01:55, $0.0064). As expected, but for the end of the trip.
+
+| Heard | First sound after | What was said |
+|---|---|---|
+| "Go to the kitchen." | 1.07 s | "Heading to the kitchen." Once. Then one more call, `say_nothing`. |
+| "Tell me a short joke." | 0.91 s | The joke, while driving. |
+| "What's the weather in Longueuil today?" | 0.97 s | "I'll check today's weather.", then `say_nothing`; the answer 0.93 s after the search ended. Once. |
+| "How far is it now?" | 1.47 s | Two calls: `check_navigation`, then "I'm about two point three metres from the kitchen." |
+| (the trip arrives) | | **Nothing.** The model was asked, and called `say_nothing`. |
+| "Thanks. Goodbye." | 0.85 s | "You're welcome. Goodbye!", carried by `end_session`. The session ended 0.03 s after its last word. |
+
+**The silent arrival.** A person sent to the kitchen who chats all the way there and then just stops is a
+little odd, and a trip that is one step of a longer job must be answered. Single questions with a log I wrote
+by hand to match said "I've arrived in the kitchen." 48 times of 48, so I could not see the fault from outside
+the room. The rehearsal engine now keeps what every model call was sent (`asks.jsonl` in the run's folder),
+and run 3 (01:59, $0.0066, the arrival announced) gave me the exact question. Put to Luna again 72 times, it
+stayed silent 7 times. With the two earlier `say_nothing` calls taken out of that same input: 0 of 40.
+
+So the extra ask after a tool starts was teaching the model, inside one session, that the answer to news
+about a tool is `say_nothing`. **Changed:** a reply that only says it has nothing to add about its tools
+leaves no trace in the log, like a reply that was empty. Leaving a person's words alone is still kept: that
+is a decision, and the next question should see it. Without the earlier examples the extra ask still ends in
+`say_nothing` (32 of 32), and the goodbye is still carried (8 of 8).
+
 ## What still feels wrong
 
 (kept current; the hand-in copies it)

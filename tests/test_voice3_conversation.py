@@ -458,6 +458,24 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"state": "arrived"', arrival)
         self.assertEqual(self.heard(), ["On my way.", "Why did the robot cross the road?", "I am here."])
 
+    async def test_nothing_to_add_about_a_tool_leaves_no_trace_but_words_left_alone_do(self):
+        self.scripts = [
+            [call("navigate_to", **TO_THE_KITCHEN)],
+            [call("say_nothing")],
+            [call("say_nothing", "left_alone")],
+            [sentence("Yes?")],
+        ]
+        self.commit("Go to the kitchen.")
+        await self.asked(2)
+        await self.rest()
+        self.commit("No, I think she said Thursday.", quiet=True)
+        await self.asked(3)
+        await self.rest()
+        self.commit("Bloop?")
+        await self.rest()
+        calls = [item["call_id"] for item in self.model_inputs[3] if item.get("type") == "function_call"]
+        self.assertEqual(calls, ["navigate_to", "left_alone"])
+
     async def test_the_rest_of_an_answer_is_heard_after_a_trip_has_started(self):
         self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [sentence("Why did the robot cross the road?")]]
         self.commit("Tell me a joke and go to the kitchen.")

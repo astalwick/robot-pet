@@ -277,6 +277,7 @@ class Rehearsal:
         self.found = {}             # a word in a search -> what the search finds
         self.place = "living room"  # where the robot is, or was when it last set off
         self.last_speech_end = 0.0
+        self.arrived_at = 0.0       # when the last trip arrived: the robot may have something to say about it
         self.engine = None
 
     # What the engine is given in place of the robot.
@@ -395,7 +396,7 @@ class Rehearsal:
             await asyncio.sleep(0.05)
 
     def finished(self):
-        quiet_since = max(self.last_speech_end, self.room.playing_until)
+        quiet_since = max(self.last_speech_end, self.room.playing_until, self.arrived_at)
         return time.monotonic() - quiet_since > QUIET_SECS and not self.engine.busy()
 
     def sounding_after(self, moment):
@@ -404,6 +405,7 @@ class Rehearsal:
     def arrive(self):
         self.robot.goal = {**self.robot.goal, "state": "arrived", "remaining_m": 0.0}
         self.note("trip_arrived", place=self.robot.goal["target"])
+        self.arrived_at = time.monotonic()
         if self.robot.goal["target"] in PLACES:     # the model may also send it to a spot with no name
             self.place = self.robot.goal["target"]
 

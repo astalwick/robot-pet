@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy
 
@@ -79,6 +80,8 @@ class SceneTests(unittest.IsolatedAsyncioTestCase):
 
         await self.rehearsal.do("wait arrived")
         self.assertEqual(self.rehearsal.robot.goal["state"], "arrived")
+        self.rehearsal.engine = SimpleNamespace(busy=lambda: False)
+        self.assertFalse(self.rehearsal.finished())     # the robot gets a moment to say it has arrived
         await asyncio.sleep(0.1)
         self.assertFalse(self.rehearsal.room.moving)
         self.assertIn("trip_arrived", timeline(self.rehearsal))

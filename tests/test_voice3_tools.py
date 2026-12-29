@@ -30,6 +30,7 @@ TOOLS = {tool["name"]: tool for tool in tools.TOOLS}
 
 # Something to call each tool with, and nothing more than its schema asks for.
 ARGUMENTS = {
+    "end_session": {"say": "Goodbye!"},
     "search_web": {"say": "Let me check.", "query": "weather in Longueuil"},
     "move": {"say": "Off I go.", "when": "now", "distance_meters": 1.0},
     "turn": {"say": "Turning.", "when": "after", "degrees": 90},
@@ -119,11 +120,11 @@ class TableTest(ToolCase):
                 self.assertEqual(parameters["required"], list(parameters["properties"]))
                 self.assertEqual(set(parameters["required"]), set(ARGUMENTS.get(name, {})))
 
-    def test_slow_tools_ask_for_words_first_and_wheel_tools_then_ask_when(self):
+    def test_slow_tools_and_the_goodbye_ask_for_words_first_and_wheel_tools_then_ask_when(self):
         for name, tool in TOOLS.items():
             with self.subTest(name):
                 asked = tool["parameters"]["required"]
-                self.assertEqual(asked[:1] == ["say"], name in SLOW_TOOLS)
+                self.assertEqual(asked[:1] == ["say"], name in ["end_session", *SLOW_TOOLS])
                 self.assertEqual(asked[1:2] == ["when"], name in WHEEL_TOOLS)
 
     def test_every_expression_the_model_may_ask_for_is_one_the_eyes_know(self):

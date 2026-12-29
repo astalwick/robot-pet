@@ -65,7 +65,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.robot.close)
         for module, name, fake in (
             (conversation, "TICK_SECS", 0.01),
-            (conversation, "TOGETHER_SECS", 0.05),
+            (conversation, "QUICK_SECS", 0.05),
             (wheels, "TRIP_POLL_SECS", 0.02),
             (tools, "read_telemetry_snapshot", lambda _socket: self.robot.telemetry),
             (tools, "send_voice_command", self.robot.ask_face),
@@ -104,13 +104,15 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     async def think(self, model_input, tool_choice):
         self.model_inputs.append(model_input)
         self.tool_choices.append(tool_choice)
-        for piece in self.scripts.pop(0):
+        script = self.scripts.pop(0)
+        for piece in script:
             if isinstance(piece, asyncio.Event):
                 await piece.wait()
             elif isinstance(piece, Exception):
                 raise piece
             else:
-                if piece[0] == "call" and piece[2].get("say"):  # as the model does: a tool's few words come ahead of it
+                # As the model does: a tool's few words come ahead of it. A script may also say them itself, earlier.
+                if piece[0] == "call" and piece[2].get("say") and ("say", piece[2]["say"]) not in script:
                     yield "say", piece[2]["say"]
                 yield piece
 
@@ -392,6 +394,15 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(output(self.model_inputs[1], "two"), {"ok": True, "answer": "All about snow."})
         self.assertEqual(self.heard(), ["Rain, then snow."])
 
+    async def test_a_quick_tool_is_never_shown_running(self):
+        self.scripts = [[call("set_timer", seconds=300, note="tea")], [sentence("Five minutes.")]]
+        self.commit("Set a timer for the tea.")
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual(len(self.model_inputs), 2)
+        self.assertEqual(output(self.model_inputs[1], "set_timer"), {"ok": True})
+        self.assertEqual(self.heard(), ["Five minutes."])
+
     async def test_a_slow_tool_does_not_hold_back_the_result_of_a_quick_one(self):
         self.found = {"rain": asyncio.Event()}
         self.scripts = [
@@ -401,10 +412,11 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         ]
         self.commit("How are you, and will it rain?")
         await self.asked(2)
+        self.assertGreater(time.monotonic() - self.talk.running[0].started_at, conversation.QUICK_SECS)
         self.assertEqual(output(self.model_inputs[1], "search_web"), RUNNING)
         self.assertTrue(output(self.model_inputs[1], "check_health")["ok"])
         await self.rest()
-        self.assertEqual(len(self.model_inputs), 2)     # a tool that is only still running is nothing new
+        self.assertEqual(len(self.model_inputs), 2)     # a tool already seen running is nothing new
         self.found["rain"].set()
         await self.asked(3)
         await self.rest()
@@ -422,23 +434,117 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(output(self.model_inputs[1], "wait"), {"ok": False, "error": "the tool failed"})
 
     async def test_a_question_during_a_trip_is_answered_and_the_arrival_is_told(self):
-        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [sentence("Why did the robot cross the road?")], [sentence("I am here.")]]
+        self.scripts = [
+            [call("navigate_to", **TO_THE_KITCHEN)],
+            [call("say_nothing")],
+            [sentence("Why did the robot cross the road?")],
+            [sentence("I am here.")],
+        ]
         self.commit("Go to the kitchen.")
         await self.driving()
+        await self.asked(2)
         await self.rest()
-        self.assertEqual(len(self.model_inputs), 1)
+        self.assertEqual(len(self.model_inputs), 2)
         self.commit("Tell me a joke.")
         await self.rest()
-        self.assertEqual(output(self.model_inputs[1], "navigate_to"), RUNNING)
+        self.assertEqual(output(self.model_inputs[2], "navigate_to"), RUNNING)
         self.assertEqual(self.robot.goal["state"], "navigating")
 
         self.robot.goal = {**self.robot.goal, "state": "arrived"}
-        await self.asked(3)
+        await self.asked(4)
         await self.rest()
-        arrival = content(self.model_inputs[2], "developer")[-1]
+        arrival = content(self.model_inputs[3], "developer")[-1]
         self.assertRegex(arrival, r"^\[\d\d:\d\d:\d\d\] navigate_to finished: ")
         self.assertIn('"state": "arrived"', arrival)
         self.assertEqual(self.heard(), ["On my way.", "Why did the robot cross the road?", "I am here."])
+
+    async def test_the_rest_of_an_answer_is_heard_after_a_trip_has_started(self):
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [sentence("Why did the robot cross the road?")]]
+        self.commit("Tell me a joke and go to the kitchen.")
+        await self.driving()
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual(self.heard(), ["On my way.", "Why did the robot cross the road?"])
+        self.assertEqual(arguments(self.model_inputs[1], "navigate_to")["say"], "On my way.")
+        self.assertEqual(output(self.model_inputs[1], "navigate_to"), RUNNING)
+        self.assertEqual(self.robot.goal["state"], "navigating")
+
+    async def test_the_rest_of_an_answer_is_heard_even_when_the_first_ask_for_it_fails(self):
+        self.scripts = [
+            [call("navigate_to", **TO_THE_KITCHEN)],
+            [RuntimeError("no model")],
+            [sentence("Why did the robot cross the road?")],
+        ]
+        with self.assertLogs("robot-voice", "ERROR"):
+            self.commit("Tell me a joke and go to the kitchen.")
+            await self.asked(3)
+            await self.rest()
+        self.assertEqual(self.model_inputs[1], self.model_inputs[2])
+        self.assertEqual(self.heard(), ["On my way.", "Why did the robot cross the road?"])
+
+    async def test_the_rest_of_an_answer_is_heard_even_when_half_a_word_came_in_between(self):
+        self.enterContext(mock.patch.object(conversation, "PERSON_QUIET_SECS", 0.1))
+        self.scripts = [
+            [call("navigate_to", **TO_THE_KITCHEN)],
+            [asyncio.Event()],
+            [sentence("Why did the robot cross the road?")],
+        ]
+        self.commit("Tell me a joke and go to the kitchen.")
+        await self.asked(2)
+        self.partial("Hm")
+        await self.asked(3)
+        await self.rest()
+        self.assertEqual(self.heard(), ["On my way.", "Why did the robot cross the road?"])
+
+    async def test_a_result_that_comes_while_the_robot_talks_is_told_once_it_has_finished_its_sentence(self):
+        self.found = {"rain": asyncio.Event()}
+        self.scripts = [[sentence(RAINBOW), call("search_web", say="", query="rain")], [sentence("It will rain.")]]
+        self.commit("What makes a rainbow, and will we see one?")
+        await self.midway(RAINBOW)
+        self.found["rain"].set()
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual(content(self.model_inputs[1], "assistant"), [RAINBOW])
+        self.assertEqual(content(self.model_inputs[1], "developer"), ["You are Bloop."])    # nothing is left to say
+        self.assertEqual(output(self.model_inputs[1], "search_web"), {"ok": True, "answer": "All about rain."})
+        self.assertEqual(self.heard(), [RAINBOW, "It will rain."])
+
+    async def test_a_question_cut_in_and_answered_by_looking_something_up_is_not_kept_waiting(self):
+        self.scripts = [[sentence(RAINBOW), sentence(BENDS)], [call("check_health")], [sentence("My battery is fine.")]]
+        self.commit("What makes a rainbow?")
+        await self.midway(RAINBOW)
+        self.partial("How is")
+        self.commit("How is your battery?")
+        await self.asked(2)
+        asked_at = time.monotonic()
+        await self.asked(3)
+        self.assertLess(time.monotonic() - asked_at, 1.0)   # the mouth is held for this answer: it does not wait for the mouth
+        await self.rest()
+        self.assertEqual(self.heard(), ["—", "My battery is fine."])
+
+    async def test_a_tool_that_ends_while_its_few_words_are_said_is_not_shown_running_first(self):
+        say = "Let me look that up for you, it will only take me a moment."
+        self.found = {"rain": asyncio.Event()}
+        self.scripts = [[call("search_web", say=say, query="rain")], [sentence("It will rain.")]]
+        self.commit("Will it rain?")
+        await self.midway(say)
+        self.found["rain"].set()
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual(len(self.model_inputs), 2)
+        self.assertEqual(output(self.model_inputs[1], "search_web"), {"ok": True, "answer": "All about rain."})
+        self.assertEqual(self.heard(), [say, "It will rain."])
+
+    async def test_a_reply_with_words_of_its_own_leaves_its_tools_few_words_unsaid(self):
+        self.found = {"rain": asyncio.Event()}
+        self.scripts = [[sentence(RAINBOW), call("search_web", say="Let me check.", query="rain")], [call("say_nothing")]]
+        self.commit("What makes a rainbow, and will we see one?")
+        await self.asked(2)
+        await self.rest()
+        self.assertEqual(self.heard(), [RAINBOW])
+        self.assertEqual(content(self.model_inputs[1], "assistant"), [RAINBOW])
+        self.assertEqual(arguments(self.model_inputs[1], "search_web"), {"say": "", "query": "rain"})
+        self.assertEqual(output(self.model_inputs[1], "search_web"), RUNNING)
 
     async def test_the_words_for_a_tools_start_are_shown_only_as_far_as_they_sounded(self):
         say = "Let me look that up for you, it will only take me a moment."
@@ -461,7 +567,10 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_words_for_a_tools_start_are_heard_while_the_rest_of_its_call_is_still_being_written(self):
         writing = asyncio.Event()
-        self.scripts = [[("say", "Let me check."), writing, call("search_web", query="rain")], [sentence("It will rain.")]]
+        self.scripts = [
+            [("say", "Let me check."), writing, call("search_web", say="Let me check.", query="rain")],
+            [sentence("It will rain.")],
+        ]
         self.commit("Will it rain?")
         await until(lambda: self.heard() == ["Let me check."] and not self.mouth.lines)
         self.assertEqual(self.talk.running, [])
@@ -472,12 +581,17 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(content(self.model_inputs[1], "assistant"), [])
 
     async def test_the_words_for_a_tools_start_are_dropped_when_it_is_over_before_they_sound(self):
-        self.scripts = [[sentence(RAINBOW), call("search_web", say="Let me check.", query="rain")], [sentence("It will rain.")]]
-        self.commit("What makes a rainbow, and will we see one?")
+        say = "Let me look that up for you, it will only take me a moment."
+        self.found = {"snow": asyncio.Event()}
+        self.scripts = [
+            [call("search_web", "one", say=say, query="snow"), call("search_web", "two", say="Let me check.", query="rain")],
+            [sentence("It will rain.")],
+        ]
+        self.commit("Will it snow, or rain?")
         await self.asked(2)
         await self.rest()
-        self.assertEqual(self.heard(), [RAINBOW, "It will rain."])
-        self.assertEqual(arguments(self.model_inputs[1], "search_web")["say"], "")
+        self.assertEqual(self.heard(), [say, "It will rain."])
+        self.assertEqual(arguments(self.model_inputs[1], "two")["say"], "")
         self.assertNotIn("Let me check.", json.dumps(self.model_inputs[1]))
 
     async def test_only_the_two_newest_pictures_are_sent(self):
@@ -497,13 +611,16 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.found = {"rain": asyncio.Event()}
         self.scripts = [
             [call("move", say="", when="now", distance_meters=1), call("search_web", say="", query="rain")],
+            [call("say_nothing")],
             [sentence(RAINBOW), asyncio.Event(), sentence(BENDS)],
             [sentence("Okay.")],
             [call("turn", say="", when="now", degrees=90)],
+            [call("say_nothing")],
             [sentence("Turned.")],
         ]
         self.commit("Go forward, and will it rain?")
         await until(lambda: not self.robot.move_end.done())
+        await self.asked(2)
         self.commit("What makes a rainbow?")
         await self.midway(RAINBOW)
         self.partial("Stop.")
@@ -511,30 +628,32 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.mouth.sounding())
         self.assertEqual((self.talk.asking, self.talk.running, self.mouth.lines), (None, [], []))
         self.assertEqual([details["result"] for kind, details in self.notes if kind == "tool_result"], [STOPPED, STOPPED])
-        self.assertEqual(len(self.model_inputs), 2)
+        self.assertEqual(len(self.model_inputs), 3)
 
         self.commit("Stop.")
         await self.rest()
         self.assertEqual(self.heard(), ["—", "Okay."])
-        ended = [text for text in content(self.model_inputs[2], "developer") if "finished" in text]
+        ended = [text for text in content(self.model_inputs[3], "developer") if "finished" in text]
         self.assertEqual([re.sub(r"^\[.*?\] ", "", text) for text in ended],
                          [f"{name} finished: {json.dumps(STOPPED)}" for name in ("move", "search_web")])
 
         self.commit("Turn left.")
         await until(lambda: self.robot.moves[-1]["tool"] == "turn")
+        await self.asked(6)
         await self.robot.end_move()
-        await self.asked(5)
+        await self.asked(7)
         await self.rest()
-        self.assertTrue(output(self.model_inputs[4], "turn")["ok"])
+        self.assertRegex(content(self.model_inputs[6], "developer")[-1], r'turn finished: {"ok": true')
 
     async def test_stop_ends_a_trip(self):
-        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [sentence("Okay.")]]
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [call("say_nothing")], [sentence("Okay.")]]
         self.commit("Go to the kitchen.")
         await self.driving()
+        await self.asked(2)
         self.commit("Stop!")
         await self.rest()
         self.assertEqual(self.robot.goal["state"], "cancelled")
-        self.assertEqual(output(self.model_inputs[1], "navigate_to"), STOPPED)
+        self.assertIn(f"navigate_to finished: {json.dumps(STOPPED)}", content(self.model_inputs[2], "developer")[-1])
 
     # Limits
 
@@ -552,19 +671,20 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.tool_choices[3], "auto")
 
     async def test_past_the_most_minutes_the_model_may_only_say_where_things_stand(self):
-        self.talk.max_minutes = 0.1 / 60
+        self.talk.max_minutes = 0.3 / 60
         self.found = {"rain": asyncio.Event(), "snow": asyncio.Event()}
         self.scripts = [
             [call("search_web", "one", say="", query="rain"), call("search_web", "two", say="", query="snow")],
+            [call("say_nothing")],
             [sentence("Still looking.")],
         ]
         self.commit("Rain or snow?")
-        await until(lambda: len(self.talk.running) == 2)
-        await asyncio.sleep(0.1)
-        self.found["rain"].set()
         await self.asked(2)
-        self.assertEqual(self.tool_choices, ["auto", "none"])
-        self.assertEqual(content(self.model_inputs[1], "developer")[-1], LIMIT)
+        await asyncio.sleep(0.3)
+        self.found["rain"].set()
+        await self.asked(3)
+        self.assertEqual(self.tool_choices, ["auto", "auto", "none"])
+        self.assertEqual(content(self.model_inputs[2], "developer")[-1], LIMIT)
         self.found["snow"].set()
         await until(lambda: not self.talk.running)
         await self.rest()       # and the other result asks for nothing more
@@ -597,6 +717,23 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.heard(), [goodbye])
         self.assertEqual(len(self.model_inputs), 1)
 
+    async def test_a_goodbye_carried_by_the_end_of_the_session_is_heard(self):
+        self.scripts = [[call("end_session", say="Goodbye!")]]
+        self.commit("That is all, thanks.")
+        await self.asked(1)
+        await self.rest()
+        self.assertTrue(self.talk.ending)
+        self.assertEqual(self.heard(), ["Goodbye!"])
+
+    async def test_a_goodbye_is_not_said_twice_when_the_reply_has_words_of_its_own(self):
+        self.scripts = [[sentence("Sleep well."), call("end_session", say="Goodbye!")]]
+        self.commit("That is all, thanks.")
+        await self.asked(1)
+        await self.rest()
+        self.assertTrue(self.talk.ending)
+        self.assertEqual(self.heard(), ["Sleep well."])
+        self.assertEqual(arguments(self.talk.render(), "end_session")["say"], "")
+
     async def test_a_timer_that_rings_during_the_goodbye_is_not_lost(self):
         goodbye = "Goodbye, it was lovely to talk with you today."
         self.scripts = [[sentence(goodbye), call("end_session")]]
@@ -608,11 +745,14 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_end_of_the_session_ends_what_was_running_and_the_log_says_so(self):
         self.found = {"rain": asyncio.Event()}
-        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [call("search_web", say="", query="rain")]]
+        say = "Let me look that up for you, it will only take me a moment."
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [call("say_nothing")], [call("search_web", say=say, query="rain")]]
         self.commit("Go to the kitchen.")
         await self.driving()
+        await self.asked(2)
         self.commit("Will it rain?")
-        await until(lambda: len(self.talk.running) == 2)
+        await self.midway(say)      # the model has seen the trip running, and not yet the search
+        self.assertEqual(len(self.talk.running), 2)
         tasks = [running.task for running in self.talk.running]
         await self.end_session()
         await asyncio.wait(tasks, timeout=1)
@@ -633,7 +773,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_busy_while_hearing_thinking_and_speaking_but_not_for_a_trip_alone(self):
         thinking = asyncio.Event()
-        self.scripts = [[thinking, call("navigate_to", **TO_THE_KITCHEN)]]
+        self.scripts = [[thinking, call("navigate_to", **TO_THE_KITCHEN)], [call("say_nothing")]]
         self.assertFalse(self.talk.busy())
         self.partial("Go to")
         await until(self.talk.busy)
@@ -643,8 +783,19 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         thinking.set()
         await until(self.mouth.sounding)
         self.assertTrue(self.talk.busy())
+        await self.asked(2)
         await self.rest()
         self.assertEqual([running.name for running in self.talk.running], ["navigate_to"])
+
+    async def test_busy_from_the_start_of_a_tool_until_the_model_is_asked_again(self):
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [call("say_nothing")]]
+        self.commit("Go to the kitchen.")
+        await until(lambda: self.talk.running)
+        async with asyncio.timeout(3):
+            while len(self.model_inputs) < 2:
+                self.assertTrue(self.talk.busy())
+                await asyncio.sleep(0.001)
+        await self.rest()
 
 
 if __name__ == "__main__":

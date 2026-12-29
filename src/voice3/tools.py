@@ -51,10 +51,10 @@ REFUSAL_NOTES = {
     "not_started": "the move before it did not finish, so this one was not started",
 }
 
-# The first parameter of every tool that takes time. The conversation speaks it.
+# The first parameter of every tool that takes time, and of the goodbye. The conversation speaks it.
 SAY = {
     "type": "string",
-    "description": "A few words to say aloud as this tool starts. Words about anything else go in your reply, not here.",
+    "description": "Spoken aloud as this tool starts, only when your reply has no words of its own. A few words, about this tool.",
 }
 # The second parameter of every tool that turns the wheels.
 WHEN = {
@@ -82,6 +82,7 @@ TOOLS = [
     tool(
         "end_session",
         "Ends the conversation once what you are saying has been said. After that you hear only your wake word.",
+        say=SAY,
     ),
     tool(
         "search_web",

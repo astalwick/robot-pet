@@ -5,8 +5,10 @@ ended, a model call that ended. After each event, and ten times a second
 anyway, the conversation looks at the clock and the log. If it holds something the model has not seen, the model is
 asked, with the whole log, what to say and do now. That one rule is the whole
 engine: a question asked during a trip, a tool's result, a timer and a second
-request are all just something new in the log. A tool that is still running is
-nothing new, so the model rests until it ends or someone speaks.
+request are all just something new in the log. So is a tool the model has just
+started: as in any agent loop it is asked again after its tools, and it often
+keeps the rest of its answer for then. A tool it has seen running is nothing
+new until it ends, so the model rests until then or until someone speaks.
 
 The log holds only what happened. Of a reply it keeps the words that came out
 of the loudspeaker, so the model is never told it said something nobody heard.
@@ -33,11 +35,11 @@ from voice3.mouth import Line
 log = setup_logging("robot-voice")
 
 TICK_SECS = 0.1             # how often the clock is looked at when nothing happens
-TOGETHER_SECS = 0.5         # a result waits this long for the tools started with it, so the model is asked once about them
+QUICK_SECS = 0.5            # a tool just started is given this long to end before the model is asked about it
 PERSON_QUIET_SECS = 3.0     # the ears heard half a sentence and then nothing for this long: the person is not talking
 WAIT_SECS = 10.0            # the longest the mouth holds its words for the person, or for an answer to them
 PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big
-UNSPOKEN_TOOLS = ("say_nothing", "end_session")     # they change the conversation itself, and are done as they are called
+OWN_TOOLS = ("say_nothing", "end_session")      # they change the conversation itself, and are done as they are called
 
 RUNNING = "Still running. You will be told when it finishes."
 FINISHED = "[{}] {} finished: {}"
@@ -73,6 +75,7 @@ class Call:
     line: Line | None = None            # the few words said as it starts
     task: asyncio.Task | None = None
     result: dict | None = None
+    started_at: float = field(default_factory=time.monotonic)
     ended_at: float | None = None
     views: list | None = None           # the picture it took
     shown_running: bool = False         # the model has seen it still running, so its result is told in a line of its own
@@ -124,7 +127,7 @@ class Conversation:
         self.reply: Reply | None = None             # what that call has said and done so far
         # What the model has not seen yet. Either is a reason to ask it.
         self.unseen_at: float | None = None         # when the newest words it has not seen were heard
-        self.ended: list[Call] = []                 # tools whose result it has not seen
+        self.news: list[Call] = []                  # tools that started or ended since it was last asked
         self.asked = (None, [])                     # those two as the call under way found them, to put back if it is dropped
         self.spent: set[float] = set()              # the requests that reached their limit
         self.running: list[Call] = []
@@ -236,9 +239,12 @@ class Conversation:
             return
         if self.unseen_at:
             self.ask(self.unseen_at)
-        # A tool the model has not seen running was started together with the one that ended, and may end in a moment too.
-        elif self.ended and (now - self.ended[0].ended_at > TOGETHER_SECS or all(call.shown_running for call in self.running)):
-            self.ask(max(call.heard_at for call in self.ended))
+        # It is asked about its tools once the mouth has said what it had, so all of that shows as said,
+        # or at once when the mouth is held for the person, who is waiting for this.
+        # A tool just started gets a moment to end first: after that it shows as still running.
+        elif self.news and (self.mouth.paused or not self.mouth.lines) and all(
+                call.shown_running or now - call.started_at > QUICK_SECS for call in self.running):
+            self.ask(max(call.heard_at for call in self.news))
 
     def ask(self, heard_at: float) -> None:
         """Start a model call for the request heard at `heard_at`. Past the request's limit, it may only say where things stand."""
@@ -248,8 +254,8 @@ class Conversation:
             self.spent.add(heard_at)
             self.log.append(Message("developer", LIMIT))
             tool_choice = "none"
-        self.asked = (self.unseen_at, self.ended)
-        self.unseen_at, self.ended = None, []
+        self.asked = (self.unseen_at, self.news)
+        self.unseen_at, self.news = None, []
         model_input = self.render()
         self.reply = Reply(heard_at)
         self.log.append(self.reply)
@@ -260,12 +266,14 @@ class Conversation:
         """One model call: its sentences go to the mouth and its tools start as they arrive."""
         failed = False
         said = None     # the few words the next tool call starts with: they arrive ahead of it
+        wrote = False   # the reply has words of its own, and so its tools' few words are left unsaid
         try:
             async for piece in self.think(model_input, tool_choice):
                 match piece:
                     case ("sentence", text):
+                        wrote = True
                         reply.lines.append(self.say(reply, text))
-                    case ("say", text):
+                    case ("say", text) if not wrote:
                         said = self.say(reply, text)
                         reply.lines.append(said)
                     case ("call", name, arguments, call_id):
@@ -289,7 +297,7 @@ class Conversation:
         self.error = "The model is not answering." if failed else None
         self.failures = 0
         # It said nothing and looks nothing up to answer with, so the mouth goes on with what it had.
-        if self.answering == reply.heard_at and all(call.name in UNSPOKEN_TOOLS for call in reply.calls):
+        if self.answering == reply.heard_at and all(call.name in OWN_TOOLS for call in reply.calls):
             self.answering = self.waiting_since = None
 
     def drop_unbegun_reply(self) -> None:
@@ -302,9 +310,9 @@ class Conversation:
 
     def put_back(self) -> None:
         """What the dropped call was to see is unseen again."""
-        unseen_at, ended = self.asked
+        unseen_at, news = self.asked
         self.unseen_at = self.unseen_at or unseen_at
-        self.ended = ended + self.ended
+        self.news = news + self.news
 
     # Saying and doing
 
@@ -319,12 +327,13 @@ class Conversation:
     def start(self, reply: Reply, call: Call) -> None:
         reply.calls.append(call)
         self.note("tool", name=call.name, arguments=call.arguments)
-        if call.name in UNSPOKEN_TOOLS:
+        if call.name in OWN_TOOLS:
             call.result = {"ok": True}
             self.ending = self.ending or call.name == "end_session"
             return
         call.task = asyncio.create_task(self.work(call))
         self.running.append(call)
+        self.news.append(call)
 
     async def work(self, call: Call) -> None:
         try:
@@ -351,7 +360,7 @@ class Conversation:
         else:
             call.views = views
         if call.heard_at not in self.spent:
-            self.ended.append(call)
+            self.news.append(call)
 
     # What the model is sent
 
@@ -370,7 +379,9 @@ class Conversation:
             if said := " ".join(filter(None, (line.sounded() for line in entry.lines if line not in tools_words))):
                 model_input.append({"role": "assistant", "content": said})
             for call in entry.calls:
-                arguments = {**call.arguments, "say": call.line.sounded()} if call.line else call.arguments
+                arguments = call.arguments
+                if "say" in arguments:
+                    arguments = {**arguments, "say": call.line.sounded() if call.line else ""}
                 call.shown_running = call.shown_running or call.result is None
                 model_input.append({"type": "function_call", "call_id": call.call_id, "name": call.name, "arguments": json.dumps(arguments)})
                 output = RUNNING if call.shown_running else json.dumps(call.result)
@@ -389,7 +400,7 @@ class Conversation:
 
     def busy(self) -> bool:
         """Something is being heard, thought or said, or the model is about to be asked."""
-        return bool(self.asking or self.mouth.lines or self.person_since or self.unseen_at or self.ended)
+        return bool(self.asking or self.mouth.lines or self.person_since or self.unseen_at or self.news)
 
     def end(self) -> None:
         """The session is over. Whatever was still running is ended, and the log says so."""
@@ -401,4 +412,4 @@ class Conversation:
             call.task.cancel()
             self.finish(call, dict(ENDED))
         self.asking = self.unseen_at = self.person_since = None     # nothing is left waiting to be asked
-        self.ended = []
+        self.news = []

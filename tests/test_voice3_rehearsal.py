@@ -122,29 +122,29 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_trip_drives_the_fake_robot_and_its_arrival_is_told(self):
         await self.rehearsal.do("trip takes 1.5")
-        self.start(called("navigate_to", **TO_THE_KITCHEN), said("Here."))
+        self.start(called("navigate_to", **TO_THE_KITCHEN), called("say_nothing"), said("Here."))
         self.hear("Go to the kitchen.")
         await self.until(lambda: self.rehearsal.robot.goal and self.rehearsal.robot.goal["state"] == "navigating")
         await self.until(lambda: not self.engine.busy())    # a trip under way is not being busy
         self.assertEqual(self.rehearsal.robot.goal["state"], "navigating")
         await self.until(lambda: "Here." in self.lines_heard())
         await self.until(lambda: not self.engine.busy())
-        outcome = json.loads(self.openai.requests[1]["input"][-1]["output"])
+        outcome = json.loads(self.openai.requests[2]["input"][-1]["content"].partition(" navigate_to finished: ")[2])
         self.assertEqual((outcome["goal"]["target"], outcome["goal"]["state"]), ("kitchen", "arrived"))
         self.assertEqual(self.lines_heard(), ["On my way.", "Here."])
 
     async def test_a_search_keeps_the_engine_busy_until_it_is_answered(self):
         self.enterContext(mock.patch("voice_rehearsal.SEARCH_SECS", 0.8))
         await self.rehearsal.do("search hockey: Montreal won.")
-        self.start(called("search_web", say="Hm.", query="hockey"), said("Montreal."))
+        self.start(called("search_web", say="Hm.", query="hockey"), called("say_nothing"), said("Montreal."))
         self.hear("Who won the hockey?")
         await self.until(self.engine.busy)
         await self.until(lambda: not self.engine.busy())
         self.assertEqual(self.lines_heard(), ["Hm.", "Montreal."])
-        self.assertEqual(json.loads(self.openai.requests[1]["input"][-1]["output"]), {"ok": True, "answer": "Montreal won."})
+        self.assertIn('search_web finished: {"ok": true, "answer": "Montreal won."}', self.openai.requests[2]["input"][-1]["content"])
 
     async def test_the_session_ends_once_the_goodbye_is_said(self):
-        self.start(said("Bye.") + called("end_session"))
+        self.start(said("Bye.") + called("end_session", say=""))
         self.hear("That is all.")
         await self.until(self.engine.session.done)
         self.assertEqual(self.lines_heard(), ["Bye."])
@@ -154,9 +154,10 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.engine.busy())
 
     async def test_the_engine_is_not_busy_after_a_goodbye_during_a_trip(self):
-        self.start(called("navigate_to", **TO_THE_KITCHEN), said("Bye.") + called("end_session"))
+        self.start(called("navigate_to", **TO_THE_KITCHEN), called("say_nothing"), said("Bye.") + called("end_session", say=""))
         self.hear("Go to the kitchen.")
-        await self.until(lambda: "On my way." in self.lines_heard())
+        await self.until(lambda: len(self.openai.requests) == 2)
+        self.assertEqual(self.lines_heard(), ["On my way."])
         self.hear("That is all.")
         await self.until(self.engine.session.done)
         self.assertFalse(self.engine.busy())

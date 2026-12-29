@@ -260,6 +260,53 @@ half a second into a two-metre move halts it, and the robot does not claim it mo
 lost and I look again at the ending. If a stop is slow, I read the time between the person's first sound and
 the wheels' stop. If a stopped move is reported as done, I look at what the tool's result said.
 
+**Run 7** (02:32). The stops themselves were right. Then the robot hung up on the person.
+
+- "Stop talking.": silent 0.6 s after the first word was out. The session stayed open, and the model had
+  nothing to add. The second time, the trip under way kept going.
+- "Stop." and "Stop stop stop.": the wheels were sent their stop 0.75 s and 0.83 s after the person began to
+  speak, on the first partial, before the sentence was committed. The robot said nothing afterwards. That is
+  what a person does who has just been told to stop three times.
+- The first "Stop talking." also sent a stop to the wheels, because its first partial was the one word "Stop".
+  Nothing was moving. Had a trip been under way it would have been halted. I leave that: a robot that waits
+  to hear whether "stop" has a second word is worse.
+- **"Go to the kitchen." for the third time: "Going to the kitchen now.", and two seconds later "Okay, I'll stop
+  here."** and the session ended, with the trip. Nobody had said a word. Everything after it in the scene was
+  said to a robot that was no longer listening.
+
+**What it was.** The model had been asked, as it is after every tool it starts, whether it had more to say. Its
+log showed three trips, each reading "Still running", and two lines further down saying that two of them had
+been stopped. I asked that same question 48 times: nothing to add 32, `stop_moving` 6, `check_navigation` 6,
+`end_session` 3, words 1. So one time in five the robot would have stopped a trip it had just been asked to
+make, or left. With fewer trips in the log it had been 53 of 54, which is why three runs of `walk_and_talk`
+never showed it. A long evening has more trips than three.
+
+| what the log shows for a trip that is over | nothing to add | stopped or left | other |
+|---|---|---|---|
+| "Still running", and a line further down (as it was), 48 | 32 | 9 | 7 |
+| its result, and the line further down, 96 | 84 | 3 | 9 |
+| the same, and a running tool reads "Started. It goes on by itself, and you will be told when it finishes.", 96 | 89 | 0 | 7 |
+
+The seven others in the last row are `check_navigation`, which costs a moment and harms nothing.
+
+The result cannot simply take the call's place when it arrives: then the arrival reads as old, and the robot
+does not announce it (silent 8 of 12). So the result is told at the end of the log first, and takes the call's
+place once the model has answered it. On a made-up log with three earlier trips, 16 calls each, before and
+after: asked about a fourth trip just started, nothing to add 13 (and once "I've arrived at the office.", which
+was not true) against 16; its arrival announced 16 and 16; a joke asked for on the way told 16 and 16; the
+dance owed at the arrival done 16 and 16.
+
+## Run 8: `stops` again
+
+**Expected.** As run 7 up to the third "Go to the kitchen."; then the trip goes on, "Stop stop stop." halts it,
+the next trip starts, "Arrête !" halts that. Then the short moves: the battery and the time are answered while
+the move runs; "Turn left and tell me what you see" turns, then looks, then tells. "Stop." half a second into a
+two-metre move halts it, and the robot does not claim it moved two metres.
+
+**If not.** If it leaves or stops by itself again, the log's shape is still wrong and I replay the question.
+
+## What still feels wrong
+
 (kept current; the hand-in copies it)
 
 - Luna sometimes starts a search with an empty query alongside other tools, to have somewhere to put a few

@@ -1499,3 +1499,11 @@ Faults
 - A model call given up as stalled is not counted: it never says what it used.
 - Twice a test failed once and never again: one of the service's 44 in thirteen runs of its file, and one
   of the ten smaller files' 111 in 28 runs, each time just after other test files had run.
+
+## Where I stopped
+
+After run 31, with $0.55 of the ledger's $10 spent. The brief says to stop when the list above has stopped
+getting shorter, and it has: the last three runs took one thing off it (the answer told again after an
+"Mm-hmm") and put more on. What is left on it is of three kinds. Habits of Luna's that I could only change
+with a sentence of prompt written against that one habit, which the brief rules out. Scribe's timing, which
+is not mine. And what the room cannot play. More runs would count these again and would not remove them.

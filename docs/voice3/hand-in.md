@@ -188,6 +188,10 @@ every word.
 Counts like "5 of 12" are one moment from a rehearsal put to Luna again that many times. Run numbers are in
 `6 - rehearsals.md`.
 
+I stopped after 31 runs because this list had stopped getting shorter, not because it is short. Most of
+what is left is a habit of Luna's that I could only have changed with prompt text written against that one
+habit, Scribe's timing, or something the room cannot play.
+
 **Hearing**
 
 - A short word said over the robot ("Stop.", "Why?") sometimes gets no partial from Scribe. It is then acted

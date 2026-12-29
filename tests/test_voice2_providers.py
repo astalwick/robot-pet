@@ -392,16 +392,17 @@ class ChainTest(ChainCase):
         await self.a_moment()
         self.assertEqual(len(self.model.calls), 2)
 
-    async def test_a_search_answer_after_a_stop_is_recorded_and_never_said(self):
+    async def test_a_search_answer_after_a_stop_is_never_said(self):
         hold = asyncio.Event()
         self.answer("weather", searched("Let me check.", "Five degrees and snowing.", hold))
         self.hear("commit", "What's the weather?")
         await self.until(lambda: self.audio.heard == ["Let me check."])
         self.hear("commit", "Stop.")
         hold.set()
-        await self.until(lambda: "You (not said aloud): Five degrees and snowing." in self.conversation.record)
+        await self.until(lambda: self.conversation.requests[0].task.done())
         await self.a_moment()
         self.assertEqual(self.audio.heard, ["Let me check."])
+        self.assertEqual(self.conversation.record, ["Person: What's the weather?", "You: Let me check.", "Person: Stop.", "[you stopped]"])
 
     async def test_a_model_that_fails_says_nothing_and_the_next_request_works(self):
         self.answer("joke", RuntimeError("The model `no-such-model` does not exist"))
@@ -515,7 +516,7 @@ class ChainTest(ChainCase):
 class OthersWorkTest(ChainCase):
     """What a request is told about the work and the speech of the others."""
 
-    async def test_an_answer_waiting_to_be_said_is_known_to_the_next_request(self):
+    async def test_an_answer_waiting_to_be_said_is_not_given_to_the_next_request(self):
         search_done = asyncio.Event()
         search_done.set()
         self.answer("weather", searched("Let me check.", "Five degrees and snowing.", search_done))
@@ -526,11 +527,10 @@ class OthersWorkTest(ChainCase):
         self.hear("commit", "Hang on a second.")
         await self.until(lambda: len(self.model.calls) == 2)
         self.audio.finish.set()
-        self.assertEqual([turn["content"] for turn in self.model.calls[1]["input"]], [
-            "What's the weather?",
-            "You: Let me check. [cut off]",
-            "You are saying this now, or are about to: “Five degrees and snowing.”",
-            "Hang on a second.",
+        self.assertEqual([(turn["role"], turn["content"]) for turn in self.model.calls[1]["input"]], [
+            ("user", "What's the weather?"),
+            ("system", "You: Let me check. [cut off]"),
+            ("user", "Hang on a second."),
         ])
 
     async def test_a_later_question_is_not_the_moves_to_answer(self):
@@ -546,7 +546,7 @@ class OthersWorkTest(ChainCase):
         self.audio.finish.set()
         missed = self.model.calls[2]["input"][0]["content"]
         self.assertIn(HANDLED.format("What's your battery at?"), missed)
-        self.assertIn("You are saying this now, or are about to: “Eighty percent.”", missed)
+        self.assertNotIn("Eighty percent.", missed)   # nobody has heard all of it yet
         self.assertNotIn("Person: What's your battery at?", missed)
 
 
@@ -648,8 +648,9 @@ class InterruptionTest(ChainCase):
         await self.until(lambda: self.audio.heard == ["Once upon a time."])
         self.hear("commit", "Be quiet.")
         hold.set()
-        await self.until(lambda: "You (not said aloud): There was a robot." in self.conversation.record)
+        await self.until(lambda: self.conversation.requests[0].task.done())
         self.assertEqual(self.audio.heard, ["Once upon a time."])
+        self.assertEqual(self.conversation.record, ["Person: Tell me a story.", "You: Once upon a time.", "Person: Be quiet.", "[you went quiet]"])
 
 
 class StopAndQuietFixtureTest(ChainCase):

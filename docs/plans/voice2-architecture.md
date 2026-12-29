@@ -86,7 +86,7 @@ Each of these was a special case in an earlier plan. The idea does not have them
 - Lines play in the order they became ready, so an arrival can be announced after a forecast.
 - Each trip that ends by itself costs one small model call, even when the model then chooses silence.
 - "Stop" with nothing moving still sets the stop mark. A move asked for a moment earlier that had not started is refused.
-- Saying three words or more out loud while the robot talks cuts it off, whatever they are. The model sees what was cut and what was left unsaid, and picks up again ("…anyway, it's five degrees") or answers, or stays quiet. That costs a model call, about a second, before it carries on.
+- Saying three words or more out loud while the robot talks cuts it off, whatever they are. The model sees what was cut, and picks up again ("…anyway, it's five degrees") or answers, or stays quiet. That costs a model call, about a second, before it carries on.
 - A line that is cut off is recorded whole with `[cut off]`. Voice2 does not know which words were heard.
 - A hosted search that is already running cannot take in a correction the person makes while it runs. The model sees the correction on its next call.
 - One spoken stop can send the stop pair two or three times: on each partial and on the commit. Stops are harmless to repeat.
@@ -161,18 +161,16 @@ Person: Go to the kitchen.
 You: On my way.
 Person: What's the weather in Longueuil?
 You: Let me check. [cut off]
-You (not said aloud): It should take a minute.
 [trip {"target": "kitchen", "state": "arrived"}, for “Go to the kitchen.”]
 ```
 
-The person's words go in when they are committed. After a stop comes `[you stopped]` and after a quiet `[you went quiet]`: the code has already carried it out, and without that note the model sometimes stopped again on the next request and lost it. A line goes in when it finishes playing, is cut off, fails, or is left unsaid. Work that ends goes in when the wheels say so. Nothing else writes to it.
+The person's words go in when they are committed. After a stop comes `[you stopped]` and after a quiet `[you went quiet]`: the code has already carried it out, and without that note the model sometimes stopped again on the next request and lost it. A line goes in when it finishes playing, is cut off or fails. A line that is left unsaid is dropped: the model is not told about it. Work that ends goes in when the wheels say so. Nothing else writes to it.
 
 The record and the list of requests last as long as the conversation, which is one run of the voice service. They are short and simply kept. Only the last forty entries go into a new request.
 
 Each request remembers how much of the record its chain has been told (`seen`). Two places use `seen`:
 
-- **A new request** is given the recent record, and its own words (`Conversation.input_for`). Something asked earlier that is still being done is shown in its place as a note saying another request is doing it, not as the person's turn. As a turn nobody had answered, "move forward" was done again by whatever was asked during the move. What the person said and what they heard are given as real user and assistant turns, and everything else as system notes. As one block of notes, an old "Be quiet" was read as a standing order.
-- **Both** are also told what other requests are saying or have ready to say (`Conversation.about_to_say`, straight from the speaker's lines). A chain is often done several seconds before its answer has been heard, and the record only has what was heard. Without this, "Hang on a second" gave the forecast again while the first one was waiting to play.
+- **A new request** is given the recent record, and its own words (`Conversation.input_for`). Something asked earlier that is still being done is shown in its place as a note saying another request is doing it, not as the person's turn. As a turn nobody had answered, "move forward" was done again by whatever was asked during the move. What the person said and what they heard are given as real user and assistant turns, and everything else as system notes. The line being said as the request begins counts as heard. Lines still waiting to be said are given to nobody: a line is no part of the conversation until the person has heard it, so a reply can say what a waiting line is about to say. As one block of notes, an old "Be quiet" was read as a standing order.
 - **Every later model call of a request** first calls `Conversation.catch_up(request)`, which returns what happened since that chain was last told, as context and not as instructions: "While you were working, this happened. Anything asked here is being handled by its own request: use it only to decide what you say." Words that began another request are given as a note saying so. As plain "Person: What's your battery at?", a move that came back answered the battery question a second time, 24 times of 24. A tool result, a trip arriving and a hosted search finishing all go through it.
 
 That is how an older request learns it was cut off, that the person asked to be quiet, or that the person already asked something else, without acting on what a newer request is handling.
@@ -181,7 +179,7 @@ That is how an older request learns it was cut off, that the person asked to be 
 
 A request's speech comes in pieces. Its first model call is piece 0. `catch_up` starts a new piece, and `chain.py` starts one when a hosted search finishes part-way through a call. Each line remembers the piece it belongs to.
 
-`Speaker.hush(request, speaks_from)` leaves unsaid every piece of a request before `speaks_from`: it cuts the playing line if that line is in one of them, and moves waiting lines from them to the record as unsaid. Its task and its work carry on.
+`Speaker.hush(request, speaks_from)` leaves unsaid every piece of a request before `speaks_from`: it cuts the playing line if that line is in one of them, and drops the waiting lines from them. Its task and its work carry on.
 
 | What happened | What is left unsaid |
 | --- | --- |

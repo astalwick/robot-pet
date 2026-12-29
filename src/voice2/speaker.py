@@ -1,7 +1,7 @@
 """The speaker: one line at a time, in the order lines became ready, never while the person is speaking.
 
-It also writes the robot's side of the record: what the person heard, what was
-cut off, and what was left unsaid.
+It also writes the robot's side of the record: what the person heard and what
+was cut off. What was left unsaid is dropped.
 """
 
 from __future__ import annotations
@@ -36,9 +36,8 @@ class Speaker:
         self.record: list[str] = []     # the conversation's record, oldest first
 
     def say(self, request: Request, text: str) -> None:
-        """Line up something to say. Words from a hushed piece go in the record, unsaid."""
+        """Line up something to say. Words from a hushed piece are dropped."""
         if request.piece < request.speaks_from:
-            self.record.append(f"You (not said aloud): {text}")
             return
         self.lines.append(Line(request, text, request.piece))
         self.play_next()
@@ -109,6 +108,5 @@ class Speaker:
         for line in [line for line in self.lines if line.request is request and line.piece < request.speaks_from]:
             if line.synthesis:
                 line.synthesis.cancel()
-            self.record.append(f"You (not said aloud): {line.text}")
             self.lines.remove(line)
         self.play_next()

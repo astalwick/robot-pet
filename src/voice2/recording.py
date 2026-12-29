@@ -34,7 +34,7 @@ class Recording:
         self.notes.append((time.time(), kind, details))
 
     def note_record(self, record: list[str]) -> None:
-        """Note what is new in the conversation's record: what was said, cut off or left unsaid."""
+        """Note what is new in the conversation's record: what was said or cut off."""
         for entry in record[self.entries_noted:]:
             self.note("record", entry)
         self.entries_noted = len(record)

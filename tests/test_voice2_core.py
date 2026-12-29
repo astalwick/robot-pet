@@ -200,8 +200,6 @@ class StopTest(Voice2Test):
                 "Person: Go to the kitchen.",
                 "Person: A story.",
                 "You: On my way. [cut off]",
-                "You (not said aloud): Once upon a time there was a robot.",
-                "You (not said aloud): It lived in a kitchen.",
                 "[stopped by the person, for “Go to the kitchen.”]",
                 "Person: Stop moving!",
                 "[you stopped]",
@@ -227,7 +225,8 @@ class StopTest(Voice2Test):
         await self.a_moment()
 
         self.assertEqual(self.audio.heard, ["Ten past four."])
-        self.assertIn("You (not said aloud): Five degrees and snowing.", self.conversation.record)
+        self.assertEqual(self.conversation.record, ["Person: What's the weather?", "Person: Stop.", "[you stopped]",
+                                                    "Person: What time is it?", "You: Ten past four."])
 
     async def test_a_request_heard_before_the_stop_cannot_move_the_wheels(self):
         slow_model = asyncio.Event()
@@ -348,7 +347,7 @@ class SpeakerTest(Voice2Test):
         await self.until(lambda: self.robot.goal["state"] == "navigating")
         self.assertIn("You: On my way. [cut off]", self.conversation.record)
 
-    async def test_three_words_cut_the_robot_off_and_the_model_hears_what_went_unsaid(self):
+    async def test_three_words_cut_the_robot_off_and_the_model_hears_only_what_was_cut(self):
         self.model = {"story": self.tell_story}
         self.audio.finish.clear()
         self.hear("commit", "Tell me a story.")
@@ -360,8 +359,26 @@ class SpeakerTest(Voice2Test):
         await self.until(lambda: len(self.told) == 2)
 
         self.assertEqual(
-            [message["content"] for message in self.told[-1][1:3]],
-            ["You: Once upon a time there was a robot. [cut off]", "You (not said aloud): It lived in a kitchen."],
+            [message["content"] for message in self.told[-1]],
+            ["Tell me a story.", "You: Once upon a time there was a robot. [cut off]", "Oh really now?"],
+        )
+
+    async def test_the_sentence_being_said_is_given_and_the_one_waiting_is_not(self):
+        """A reply is written from what the person has heard. A sentence nobody has heard yet is no part of that."""
+        self.model = {"story": self.tell_story, "Why": self.time_now}
+        self.audio.finish.clear()       # the first sentence stays in the air
+        self.hear("commit", "Tell me a story.")
+        await self.until(lambda: self.audio.in_air)
+        self.hear("commit", "Why?")
+        await self.until(lambda: len(self.told) == 2)
+
+        self.assertEqual(
+            self.told[-1],
+            [
+                {"role": "user", "content": "Tell me a story."},
+                {"role": "assistant", "content": "Once upon a time there was a robot.", "phase": "final_answer"},
+                {"role": "user", "content": "Why?"},
+            ],
         )
 
     async def test_two_words_change_nothing_until_a_third_follows(self):

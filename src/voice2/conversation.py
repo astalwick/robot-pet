@@ -30,7 +30,6 @@ WENT_QUIET = "[you went quiet]"
 BEING_DONE = "The person asked: “{}” Another request is doing that right now. Don't start it again."
 HANDLED = "The person said: “{}” Another request is answering this. Don't answer it."
 MORE_TO_DO = " The to-do list has more on it. Mark this task done and begin the next one now."
-ABOUT_TO_SAY = "You are saying this now, or are about to: “{}”"
 TIMER = "A timer you set has gone off. Its note: “{}”"
 TIMER_WENT_OFF = "[a timer you set went off, with the note “{}”. Another request is answering this. Don't answer it.]"
 
@@ -175,10 +174,16 @@ class Conversation:
         The record holds a line for each sentence said, and sentences said back to back are given as one
         message, marked as the answer. As a message each, they read like several messages in reply to one
         request, and the model copied that: it wrote its answer twice.
+
+        The line being said right now is given too: the person is hearing it. Lines still waiting to be said
+        are not given: nobody has heard them.
         """
         being_done = [other.place for other in self.requests if other is not request and not other.task.done()]
+        entries = list(enumerate(self.record))[-CONTEXT_ENTRIES:]
+        if self.speaker.playing:
+            entries.append((None, f"You: {self.speaker.playing.text}"))
         model_input = []
-        for place, entry in list(enumerate(self.record))[-CONTEXT_ENTRIES:]:
+        for place, entry in entries:
             if place == request.place:
                 continue    # its own words come last
             if place in being_done and entry.startswith("Person: "):
@@ -192,13 +197,7 @@ class Conversation:
                     model_input.append({"role": "assistant", "content": entry.removeprefix("You: "), "phase": "final_answer"})
             else:
                 model_input.append({"role": "system", "content": entry})
-        model_input += [{"role": "system", "content": note} for note in self.about_to_say(request)]
         return model_input + [{"role": "user", "content": request.text}]
-
-    def about_to_say(self, request: Request) -> list[str]:
-        """What other requests are saying or have ready to say. The record only has it once the person has heard it."""
-        lines = [self.speaker.playing] if self.speaker.playing else []
-        return [ABOUT_TO_SAY.format(line.text) for line in lines + self.speaker.lines if line.request is not request]
 
     def catch_up(self, request: Request) -> list[dict]:
         """Called before every model call after a request's first: what its chain missed, as context.
@@ -211,7 +210,6 @@ class Conversation:
         for place, entry in list(enumerate(self.record))[request.seen:]:
             handled = place in others and entry.startswith("Person: ")
             missed.append(HANDLED.format(entry.removeprefix("Person: ")) if handled else entry)
-        missed += self.about_to_say(request)
         request.seen = len(self.record)
         request.piece += 1
         if request.speaks_from == math.inf and request.heard_at > self.wheels.stopped_at:

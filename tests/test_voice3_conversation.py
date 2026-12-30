@@ -818,6 +818,23 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.rest()
         self.assertEqual((len(self.model_inputs), len(self.checks), self.talk.in_flight), (2, 1, {}))
 
+    async def test_a_list_with_tasks_left_undone_goes_into_the_conversation_when_its_job_is_over(self):
+        todos = self.talk.todos     # the voice service's own list, so it is emptied in place
+        changes = [{"id": None, "task": "go to the kitchen", "status": "pending", "finding": "The lidar is not working."}]
+        self.scripts = [[call("update_todos", changes=changes)], [sentence("I can't get there.")]]
+        self.commit("Go to the kitchen.")
+        await self.rest()
+        self.assertEqual(todos, [])
+        self.assertIn("The lidar is not working.", content(self.talk.render(), "developer")[-1])
+
+    async def test_what_it_thought_is_handed_back_until_a_call_fails(self):
+        thought = {"type": "reasoning", "summary": [], "encrypted_content": "sealed"}
+        self.scripts = [[("thought", thought), call("wait", seconds=0)], [RuntimeError("refused")], [sentence("Waited.")]]
+        self.commit("Wait a moment.")
+        await self.rest()
+        self.assertIn(thought, self.model_inputs[1])
+        self.assertNotIn(thought, self.model_inputs[2])
+
     async def test_nothing_is_asked_about_while_a_tool_is_running(self):
         """Its next step may have been started in answer to someone else's words, so "nothing is under way" would not be true."""
         self.scripts = [[call("wait", seconds=0)], [sentence("Waited.")], [call("wait", seconds=30)], [call("say_nothing", reason="nothing_to_add")]]

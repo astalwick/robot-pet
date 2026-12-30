@@ -55,7 +55,7 @@ class Engine:
             synthesize = functools.partial(flash.synthesize, api_key=key, voice_id=voice_id, usage=self.usage)
 
         tools.camera_jpeg = rehearsal.camera_jpeg
-        tools.read_telemetry_snapshot = rehearsal.telemetry
+        tools.read_telemetry_snapshot = wheels.read_telemetry_snapshot = rehearsal.telemetry
         tools.send_voice_command = tools.publish_message = rehearsal.face   # never the real eyes or head
         tools.NOTES_PATH = str(rehearsal.folder / "notes.txt")   # its own notes, which start empty: never the robot's
 

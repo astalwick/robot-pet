@@ -75,6 +75,7 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
         # The engine puts the room's own in their place for good. Here they are put back after each test.
         for name in ("camera_jpeg", "read_telemetry_snapshot", "send_voice_command", "publish_message", "NOTES_PATH"):
             self.enterContext(mock.patch.object(tools, name, getattr(tools, name)))
+        self.enterContext(mock.patch.object(wheels, "read_telemetry_snapshot", wheels.read_telemetry_snapshot))
 
     def start(self, *scripts):
         self.openai.scripts = list(scripts)

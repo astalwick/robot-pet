@@ -141,7 +141,10 @@ Mine:
 
 5. **Honest states, not a flag.** Every state is earned by evidence, never
    set by a button or a restart.
-6. **The robot never moves itself to localize.** Confirmation comes from
+6. **The robot never moves itself to localize.** (Changed 2026-12-30: a trip
+   asked for by voice may, when lost, drive 20 cm, then turn 90 degrees and drive
+   20 cm more.)
+   Confirmation comes from
    motion that is already happening: a trip leaving, a gamepad drive.
 7. **Measured first.** Every bar comes from recorded floor data, replayed
    offline with the true answer labelled.
@@ -944,7 +947,8 @@ Arlen's:
 - Everyday changes never cost the pose; one patch through is "something
   changed", as long as the rule is common and not janky.
 - Five states.
-- The robot never moves itself to localize.
+- The robot never moves itself to localize. Changed 2026-12-30: a trip asked
+  for by voice may, with every cliff and distance sensor reporting.
 - A stopped trip resumes on its own.
 - The lidar starts on the wake word; only the lidar.
 - The gamepad is never slowed or blocked.

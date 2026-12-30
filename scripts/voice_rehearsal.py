@@ -20,13 +20,14 @@ A scene is a text file, one thing to a line, done in order:
     when answering <seconds>  once the robot has been talking or moving for this long: the next line is said over it
     trip takes <seconds>      how long a trip takes, from here on. 20 at first
     trip arrives              the trip under way arrives now
-    trip refused <reason>     trips are refused from here on, as the nav service refuses them: lost, off_map, busy
+    trip refused <reason>     trips are refused from here on, as the nav service refuses them: off_map, busy
+    trip lost <moves>         the robot is lost, and finds itself once it has made this many more moves
     move takes <seconds>      how long a turn or a drive takes, from here on. 6 at first
     search <word>: <answer>   what a web search finds when it asks about this word
     # a comment
 
 The fake house has a kitchen, a living room and an office. The robot starts in
-the living room and always knows where it is.
+the living room and knows where it is, unless the scene says it is lost.
 
 Speech that hasn't been said before is made once with a stock voice and kept.
 The mic also hears the motors while the robot moves: 22 s of the real robot
@@ -324,7 +325,8 @@ class Rehearsal:
         reading = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
         yaw = PLACES[self.place]["yaw"] + math.radians(self.turned())
         pose = {**PLACES[self.place], "yaw": math.remainder(yaw, math.tau)}
-        nav = {**reading["nav"], "localized": True, "state": "tracking", "places": PLACES,
+        lost = len(self.robot.moves) < self.robot.lost_for
+        nav = {**reading["nav"], "localized": not lost, "state": "searching" if lost else "tracking", "places": PLACES,
                "pose": pose, "goal": self.robot.goal}
         battery = {**reading["motor_battery"], "pack_voltage": 11.7, "cell_voltage": 3.9, "status": "ok",
                    "percent_estimate": 76, "stale": False, "stale_reason": None}
@@ -401,6 +403,8 @@ class Rehearsal:
                     self.arrive()
             case ["trip", "refused", reason]:
                 self.robot.refusal = {"ok": True, "accepted": False, "reason": reason}
+            case ["trip", "lost", moves]:
+                self.robot.lost_for = len(self.robot.moves) + int(moves)
             case ["move", "takes", seconds]:
                 self.move_secs = float(seconds)
             case ["search", _word, *_]:

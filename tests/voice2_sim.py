@@ -27,6 +27,7 @@ class FakeRobot:
         self.sent = []          # every message, in the order it arrived
         self.goal = None
         self.nav_lock = False
+        self.lost_for = 0       # trips wait, lost, until the robot has made this many moves
         self.refusal = None     # what the nav node answers instead of accepting a trip
         self.move_end = asyncio.get_running_loop().create_future()  # the running move answers when this is set
         self.move_end.set_result(None)                              # nothing is running yet
@@ -117,6 +118,8 @@ class FakeRobot:
             return slot.result()
         self.waiting = None
         self.moves.append(message)
+        if self.goal and self.goal["state"] in ("held", "navigating"):
+            self.goal = {**self.goal, "state": "cancelled", "reason": "stopped"}     # a move takes the wheels from a trip
         self.move_end = asyncio.get_running_loop().create_future()
         self.move_replied = replied
         return await self.move_end
@@ -149,7 +152,9 @@ class FakeRobot:
 
     def leave(self, goal):
         """The nav node's next tick after accepting a trip."""
-        if self.goal is goal:
+        if self.goal is goal and len(self.moves) < self.lost_for:
+            self.goal = {**goal, "waiting_for": "position"}
+        elif self.goal is goal:
             self.goal = {**goal, "state": "navigating", "remaining_m": 3.2}
 
     def close(self):

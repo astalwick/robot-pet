@@ -43,7 +43,7 @@ from voice3.mouth import Line
 log = setup_logging("robot-voice")
 
 TICK_SECS = 0.1             # how often the clock is looked at when nothing happens
-QUICK_SECS = 0.5            # a tool just started is given this long to end before the model is asked about it
+QUICK_SECS = 3.0            # a tool just started is given this long to end before the model is asked about it
 PERSON_QUIET_SECS = 3.0     # the ears heard half a sentence and then nothing for this long: the person is not talking
 WAIT_SECS = 10.0            # the longest the mouth holds its words for the person, or for an answer to them
 PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big. Their captions stay
@@ -66,6 +66,7 @@ STILL_OPEN = (
 )
 EARLIER = "Earlier in this conversation, as you noted it down:\n{}"
 TODOS = "Your to-do list:\n{}"
+TODOS_PUT_AWAY = "That job is over, so its to-do list is put away. It ended like this: {}"
 PICTURE_STORED = " [Stored. Retrieve this picture with show_pictures({})]"
 STOPPED = {"ok": False, "error": "stopped while it was under way: the person said stop"}
 DEAF = {"ok": False, "error": "you could not hear the person for a moment, so everything was stopped"}
@@ -105,6 +106,7 @@ class Reply:
     heard_at: float             # when the words it answers were heard. The wheels obey a stop by it
     lines: list[Line] = field(default_factory=list)     # everything it said, in order: its sentences and its tools' few words
     calls: list[Call] = field(default_factory=list)
+    thoughts: list[dict] = field(default_factory=list)  # what it thought first, sealed, to hand back to the model
 
 
 def clock(at: float) -> str:
@@ -254,10 +256,10 @@ class Conversation:
         for reply in [entry for entry in self.log if isinstance(entry, Reply)]:
             tools_words = [call.line for call in reply.calls]   # they stay with their calls
             if rest := [line for line in reply.lines if line in to_come and line not in tools_words]:
-                begun = Reply(reply.heard_at, [line for line in reply.lines if line not in rest], reply.calls)
+                begun = Reply(reply.heard_at, [line for line in reply.lines if line not in rest], reply.calls, reply.thoughts)
                 place = self.log.index(reply)
                 self.log[place:place + 1] = [begun] if begun.lines or begun.calls else []
-                reply.lines, reply.calls = rest, []     # the same reply, so a model call still under way adds to it here
+                reply.lines, reply.calls, reply.thoughts = rest, [], []     # the same reply, so a model call still under way adds to it here
                 self.log.append(reply)
 
     def stop(self, result: dict = STOPPED) -> None:
@@ -347,7 +349,8 @@ class Conversation:
         self.asked = (self.unseen_at, self.news)
         self.unseen_at, self.news = None, []
         model_input = self.render()
-        self.long = sum(len(value) for item in model_input for value in item.values() if isinstance(value, str)) > LONG_LOG
+        letters = [value for item in model_input if item.get("type") != "reasoning" for value in item.values() if isinstance(value, str)]
+        self.long = sum(map(len, letters)) > LONG_LOG
         self.checking = bool(check) and tool_choice == "auto"
         if self.checking:
             model_input.append({"role": "developer", "content": check})
@@ -365,6 +368,8 @@ class Conversation:
             think = self.think if self.asked[0] else self.think_job
             async for piece in think(model_input, tool_choice):
                 match piece:
+                    case ("thought", thought):
+                        reply.thoughts.append(thought)
                     case ("sentence", text):
                         wrote = True
                         reply.lines.append(self.say(reply, text))
@@ -389,6 +394,9 @@ class Conversation:
         if failed:
             self.failures += 1
             self.note("fault", error="the model call failed")
+            for entry in self.log:      # a thought the provider will not take back would fail every call from here on
+                if isinstance(entry, Reply):
+                    entry.thoughts.clear()
             if self.failures < 2:
                 self.put_back()     # and so it is asked again, and sees what the broken call did say and start
                 return
@@ -400,6 +408,9 @@ class Conversation:
         if self.checking and all(call.name in OWN_TOOLS for call in reply.calls):
             self.note("done", requests=[*self.in_flight.values()])
             self.in_flight.clear()
+            if self.todos:      # in place: the list is the voice service's
+                self.log.append(Message("developer", TODOS_PUT_AWAY.format(json.dumps(self.todos))))
+                self.todos.clear()
         # It has answered the news that these tools ended, so from here on each shows its result where its call is.
         # Left showing as running for good, a row of old trips reads as wheels still turning.
         for call in self.asked[1]:
@@ -509,6 +520,7 @@ class Conversation:
                     pictures.append(len(model_input))
                     model_input.append({"role": "user", "content": entry.views})
                 continue
+            model_input += entry.thoughts
             tools_words = [call.line for call in entry.calls]    # they are shown with their calls
             if said := " ".join(filter(None, (line.sounded() for line in entry.lines if line not in tools_words))):
                 model_input.append({"role": "assistant", "content": said})

@@ -224,7 +224,10 @@ its initial pose, loading that map first if it is another floor. That is how
 a robot carried to another floor works out which map it is on. `/run` is
 tmpfs, so a reboot always searches. The search runs on its own thread, back
 to back while the robot does not know where it is and every few seconds while
-it does, to catch a slip. The robot never moves itself to search.
+it does, to catch a slip. The nav bridge never moves the
+robot to search. A trip asked for by voice does (`src/voice3/wheels.py`): lost,
+it drives 20 cm forward and looks again. Still lost, or blocked, it turns 90
+degrees and tries once more.
 
 AMCL's own confidence (its pose covariance) is not used: AMCL only grades its
 particles against each other, so a robot carried to another room keeps a

@@ -5,6 +5,9 @@ for `after` waits for the work before it, and runs only if that went well.
 Neither may start if it was heard at or before the last stop, or before the
 words that last took the wheels. The motion bridge and the nav node check the
 stop time again on their side, so a move that slips past here is refused there.
+
+A trip that waits because the robot is lost drives a short way forward and looks
+again. Still lost, or blocked, it turns and tries once more another way.
 """
 
 from __future__ import annotations
@@ -12,8 +15,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import time
 
 from lib.log import setup_logging
+from telemetry.paths import DEFAULT_SUBSCRIBE_SOCKET
+from telemetry.socket_client import read_telemetry_snapshot
 
 log = setup_logging("robot-voice")
 
@@ -23,13 +29,17 @@ TRIP_POLL_SECS = 0.5
 NAV_LOCK_POLL_SECS = 0.25   # the nav node holds its lock for a moment after a voice move
 NAV_LOCK_POLLS = 20
 TRIP_POLLS_MISSED = 5       # the nav node silent for this many polls in a row, and nobody knows how the trip is going
+LOST_SECS = (5.0, 8.0)      # how long a trip waits, lost, before its first short move and before its second
+SLOWLY_FORWARD = {"forward_meters_per_second": 0.1, "turn_degrees_per_second": 0, "seconds": 2}     # 20 cm
+SLOWLY_LEFT = {"forward_meters_per_second": 0, "turn_degrees_per_second": 30, "seconds": 3}         # 90 degrees
+SHORT_MOVES = ([SLOWLY_FORWARD], [SLOWLY_LEFT, SLOWLY_FORWARD])
 
 # What the model is told about a trip, by what it waits for, why it ended or why it was refused.
 TRIP_NOTES = {
     "position": "still working out where it is; the trip leaves by itself once it knows",
     "lidar": "the lidar is starting up; the trip leaves by itself",
     "nav2": "the planner is starting up; the trip leaves by itself",
-    "lost": "could not work out where it is; moving the robot a little and asking again may help",
+    "lost": "could not work out where it is",
     "off_map": "the robot does not know where it is: this spot is on none of its saved maps. It needs putting somewhere it knows, or this area mapping",
     "place_on_other_map": "that place is on another saved map (another floor, named in the result); the robot has to be carried there first",
     "no_reply": "the part that drives trips has stopped answering, so nobody knows whether this one is still going",
@@ -61,6 +71,15 @@ def with_trip_note(result: dict) -> dict:
         return {**result, "note": "getting ready to leave; nothing is known to be in the way"}
     note = TRIP_NOTES.get(goal.get("waiting_for") or goal.get("reason") or result.get("reason") or result.get("error"))
     return {**result, "note": note} if note else result
+
+
+async def front_is_watched() -> bool:
+    """Every cliff and distance sensor is reporting. The motion service's safety gate passes over one that isn't."""
+    around = await asyncio.to_thread(read_telemetry_snapshot, DEFAULT_SUBSCRIBE_SOCKET)
+    if around is None or around["sources"].get("sensors", {}).get("stale") is not False:
+        return False
+    readings = around["sensors"].get("readings") or []
+    return {reading["role"] for reading in readings} >= {"cliff", "forward"} and all(reading["ok"] for reading in readings)
 
 
 class Wheels:
@@ -112,7 +131,7 @@ class Wheels:
                 if not reply.get("accepted"):
                     return with_trip_note(reply)
                 self.trip_cancelled.clear()
-                under_way = self.trip = asyncio.create_task(self.follow_trip())
+                under_way = self.trip = asyncio.create_task(self.follow_trip(heard_at, **parameters))
             else:
                 under_way = asyncio.create_task(self.ask_motion(tool, heard_at=heard_at, **parameters))
         # Outside the lock, so newer work can take the wheels meanwhile. Shielded: if whoever asked gives up,
@@ -167,10 +186,13 @@ class Wheels:
             await asyncio.sleep(NAV_LOCK_POLL_SECS)
         return await self.ask_nav("navigate_to", heard_at=heard_at, **goal)
 
-    async def follow_trip(self) -> dict:
-        """Watch a trip until it is over, by itself or because we cancelled it."""
+    async def follow_trip(self, heard_at: float, **asked) -> dict:
+        """Watch a trip until it is over, by itself or because we cancelled it. While it waits lost, make a short move."""
         goal = {"state": "held"}
         missed = 0
+        lost_since = None
+        short_moves = []    # what the motion bridge said of each
+        stayed_put = {}     # why it made none
         last_look = False
         while goal["state"] in ("held", "navigating") and not last_look:
             with contextlib.suppress(TimeoutError):
@@ -182,9 +204,35 @@ class Wheels:
                 goal = status.get("goal") or {"state": "forgotten"}
             elif last_look or missed == TRIP_POLLS_MISSED:
                 goal = {"state": "unknown", "reason": "no_reply"}
+
+            if goal["state"] != "held" or goal.get("waiting_for") != "position":
+                lost_since = None
+                continue
+            lost_since = lost_since or time.monotonic()
+            if len(short_moves) == len(LOST_SECS) or time.monotonic() - lost_since < LOST_SECS[len(short_moves)]:
+                continue
+            if not await front_is_watched():
+                stayed_put = {"stayed_put": "a cliff or distance sensor is not reporting, so it did not move to find out where it is"}
+                continue
+            if self.changing.locked():  # newer work is about to end this trip
+                continue
+            lost_since, stayed_put = None, {}
+            log.info("lost: making a short move to look again")
+            moved = await self.ask_motion("drive", heard_at=heard_at, steps=SHORT_MOVES[len(short_moves)])
+            if moved.get("error") in ("cancelled", "stopped"):
+                return moved
+            short_moves.append(moved)
+            reply = await self.start_trip(heard_at, **asked)    # the nav node drops its trip when a move takes the wheels
+            if self.trip_cancelled.is_set():
+                await self.ask_nav("nav_cancel")
+                return {"ok": False, "error": "cancelled"}
+            if not reply.get("accepted"):
+                return {**with_trip_note(reply), "short_moves": short_moves}
+            goal = reply["goal"]
         if last_look and goal["state"] == "cancelled":
             return {"ok": False, "error": "cancelled"}  # we ended it for newer work: said as a move cut short says it
-        return with_trip_note({"ok": True, "accepted": True, "goal": goal})
+        ended = {**with_trip_note({"ok": True, "accepted": True, "goal": goal}), **stayed_put}
+        return {**ended, "short_moves": short_moves} if short_moves else ended
 
     async def ask_motion(self, tool: str, **parameters) -> dict:
         return await ask(self.motion_socket, {"tool": tool, **parameters}, MOTION_REPLY_SECS)

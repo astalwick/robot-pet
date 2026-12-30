@@ -60,6 +60,9 @@ async def reply(client, model: str, usage, model_input: list[dict], tool_choice:
 
     A tool's `say` comes first in its arguments. It is yielded as ("say", text) as soon as it is whole, ahead of
     its call: the steps of a long drive take seconds to write, and the person should not wait for them in silence.
+
+    What it thought first is yielded as ("thought", item), sealed so that only the provider can read it. Handed back
+    with the reply on the next call, it does not have to be thought again.
     """
     pieces = asyncio.Queue()
     reading = to_its_end(read(client, model, usage, model_input, tool_choice, pieces))
@@ -80,6 +83,7 @@ async def read(client, model: str, usage, model_input: list[dict], tool_choice: 
             tools=tools.TOOLS,
             tool_choice=tool_choice,
             reasoning={"effort": "low"},    # the model spends it on acting, and next to none on talk
+            include=["reasoning.encrypted_content"],
             store=False,
             stream=True,
         )
@@ -102,6 +106,8 @@ async def read(client, model: str, usage, model_input: list[dict], tool_choice: 
                         written = None
                         if words := json.loads(say[1]).strip():
                             pieces.put_nowait(("say", words))
+                case "response.output_item.done" if event.item.type == "reasoning":
+                    pieces.put_nowait(("thought", {"type": "reasoning", "summary": [], "encrypted_content": event.item.encrypted_content}))
                 case "response.output_item.done" if event.item.type == "function_call":
                     written = ""
                     pieces.put_nowait(("call", event.item.name, json.loads(event.item.arguments), event.item.call_id))

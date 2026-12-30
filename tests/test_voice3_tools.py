@@ -214,7 +214,8 @@ class TimerNoteAndTodoTest(ToolCase):
 
     async def test_the_to_do_list_is_changed_a_task_at_a_time_until_everything_on_it_is_done(self):
         todos = self.conversation.todos     # the voice service's own list, so it is changed in place
-        await self.change_todos((None, "look in the kitchen", "in_progress", None), (None, "report", None, None))
+        result = await self.change_todos((None, "look in the kitchen", "in_progress", None), (None, "report", None, None))
+        self.assertEqual(result, {"ok": True, "added_as_number": [1, 2]})
         await self.change_todos((1, None, None, "A red ball."))
         await self.change_todos((1, None, "done", "A blue box."))
         kitchen = {"id": 1, "task": "look in the kitchen", "status": "done", "findings": ["A red ball.", "A blue box."]}
@@ -347,6 +348,10 @@ class FaceTest(ToolCase):
         self.assertEqual(self.face, [("head", {"look": [30, 10, -15], "for_seconds": 5})])
         with mock.patch.object(tools, "send_voice_command", return_value=None):
             self.assertEqual(await self.call("move_head"), {"ok": False, "error": "head_unavailable"})
+
+    async def test_a_head_asked_to_turn_past_its_limit_says_to_turn_the_body(self):
+        result, _caption = await self.call_and_see("move_head", left_degrees=-160)
+        self.assertEqual(result["note"], "Your head stopped at 120 degrees, its limit. To face further around, turn your body.")
 
     async def test_a_wait_lasts_its_seconds_up_to_a_limit(self):
         with mock.patch.object(asyncio, "sleep", mock.AsyncMock()) as slept:

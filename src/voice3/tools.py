@@ -31,6 +31,7 @@ CAMERA_URL = f"http://127.0.0.1:{DEFAULT_CAMERA_PORT}/snapshot.jpg"
 CAMERA_SECS = 5.0
 AT_PLACE_METERS = 2.0       # closer than this to a saved place is being there
 HEAD_SECS = 5.0             # robot-head may wait three seconds for its servos to be powered before it answers
+HEAD_TURN_DEGREES = 120     # as far as the head turns to either side
 STRAIGHT_DEGREES = 5        # a head within this of straight ahead and level gets the marks on its picture
 LONGEST_WAIT = 60.0         # seconds. A tool still running keeps the session open, so `wait` is for short pauses
 NOTES_PATH = "/home/pi/.config/robot-pet/voice2-notes.txt"    # one note to a line. Delete a line, or the file, to forget
@@ -141,7 +142,8 @@ TOOLS = [
         "navigate_to",
         "Drive to a saved place by name, or to a point on the map by its x and y. The robot plans its own way "
         "around obstacles. It returns when the robot has arrived, or says why it did not. A trip may wait before it "
-        "leaves: it then leaves by itself. If you name a place that does not exist, the result lists the places "
+        "leaves: it then leaves by itself. If the robot is lost, it makes a short move or two by itself to work "
+        "out where it is, then makes the trip. If you name a place that does not exist, the result lists the places "
         "that do.",
         say=SAY,
         when=WHEN,
@@ -346,6 +348,8 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
         case "move_head":
             head = await point_head(**arguments) or {"ok": False, "error": "head_unavailable"}
             if head["ok"]:
+                if abs(arguments["left_degrees"] or 0) > HEAD_TURN_DEGREES:
+                    head["note"] = f"Your head stopped at {HEAD_TURN_DEGREES} degrees, its limit. To face further around, turn your body."
                 head["views"] = await see(conversation.pictures, await snapshot())     # what the head faces now
             return head
         case "show_pictures":
@@ -386,11 +390,13 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
                 return {"ok": False, "error": f"no task on the list has the number {wrong[0]}. Nothing was changed."}
             if any(change["id"] is None and not change["task"] for change in changes):
                 return {"ok": False, "error": "a new task needs its task. Nothing was changed."}
+            added = []
             for change in changes:
                 todo = listed.get(change["id"])
                 if not todo:
                     todo = {"id": max([0] + [todo["id"] for todo in todos]) + 1, "task": "", "status": "pending", "findings": []}
                     todos.append(todo)
+                    added.append(todo["id"])
                 todo["task"] = change["task"] or todo["task"]
                 todo["status"] = change["status"] or todo["status"]
                 if change["finding"]:
@@ -400,7 +406,8 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
                 finished = list(todos)
                 todos.clear()
                 return {"ok": True, "note": "Every task is done, so the list is put away. This is the last you see of it.", "list": finished}
-            return {"ok": True}
+            # Told only "ok", it takes the task it sees on the list for an older one, and removes the one it thinks it added twice.
+            return {"ok": True, "added_as_number": added} if added else {"ok": True}
     log.warning("unknown tool %s %s", name, arguments)
     return {"ok": False, "error": f"unknown tool {name}"}
 

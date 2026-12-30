@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import time
 from collections import deque
 from contextlib import suppress
@@ -47,6 +48,7 @@ BACKLOG_SECS = 10.0         # the most audio kept while a connection opens
 SENT_FRAMES = 1000          # how many sent frames are remembered: 80 s, and Scribe commits within about 36 s
 RECONNECT_BASE_SECS = 0.2
 RECONNECT_MAX_SECS = 2.0
+MISHEARD_NAME = re.compile(r"\bluke\b", re.IGNORECASE)     # what Scribe often makes of "Bloop"
 ERRORS = ("error", "auth_error", "quota_exceeded", "input_error")
 
 
@@ -199,7 +201,7 @@ async def receive(link: Link, events: asyncio.Queue) -> None:
     async for message in link.ws:
         data = json.loads(message)
         kind = data.get("message_type")
-        text = (data.get("text") or "").strip()
+        text = MISHEARD_NAME.sub("Bloop", (data.get("text") or "").strip())
         link.replied_at = time.monotonic()
         if kind == "partial_transcript" and text:
             # Under motor noise Scribe can hold quiet words forever, sending the same partial every second.

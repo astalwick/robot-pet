@@ -209,6 +209,12 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
         socket = FakeScribe([(0.5, partial(" ")), (1.0, committed("", 0, 0))])
         self.assertEqual(await self.listen(tone(3000, 1.0) + tone(0, 3.0), socket), [])
 
+    async def test_its_name_misheard_as_luke_is_put_right(self):
+        """Heard so three times on the robot, once as "Hey, Luke, stop."."""
+        socket = FakeScribe([(0.5, partial("Hey, luke")), (1.2, committed("Hey, Luke, stop.", 0.2, 1.0))])
+        events = await self.listen(tone(3000, 1.0) + tone(0, 3.0), socket)
+        self.assertEqual([event[1] for event in events], ["Hey, Bloop", "Hey, Bloop, stop."])
+
     async def test_the_same_partial_twice_asks_for_the_commit(self):
         """Steady motors keep the gate open, so there is no tail to ask."""
         socket = FakeScribe([(2.0, partial("Take the")), (3.0, partial("Take the garbage out")),

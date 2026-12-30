@@ -92,6 +92,11 @@ class ReplyTest(unittest.IsolatedAsyncioTestCase):
         pieces = await self.pieces(*said("Off I go."), called("turn", '{"degrees": 90}', "call_7"), called("say_nothing", "{}", "call_8"), COMPLETED)
         self.assertEqual(pieces, [("sentence", "Off I go."), ("call", "turn", {"degrees": 90}, "call_7"), ("call", "say_nothing", {}, "call_8")])
 
+    async def test_what_it_thought_comes_sealed_ahead_of_its_reply(self):
+        thought = SimpleNamespace(type="response.output_item.done", item=SimpleNamespace(type="reasoning", encrypted_content="sealed"))
+        pieces = await self.pieces(thought, *said("Off I go."), COMPLETED)
+        self.assertEqual(pieces, [("thought", {"type": "reasoning", "summary": [], "encrypted_content": "sealed"}), ("sentence", "Off I go.")])
+
     async def test_what_a_tool_says_as_it_starts_is_handed_on_before_the_rest_of_its_call_is_written(self):
         rest = asyncio.Event()
         square = '{"say": "A \\"square\\", coming up!", "when": "now", "steps": [{"forward": 1}]}'
@@ -111,7 +116,7 @@ class ReplyTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([piece async for piece in model.reply(client, MODEL, self.usage, QUESTION, "none")], [])
         self.assertEqual(client.requests, [{
             "model": MODEL, "input": QUESTION, "tools": tools.TOOLS, "tool_choice": "none",
-            "reasoning": {"effort": "low"}, "store": False, "stream": True,
+            "reasoning": {"effort": "low"}, "include": ["reasoning.encrypted_content"], "store": False, "stream": True,
         }])
 
     async def test_usage_is_counted(self):

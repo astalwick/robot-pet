@@ -337,11 +337,14 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
             return result
         case "navigate_to":
             heading = arguments["heading_degrees"]
-            return await use_wheels(
+            trip = await use_wheels(
                 wheels, heard_at, name, arguments["say"], arguments["when"],
                 place=arguments["place"], x=arguments["x"], y=arguments["y"],
                 yaw=None if heading is None else math.radians(heading),
             )
+            if (trip.get("goal") or {}).get("reason") == "blocked":
+                trip["note"] = " ".join([trip["note"], *block_lines(await snapshot())])
+            return trip
         case "stop_moving":
             return with_refusal_note(await wheels.cancel(heard_at))
         case "check_navigation":

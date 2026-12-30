@@ -29,7 +29,7 @@ ros_modules = {
     for name in (
         "rclpy", "rclpy.action", "rclpy.duration", "rclpy.executors", "rclpy.node", "rclpy.qos", "rclpy.time",
         "action_msgs", "action_msgs.msg", "action_msgs.srv", "geometry_msgs", "geometry_msgs.msg",
-        "lifecycle_msgs", "lifecycle_msgs.srv", "nav2_msgs", "nav2_msgs.action", "nav2_msgs.srv",
+        "lifecycle_msgs", "lifecycle_msgs.srv", "nav2_msgs", "nav2_msgs.action", "nav2_msgs.msg", "nav2_msgs.srv",
         "nav_msgs", "nav_msgs.msg", "sensor_msgs", "sensor_msgs.msg", "std_msgs", "std_msgs.msg", "tf2_ros",
     )
 }
@@ -118,6 +118,26 @@ class TripTest(unittest.TestCase):
 
         self.node.on_goal_result(2, done(mock.Mock(status=4)))
         self.assertEqual(self.node.goal["state"], "arrived")
+
+    def tree_says(self, node_name, current_status, last_block):
+        change = types.SimpleNamespace(node_name=node_name, current_status=current_status)
+        with mock.patch.object(nav_node, "read_telemetry_snapshot", return_value={"drive_status": {"last_block": last_block}}):
+            self.node.on_trip_tree(mock.Mock(event_log=[change]))
+
+    def test_no_progress_ends_the_trip_only_when_a_safety_sensor_is_why(self):
+        block = {"reason": "forward_left_obstacle", "age_seconds": 0.1}
+        self.drive()
+        self.tree_says("NoProgress", "SUCCESS", None)                           # stuck, but nothing holds the wheels
+        self.tree_says("NoProgress", "SUCCESS", {**block, "age_seconds": 5.0})   # a block long over
+        self.tree_says("NoProgress", "FAILURE", block)                          # the follower failed some other way
+        self.tree_says("FollowPath", "SUCCESS", block)
+        self.assertEqual(self.node.goal["state"], "navigating")
+
+        self.tree_says("NoProgress", "SUCCESS", block)
+        self.assertEqual((self.node.goal["state"], self.node.goal["reason"], self.node.goal["blocked_by"]), ("failed", "blocked", "forward_left_obstacle"))
+        self.handle.cancel_goal_async.assert_called_once()
+        self.node.on_goal_result(1, done(mock.Mock(status=5)))      # Nav2's own answer comes after
+        self.assertEqual(self.node.goal["state"], "failed")
 
     def test_a_trip_fails_after_hold_s_of_holding_in_all(self):
         self.node.pose_state, self.node.clean = "searching", False

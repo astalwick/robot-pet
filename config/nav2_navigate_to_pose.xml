@@ -1,5 +1,5 @@
 <!--
-  Nav2 1.5's navigate_to_pose_w_replanning_and_recovery.xml with two changes:
+  Nav2 1.5's navigate_to_pose_w_replanning_and_recovery.xml with three changes:
 
   - "Start occupied" (205) gets the recovery moves too. A table leg in the
     saved map is fatter than the real one, so the robot parked beside it can
@@ -7,6 +7,9 @@
   - The first recovery move is a short drive forward. The axle is near the
     front, so turning or backing up swings the tail into whatever it is next
     to, and forward is usually the open side. It checks the live lidar first.
+  - NoProgress says when the path follower gave up because the robot was not
+    getting anywhere (105). It changes nothing here: the nav bridge reads it
+    in /behavior_tree_log, and ends the trip if a safety sensor is the cause.
 -->
 <root BTCPP_format="4" main_tree_to_execute="NavigateToPoseWReplanningAndRecovery">
   <BehaviorTree ID="NavigateToPoseWReplanningAndRecovery">
@@ -39,6 +42,9 @@
         <RecoveryNode number_of_retries="1" name="FollowPath">
           <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}" tracking_feedback="{tracking_feedback}"/>
           <Sequence>
+            <ForceSuccess>
+              <AreErrorCodesPresent name="NoProgress" error_code="{follow_path_error_code}" error_codes_to_check="105"/>
+            </ForceSuccess>
             <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
             <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
           </Sequence>

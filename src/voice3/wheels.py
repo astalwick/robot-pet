@@ -48,6 +48,7 @@ TRIP_NOTES = {
     "lidar": "the lidar is starting up; the trip leaves by itself",
     "nav2": "the planner is starting up; the trip leaves by itself",
     "lost": "could not work out where it is",
+    "blocked": "Trip failed: blocked.",
     "off_map": "the robot does not know where it is: this spot is on none of its saved maps. It needs putting somewhere it knows, or this area mapping",
     "place_on_other_map": "that place is on another saved map (another floor, named in the result); the robot has to be carried there first",
     "no_reply": "the part that drives trips has stopped answering, so nobody knows whether this one is still going",

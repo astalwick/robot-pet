@@ -100,7 +100,10 @@ map. Asking for the place the trip already names
 keeps the trip; another place replaces it. A trip is cancelled when
 robot-motion raises /nav_lock (a voice intent or a stop) or on a mode
 switch, and a driving one when the gamepad moves (a held one is waiting for
-exactly that push). The hub message carries the trip and its state.
+exactly that push). When Nav2 makes no progress because a safety sensor holds
+the wheels back, the trip fails as `blocked`, with the sensor's reason in
+blocked_by: Nav2 does not see what those sensors see, and would keep driving
+at it. The hub message carries the trip and its state.
 """
 
 import argparse
@@ -119,6 +122,7 @@ from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
+from nav2_msgs.msg import BehaviorTreeLog
 from nav2_msgs.srv import LoadMap, ManageLifecycleNodes
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
@@ -146,8 +150,9 @@ from telemetry.paths import (
     DEFAULT_NAV_POSE_PATH,
     DEFAULT_NAV_SOCKET,
     DEFAULT_PUBLISH_SOCKET,
+    DEFAULT_SUBSCRIBE_SOCKET,
 )
-from telemetry.socket_client import publish_message
+from telemetry.socket_client import publish_message, read_telemetry_snapshot
 
 log = setup_logging("robot-nav-bridge")
 
@@ -193,6 +198,8 @@ NUDGE_WINDOW_SECONDS = 1.0
 # so one stuck sensor cannot hold the pose forever. A robot still in the air
 # is noticed as picked up again on the next tick.
 HANDLED_MAX_SECONDS = 10.0
+# the safety gate held the wheels back this recently when Nav2 gave up: that is why it gave up
+BLOCK_FRESH_SECONDS = 1.0
 # a `record` without seconds records this long, and none longer than the max
 RECORD_SECONDS = 10.0
 RECORD_MAX_SECONDS = 120.0
@@ -346,6 +353,7 @@ class NavNode(Node):
         self.nav_cancel_client = self.create_client(CancelGoal, "/navigate_to_pose/_action/cancel_goal")
         self.bt_navigator_state_client = self.create_client(GetState, "/bt_navigator/get_state")
         self.nav2_manage_client = self.create_client(ManageLifecycleNodes, "/lifecycle_manager_navigation/manage_nodes")
+        self.create_subscription(BehaviorTreeLog, "/behavior_tree_log", self.on_trip_tree, 10)
         self.create_subscription(Bool, "/nav_lock", self.on_nav_lock, 10)
         self.create_subscription(Twist, "/cmd_vel_teleop", self.on_teleop, 10)
         self.create_subscription(Twist, "/cmd_vel", self.on_cmd_vel, 10)
@@ -1573,6 +1581,21 @@ class NavNode(Node):
                 self.end_goal("cancelled")
             else:
                 self.end_goal("failed", result.result.error_msg or f"status {result.status}")
+
+    def on_trip_tree(self, message: BehaviorTreeLog) -> None:
+        """End the trip when Nav2 makes no progress and a safety sensor is why."""
+        if not any(change.node_name == "NoProgress" and change.current_status == "SUCCESS" for change in message.event_log):
+            return
+        around = read_telemetry_snapshot(DEFAULT_SUBSCRIBE_SOCKET) or {}
+        block = (around.get("drive_status") or {}).get("last_block")
+        if block is None or block["age_seconds"] > BLOCK_FRESH_SECONDS:
+            return
+        with self.trip_lock:
+            if self.goal is None or self.goal["state"] != "navigating" or self.goal_handle is None:
+                return
+            self.goal_handle.cancel_goal_async()
+            self.goal["blocked_by"] = block["reason"]
+            self.end_goal("failed", "blocked")
 
     def end_goal(self, state: str, reason: str | None = None) -> None:
         """Mark the trip over, unless it already is (a cancel beat Nav2's

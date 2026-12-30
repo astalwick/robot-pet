@@ -137,6 +137,12 @@ class WheelToolTest(ToolCase):
         await self.call("navigate_to", when="after", place=None, x=2.5, y=-1.0, heading_degrees=90)
         self.wheels.take.assert_awaited_with(50.0, "navigate_to", "after", place=None, x=2.5, y=-1.0, yaw=math.pi / 2)
 
+    async def test_a_blocked_trip_names_the_sensor_and_its_distance(self):
+        self.wheels.take.return_value = {"ok": True, "goal": {"state": "failed", "reason": "blocked"}, "note": tools.TRIP_NOTES["blocked"]}
+        self.telemetry["drive_status"].update(roboclaw_ready=True, safety_reason="forward_left_obstacle")
+        next(reading for reading in self.telemetry["sensors"]["readings"] if reading["name"] == "forward_left")["distance_mm"] = 180
+        self.assertEqual((await self.call("navigate_to"))["note"], "Trip failed: blocked. Forward left sensor: 180 mm (forward movement blocked).")
+
     async def test_a_blocked_or_stalled_move_comes_with_what_usually_helps(self):
         for error, details, hint in (
             ("encoder_no_progress", {}, "Back up straight"),

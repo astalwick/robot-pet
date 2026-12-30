@@ -46,9 +46,10 @@ state, read by everyone, says how far the pose is trusted:
     checking   a pose not yet confirmed by a drive; trips go once its latest
                verdict passed ("clean")
     searching  no pose, or the judge dropped it after a run of failed scans
-               (the remembered pose goes and a trip in progress is held)
+               (the remembered pose goes, a trip in progress is held and the
+               barriers stand down)
     off_map    searching, and for off_map_s nothing on any map agreed:
-               trips are refused and the barriers stand down
+               trips are refused
     stale      the lidar is off; a pose held through it is checked afresh
 
 `localized` is tracking or clean checking. A trip goes only while localized.
@@ -1305,10 +1306,10 @@ class NavNode(Node):
         """Tell robot-motion how much room the body has to the nearest barrier,
         while there is a map pose. Nothing is sent in mapping mode or before
         AMCL has a pose, and the safety gate lets a stale value lapse. A pose
-        that is not trusted (localized no) still counts: a wrong stop near a
-        line beats driving over one while the flag is making its mind up.
-        Off the map the pose is anywhere, so nothing is sent then either."""
-        if self.mode != "localize" or self.state() == "off_map":
+        still being checked counts: a wrong stop near a line beats driving over
+        one while the judge is making its mind up. Once lost, the pose could be
+        anywhere, so nothing is sent then either."""
+        if self.mode != "localize" or self.state() in ("searching", "off_map"):
             return
         self.update_pose()
         if self.pose is None:

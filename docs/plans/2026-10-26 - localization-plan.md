@@ -312,9 +312,10 @@ One state, read by everyone, replaces `localized`:
 - A **running trip** continues through `checking`. If the pose is dropped,
   the trip stops and is held, and it resumes on its own when the robot is
   clean again.
-- **Barriers** come from TF's pose in every state except `off_map`. A
-  doubtful pose is still the best guess, and stopping wrongly beats not
-  stopping. In `off_map` only the cliff and forward sensors guard.
+- **Barriers** come from TF's pose in every state except `searching` and
+  `off_map`. A pose still being checked is the best guess, and stopping
+  wrongly beats not stopping. Once lost, only the cliff and forward sensors
+  and the lidar guard. (Changed 2026-12-30: `searching` used to keep them.)
 - **Save place** is refused outside `tracking` with "drive me a little
   first", on the dashboard and through the voice tool.
 - **Dashboard.** The marker is solid in `tracking`, soft in `checking`, grey
@@ -788,7 +789,7 @@ and a map switch also hold a trip; time spent switching maps counts toward
 `localized()` (tracking, or checking with the latest scan passing), the same
 rule a held trip is failed by.
 "Stop" or "cancel" in the first three words heard cancels the trip, whether
-or not a turn starts. Off the map the barriers stand down, as there is no
+or not a turn starts. While lost the barriers stand down, as there is no
 pose to measure them from.
 
 

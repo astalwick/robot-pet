@@ -300,9 +300,9 @@ with a second `map_server` (`filter_mask_server`) and
 After a barrier is drawn or deleted the bridge re-renders the mask and calls
 `/filter_mask_server/load_map`, so the next plan sees it without a restart.
 The gamepad never meets Nav2, so the bridge also publishes `/barrier_clearance`
-(the body's room to the nearest barrier ahead and behind, 10 Hz, only while
-localized) and `robot-motion`'s safety gate stops 0.2 m short of a line the
+(the body's room to the nearest barrier ahead and behind, 10 Hz, unless the
+robot is lost) and `robot-motion`'s safety gate stops 0.2 m short of a line the
 way it stops short of a lidar return (turning on the spot is never stopped).
-Not localized: no message, no rule. A robot that ends up inside a band can
+Lost: no message, no rule. A robot that ends up inside a band can
 still plan its way back out, as only the thin wall is forbidden.
 See [plans/2026-10-25 - virtual-barriers.md](plans/2026-10-25%20-%20virtual-barriers.md).

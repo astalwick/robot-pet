@@ -155,6 +155,17 @@ class TripTest(unittest.TestCase):
         self.node.last_scan_time = time.monotonic()
         self.assertEqual(self.node.state(), "searching")
 
+    def test_barriers_stand_down_while_the_robot_is_lost(self):
+        self.node.update_pose = mock.Mock()
+        self.node.barriers = {"downstairs": [{"x1": 1.0, "y1": -1.0, "x2": 1.0, "y2": 1.0}]}
+        self.node.barrier_clearance_publisher = mock.Mock()
+        for state, sent in (("tracking", 1), ("checking", 1), ("searching", 0)):
+            with self.subTest(state):
+                self.node.barrier_clearance_publisher.reset_mock()
+                self.node.pose_state, self.node.clean = state, False
+                self.node.publish_barrier_clearance()
+                self.assertEqual(self.node.barrier_clearance_publisher.publish.call_count, sent)
+
     def test_asking_again_for_the_same_place_keeps_the_trip(self):
         self.drive()
         goal = self.node.goal

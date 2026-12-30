@@ -162,8 +162,9 @@ TOOLS = [
     ),
     tool(
         "create_place",
-        "Remember the robot's current spot on the map under a name, so it can drive back to it later. "
-        "Only works once the robot knows where it is on a saved map.",
+        "Permanently saves the robot's current spot on the map under a name. Use it only when a person asks for a "
+        "place to be saved or remembered. To come back to a spot during a task, get its x and y from where_am_i and "
+        "give them to navigate_to. Only works once the robot knows where it is on a saved map.",
         name={
             "type": "string",
             "description": "The place name, for example 'kitchen' or 'living room': lowercase letters, digits, spaces, - and _ only.",

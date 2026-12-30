@@ -82,6 +82,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
         self.scripts = []       # one for each model call: the pieces it yields. An Event holds it there, an exception is raised there
         self.model_inputs = []  # what each model call was given
+        self.states = []        # and what each was told of the robot's state
         self.checks = []        # and each call that only asked whether a job was done, and was told yes
         self.tool_choices = []
         self.found = {}         # a search -> an Event its answer waits for
@@ -113,7 +114,9 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         if self.talk.checking and not self.scripts:     # asked whether a job is done, with no more for it to do: it is done
             self.checks.append(model_input)
             return
-        self.model_inputs.append(model_input)
+        # The robot's state is always there, so it is kept apart from what the tests read.
+        self.states.append([item["content"] for item in model_input if str(item.get("content")).startswith("Right now:")])
+        self.model_inputs.append([item for item in model_input if not str(item.get("content")).startswith("Right now:")])
         self.tool_choices.append(tool_choice)
         script = self.scripts.pop(0)
         for piece in script:
@@ -194,6 +197,17 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("\n- The dog is called Mia.\n", told.text)
         self.assertIn("\nThe places you can drive to: kitchen.\n", told.text)
         self.assertRegex(told.text, r"\n- \d\d:\d\d:\d\d: tea$")
+
+    async def test_each_call_is_told_the_robots_state_once_and_as_it_is_then(self):
+        nav = {"map": "home", "localized": True, "state": "tracking", "places": {}}
+        self.robot.telemetry["nav"] = {**nav, "pose": {"x": 1.0, "y": 2.0, "yaw": 0.0}}
+        self.scripts = [[sentence("Hello.")], [sentence("Hello again.")]]
+        self.commit("Hi, Bloop.")
+        await self.rest()
+        self.robot.telemetry["nav"] = {**nav, "pose": {"x": 3.0, "y": 2.0, "yaw": 0.0}}
+        self.commit("Hi again.")
+        await self.rest()
+        self.assertEqual(self.states, [["Right now:\nPosition: x 1.0, y 2.0, heading 0."], ["Right now:\nPosition: x 3.0, y 2.0, heading 0."]])
 
     async def test_the_to_do_list_is_shown_after_the_prompt_while_there_is_one(self):
         self.assertEqual(content(self.talk.render(), "developer"), ["You are Bloop."])

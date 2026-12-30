@@ -66,6 +66,7 @@ STILL_OPEN = (
 )
 EARLIER = "Earlier in this conversation, as you noted it down:\n{}"
 TODOS = "Your to-do list:\n{}"
+RIGHT_NOW = "Right now:\n{}"
 TODOS_PUT_AWAY = "That job is over, so its to-do list is put away. It ended like this: {}"
 PICTURE_STORED = " [Stored. Retrieve this picture with show_pictures({})]"
 STOPPED = {"ok": False, "error": "stopped while it was under way: the person said stop"}
@@ -365,6 +366,11 @@ class Conversation:
         said = None     # the few words the next tool call starts with: they arrive ahead of it
         wrote = False   # the reply has words of its own, and so its tools' few words are left unsaid
         try:
+            # The robot's state goes after the log and is not kept in it: the next call is given a new one.
+            around = await tools.snapshot()
+            if state := around and tools.right_now(around):
+                before_check = len(model_input) - self.checking
+                model_input.insert(before_check, {"role": "developer", "content": RIGHT_NOW.format(state)})
             think = self.think if self.asked[0] else self.think_job
             async for piece in think(model_input, tool_choice):
                 match piece:

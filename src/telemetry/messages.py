@@ -351,7 +351,11 @@ def drive_status_message(
     safety_reverse_reason: str | None = None,
     motion_power_requested: bool | None = None,
     roboclaw_ready: bool | None = None,
+    clearances_mm: dict[str, int] | None = None,
+    last_block: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """clearances_mm: the room the lidar and the barriers leave: lidar_forward, lidar_rear, barrier_ahead, barrier_behind.
+    last_block: the last time safety held the wheels back, {reason, age_seconds}."""
     payload: dict[str, Any] = {
         "state": state,
         "stop_reason": stop_reason,
@@ -374,6 +378,10 @@ def drive_status_message(
         payload["motion_power_requested"] = motion_power_requested
     if roboclaw_ready is not None:
         payload["roboclaw_ready"] = roboclaw_ready
+    if clearances_mm is not None:
+        payload["clearances_mm"] = clearances_mm
+    if last_block is not None:
+        payload["last_block"] = last_block
     return payload
 
 

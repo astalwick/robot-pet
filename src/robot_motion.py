@@ -196,6 +196,8 @@ class MotionRunner:
         self._last_safety = SafetyState(blocked=False)
         # the reason last applied to the commanded direction; logged when it changes
         self._last_blocked_by: str | None = None
+        # the last time safety held the wheels back: why, and when it last did
+        self._last_block: tuple[str, float] | None = None
         self._telemetry_read_slot = 0
         self._last_left_actual: int | None = None
         self._last_right_actual: int | None = None
@@ -524,6 +526,8 @@ class MotionRunner:
             if blocked_by != self._last_blocked_by:
                 log.info("safety block %s", f"on: {blocked_by}" if blocked_by else f"off: was {self._last_blocked_by}")
                 self._last_blocked_by = blocked_by
+            if blocked_by is not None:
+                self._last_block = (blocked_by, now)
 
             move_stop = None
             if self.intent_executor.active_move_distance_meters() is not None:
@@ -780,7 +784,19 @@ class MotionRunner:
             safety_reverse_reason=self._last_safety.reverse_reason,
             motion_power_requested=self._motion_power_requested(),
             roboclaw_ready=roboclaw_ready,
+            clearances_mm=self._clearances_mm(),
+            last_block=self._last_block and {"reason": self._last_block[0], "age_seconds": round(self.clock() - self._last_block[1], 1)},
         )
+
+    def _clearances_mm(self) -> dict[str, int]:
+        with self._sensors_lock:
+            lidar = self._lidar_clearances or Clearances(None, None)
+            barriers = self._barrier_clearances or Clearances(None, None)
+        meters = {
+            "lidar_forward": lidar.forward_m, "lidar_rear": lidar.rear_m,
+            "barrier_ahead": barriers.forward_m, "barrier_behind": barriers.rear_m,
+        }
+        return {side: round(clearance * 1000) for side, clearance in meters.items() if clearance is not None}
 
     def _motion_power_requested(self) -> bool:
         # robot-battery switches the RoboClaw rail on for this flag (or a

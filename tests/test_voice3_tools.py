@@ -398,6 +398,61 @@ class TelemetryTest(ToolCase):
             self.assertEqual(await self.call(name), {"ok": False, "error": error})
 
 
+class RightNowTest(ToolCase):
+    def setUp(self):
+        super().setUp()
+        self.telemetry["nav"].update(localized=True, state="tracking", pose={"x": -2.07, "y": 3.05, "yaw": math.radians(135)}, goal=None)
+        self.telemetry["motor_rail"]["state"] = "off"
+
+    def state(self):
+        return tools.right_now(self.telemetry).splitlines()
+
+    def drive(self, **drive_status):
+        self.telemetry["drive_status"].update(roboclaw_ready=True, safety_reason=None, **drive_status)
+
+    def test_parked_with_the_motors_and_the_lidar_off_is_no_fault(self):
+        self.telemetry["nav"].update(localized=False, state="stale")
+        self.assertEqual(self.state(), ["Last known position: x -2.07, y 3.05, heading 135."])
+
+    def test_a_trip_and_being_lost(self):
+        goal = {"target": "living room", "x": 1.3, "y": -0.3, "state": "navigating", "remaining_m": 5.48}
+        self.telemetry["nav"]["goal"] = goal
+        self.assertEqual(self.state()[0], "Trip to living room: navigating, 5.48 m to go.")
+        self.telemetry["nav"].update(state="searching", localized=False)
+        self.telemetry["nav"]["goal"] = {**goal, "target": None, "state": "held", "remaining_m": None, "waiting_for": "position"}
+        self.assertEqual(self.state(), [
+            "Trip to x 1.30, y -0.30: waiting to know the position on the map.", "Position unknown: searching."])
+
+    def test_what_is_in_the_way_is_told_with_its_distance(self):
+        self.drive()
+        self.telemetry["drive_status"].update(
+            safety_reason="forward_center_obstacle", safety_reverse_reason="lidar_rear_obstacle", clearances_mm={"lidar_rear": 120})
+        next(reading for reading in self.telemetry["sensors"]["readings"] if reading["name"] == "forward_center")["distance_mm"] = 26
+        self.assertEqual(self.state()[1:], [
+            "Forward center sensor: 26 mm (forward movement blocked).", "Lidar, behind: 120 mm (backward movement blocked)."])
+
+    def test_a_block_that_cleared_is_told_for_ten_seconds(self):
+        self.drive(last_block={"reason": "barrier_ahead", "age_seconds": 1.2}, clearances_mm={"barrier_ahead": 400})
+        self.assertEqual(self.state()[1:], ["No-go line ahead: 400 mm (forward movement was blocked until 1 s ago)."])
+        self.telemetry["drive_status"]["last_block"]["age_seconds"] = 10.1
+        self.assertEqual(self.state()[1:], [])
+
+    def test_a_block_from_before_the_motors_went_off_is_not_told(self):
+        self.telemetry["drive_status"].update(roboclaw_ready=False, safety_reason="forward_center_obstacle")
+        self.assertEqual(self.state()[1:], [])
+
+    def test_faults_and_low_batteries(self):
+        self.telemetry["sensors"]["readings"][0]["ok"] = False
+        self.telemetry["lidar"]["status"] = "unplugged"
+        self.telemetry["pi_battery"].update(status="low", percent=9)
+        self.telemetry["motor_battery"].update(status="low", percent_estimate=12, stale=False)
+        self.assertEqual(self.state()[1:], [
+            "Left cliff sensor: not working.", "Lidar: not working (unplugged).",
+            "Pi battery: low, 9 percent.", "Motor battery: low, 12 percent."])
+        self.telemetry["motor_battery"]["stale"] = True
+        self.assertNotIn("Motor battery: low, 12 percent.", self.state())
+
+
 class SpeakerDirectionTest(ToolCase):
     def heard_from(self, raw_degrees, ago=0.0):
         """The person's voice came from here for long enough to be sure of."""

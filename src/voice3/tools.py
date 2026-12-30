@@ -52,6 +52,18 @@ REFUSAL_NOTES = {
     "not_started": "the move before it did not finish, so this one was not started",
 }
 
+# What the model is told about its own state each time it is asked, in names it can say.
+BLOCK_SHOWN_SECS = 10.0     # a block that has cleared is still told for this long
+SENSOR_NAMES = {
+    "forward_left": "Forward left sensor", "forward_center": "Forward center sensor", "forward_right": "Forward right sensor",
+    "cliff_left": "Left cliff sensor", "cliff_right": "Right cliff sensor", "lidar_forward": "Lidar, ahead", "lidar_rear": "Lidar, behind",
+    "barrier_ahead": "No-go line ahead", "barrier_behind": "No-go line behind", "sensors_stale": "Distance sensors",
+}
+WAITING_FOR = {
+    "lidar": "waiting for the lidar to start", "position": "waiting to know the position on the map",
+    "nav2": "waiting for the route planner to start",
+}
+
 # The first parameter of every tool that takes time, and of the goodbye. The conversation speaks it.
 SAY = {
     "type": "string",
@@ -635,6 +647,87 @@ def part(around: dict, name: str, source: str, *fields: str) -> dict:
     if around["sources"].get(source, {}).get("stale") is not False or not isinstance(value, dict):
         return {"available": False}
     return {"available": True, **{field: value.get(field) for field in fields}}
+
+
+def right_now(around: dict) -> str:
+    """The robot's state as the model is told it each time it is asked: the trip, the position, and what is in the way or not working.
+
+    Motor power, the wheel controller and the lidar are off while the robot is parked, so that is not told as a fault.
+    """
+    lines = [trip_line(around), position_line(around), *block_lines(around), *fault_lines(around)]
+    return "\n".join(filter(None, lines))
+
+
+def trip_line(around: dict) -> str:
+    goal = part(around, "nav", "nav", "goal").get("goal")
+    if not goal or goal["state"] not in ("held", "navigating"):
+        return ""
+    where = goal["target"] or f"x {goal['x']:.2f}, y {goal['y']:.2f}"
+    if goal["state"] == "held":
+        return f"Trip to {where}: {WAITING_FOR.get(goal.get('waiting_for'), 'getting ready to leave')}."
+    left = f", {goal['remaining_m']} m to go" if goal["remaining_m"] is not None else ""
+    return f"Trip to {where}: navigating{left}."
+
+
+def position_line(around: dict) -> str:
+    here = where_am_i(around)
+    if not here["ok"]:
+        return ""
+    state = around["nav"].get("state")
+    if state in ("searching", "off_map"):
+        return f"Position unknown: {'searching' if state == 'searching' else 'off the map'}."
+    if not here["position"]:
+        return "Position unknown."
+    position = here["position"]
+    known = "Position" if here["localized"] else "Last known position"
+    return f"{known}: x {position['x']}, y {position['y']}, heading {position['heading_degrees']}."
+
+
+def block_lines(around: dict) -> list[str]:
+    """What holds the wheels back, or did a moment ago. It is only judged while the wheel controller is on."""
+    drive = part(around, "drive_status", "robot_motion", "roboclaw_ready", "safety_reason", "safety_reverse_reason", "clearances_mm", "last_block")
+    if not drive.get("roboclaw_ready"):
+        return []
+    distances = dict(drive["clearances_mm"] or {})
+    for reading in part(around, "sensors", "sensors", "readings").get("readings") or []:
+        distances[reading["name"]] = reading["distance_mm"]
+    blocks = [(reason, "blocked") for reason in (drive["safety_reason"], drive["safety_reverse_reason"]) if reason]
+    last = drive["last_block"]
+    if last and last["age_seconds"] <= BLOCK_SHOWN_SECS and last["reason"] not in (drive["safety_reason"], drive["safety_reverse_reason"]):
+        blocks.append((last["reason"], f"was blocked until {last['age_seconds']:.0f} s ago"))
+    lines = []
+    for reason, blocked in blocks:
+        sensor = reason.removesuffix("_obstacle").removesuffix("_cliff")
+        direction = "backward" if sensor in ("lidar_rear", "barrier_behind") else "forward"
+        distance = distances.get(sensor)
+        nothing = "no readings" if reason == "sensors_stale" else "nothing in range"
+        seen = nothing if distance is None else f"{distance} mm"
+        lines.append(f"{SENSOR_NAMES.get(sensor, sensor)}: {seen} ({direction} movement {blocked}).")
+    return lines
+
+
+def fault_lines(around: dict) -> list[str]:
+    lines = []
+    sensors = part(around, "sensors", "sensors", "status", "readings")
+    if sensors.get("status") in ("driver_unavailable", "error"):
+        lines.append("Distance and cliff sensors: not working.")
+    for reading in sensors.get("readings") or []:
+        if not reading["ok"]:
+            lines.append(f"{SENSOR_NAMES.get(reading['name'], reading['name'])}: not working.")
+    lidar = part(around, "lidar", "lidar", "status").get("status")
+    if lidar in ("unplugged", "driver_stopped", "fault"):
+        lines.append(f"Lidar: not working ({lidar.replace('_', ' ')}).")
+    pi_battery = part(around, "pi_battery", "pi_battery", "status", "percent", "shutdown_pending")
+    if pi_battery.get("shutdown_pending"):
+        lines.append("Pi battery: empty, about to shut down.")
+    elif pi_battery.get("status") in ("low", "critical"):
+        lines.append(f"Pi battery: low, {pi_battery['percent']} percent.")
+    motor_battery = around.get("motor_battery") or {}
+    if part(around, "motor_rail", "motor_rail", "state").get("state") == "low_battery_cutoff":
+        lines.append("Motor battery: too low, so motor power is cut off.")
+    elif motor_battery.get("status") in ("low", "critical") and not motor_battery.get("stale"):
+        lines.append(f"Motor battery: low, {motor_battery['percent_estimate']} percent.")
+    return lines
 
 
 def check_health(around: dict | None) -> dict:

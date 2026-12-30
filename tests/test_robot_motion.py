@@ -123,6 +123,9 @@ class RobotMotionTest(unittest.TestCase):
         self.assertIn((0, 0), motor.commands)
         self.assertEqual(runner._last_safety.reason, "barrier_ahead")
         self.assertIn("INFO:robot-motion:safety block on: barrier_ahead", logs.output)
+        drive_status = runner._drive_status_payload()
+        self.assertEqual(drive_status["last_block"]["reason"], "barrier_ahead")
+        self.assertEqual(drive_status["clearances_mm"], {"barrier_ahead": 100})
 
     def test_safety_disabled_allows_forward(self):
         motor = FakeMotor()

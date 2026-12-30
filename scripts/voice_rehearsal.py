@@ -57,6 +57,7 @@ import dataclasses
 import fcntl
 import io
 import json
+import math
 import re
 import subprocess
 import sys
@@ -98,6 +99,11 @@ PLACES = {
     "living room": {"map": "groundfloor", "x": 1.30, "y": -0.30, "yaw": -0.54},
     "office": {"map": "groundfloor", "x": 2.60, "y": 2.40, "yaw": 1.57},
 }
+
+# What the made-up camera shows: each room has its own shape, in another colour ahead, to the left, behind and to the right.
+SHAPES = {"living room": "ball", "kitchen": "box", "office": "cone"}
+COLOURS = [("red", (210, 30, 30)), ("blue", (40, 70, 190)), ("green", (30, 150, 60)), ("yellow", (235, 200, 40))]
+HEAD_LIMIT = 120    # degrees. The real head turns no further either way
 
 # How each kind of speech sounds: whose voice, and how loud. Both voices are stock ElevenLabs ones.
 VOICES = {"say": (PERSON_VOICE, 1.0), "quiet": (PERSON_VOICE, 0.1), "aside": (ROBOT_VOICE, 0.1)}
@@ -276,6 +282,9 @@ class Rehearsal:
         self.trip_secs = TRIP_SECS
         self.found = {}             # a word in a search -> what the search finds
         self.place = "living room"  # where the robot is, or was when it last set off
+        self.head = [0, 0, 0]       # degrees left, up and rolled to the left
+        self.moves_elsewhere = 0    # how many moves were made before it came to this place
+        self.faced = 0              # degrees left of the place's own heading that it faced when it came
         self.last_speech_end = 0.0
         self.arrived_at = 0.0       # when the last trip arrived: the robot may have something to say about it
         self.engine = None
@@ -296,7 +305,16 @@ class Rehearsal:
     def face(self, socket_path, message, timeout=None):
         """In place of the eyes and the head: they do as they are told, at once."""
         self.note("face", part=Path(socket_path).stem, message=message)
+        if "look" in message:
+            left, up, roll = message["look"]
+            left = self.head[0] if left is None else max(-HEAD_LIMIT, min(HEAD_LIMIT, left))
+            self.head = [left, self.head[1] if up is None else up, roll]
+            message = {**message, "look": self.head}
         return self.robot.ask_face(socket_path, message)
+
+    def turned(self):
+        """How far left of the place's own heading the wheels face, in degrees."""
+        return self.faced + sum(move["degrees"] for move in self.robot.moves[self.moves_elsewhere:] if move["tool"] == "turn")
 
     def telemetry(self, _socket_path=None):
         """One real reading of the robot, saved, with the fake robot's place and trip put into it.
@@ -304,23 +322,35 @@ class Rehearsal:
         The reading was taken with the drive battery flat and cut off. This robot drives, so its battery is fine.
         """
         reading = json.loads((REHEARSAL_DIR / "telemetry.json").read_text())
+        yaw = PLACES[self.place]["yaw"] + math.radians(self.turned())
+        pose = {**PLACES[self.place], "yaw": math.remainder(yaw, math.tau)}
         nav = {**reading["nav"], "localized": True, "state": "tracking", "places": PLACES,
-               "pose": PLACES[self.place], "goal": self.robot.goal}
+               "pose": pose, "goal": self.robot.goal}
         battery = {**reading["motor_battery"], "pack_voltage": 11.7, "cell_voltage": 3.9, "status": "ok",
                    "percent_estimate": 76, "stale": False, "stale_reason": None}
         rail = {**reading["motor_rail"], "state": "on", "reason": None, "last_pack_voltage": 11.7}
         drive = {**reading["drive_status"], "state": "stopped", "roboclaw_ready": True}
-        return {**reading, "nav": nav, "motor_battery": battery, "motor_rail": rail, "drive_status": drive, "time": time.time()}
+        left, up, roll = self.head
+        head = {"pointing": [-left, roll, up]}
+        sources = {**reading["sources"], "head": {"stale": False}}
+        return {**reading, "sources": sources, "head": head, "nav": nav, "motor_battery": battery, "motor_rail": rail, "drive_status": drive, "time": time.time()}
 
     def camera_jpeg(self):
-        """A made-up room for "tell me what you see": a red ball and a blue box on a grey floor."""
+        """A made-up room with one thing in it, which depends on the room and on where the wheels and the head face."""
         from PIL import Image, ImageDraw
 
+        colour, paint = COLOURS[round((self.turned() + self.head[0]) / 90) % 4]
+        shape = SHAPES[self.place]
+        self.note("picture", place=self.place, shows=f"{colour} {shape}")
         image = Image.new("RGB", (640, 480), (225, 215, 195))
         draw = ImageDraw.Draw(image)
         draw.rectangle((0, 300, 640, 480), fill=(130, 130, 135))
-        draw.ellipse((160, 300, 260, 400), fill=(210, 30, 30))
-        draw.rectangle((380, 260, 520, 390), fill=(40, 70, 190))
+        if shape == "ball":
+            draw.ellipse((240, 240, 400, 400), fill=paint)
+        elif shape == "box":
+            draw.rectangle((240, 240, 400, 400), fill=paint)
+        else:
+            draw.polygon([(320, 200), (230, 400), (410, 400)], fill=paint)
         buffer = io.BytesIO()
         image.save(buffer, format="JPEG")
         return buffer.getvalue()
@@ -406,8 +436,12 @@ class Rehearsal:
         self.robot.goal = {**self.robot.goal, "state": "arrived", "remaining_m": 0.0}
         self.note("trip_arrived", place=self.robot.goal["target"])
         self.arrived_at = time.monotonic()
-        if self.robot.goal["target"] in PLACES:     # the model may also send it to a spot with no name
-            self.place = self.robot.goal["target"]
+        trip = [message for message in self.robot.sent if message.get("cmd") == "navigate_to"][-1]
+        self.place = trip["place"]
+        if not self.place:      # a spot on the map is in the room it is nearest to
+            self.place = min(PLACES, key=lambda name: math.dist((trip["x"], trip["y"]), (PLACES[name]["x"], PLACES[name]["y"])))
+        self.faced = 0 if trip["yaw"] is None else math.degrees(trip["yaw"] - PLACES[self.place]["yaw"])
+        self.moves_elsewhere = len(self.robot.moves)
 
     async def run_body(self):
         """The fake motors: a move ends by itself after `move_secs`, a gesture after GESTURE_SECS, and a trip
@@ -480,11 +514,6 @@ def main():
         return
     if spent["usd"] >= CAP_USD:
         raise SystemExit(f"{branch} has spent ${spent['usd']:.2f}: the cap is ${CAP_USD:.2f}")
-    running = open(REHEARSAL_DIR / f"running-{ledger.stem}.lock", "w")
-    try:
-        fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)     # let go of when this process ends, however it ends
-    except BlockingIOError:
-        raise SystemExit(f"a rehearsal of {branch} is already running: one at a time")
 
     lines = read_scene(args.scene)
     clip_characters = make_clips(lines)
@@ -497,6 +526,9 @@ def main():
         if rehearsal.engine:    # a run that failed part-way was paid for too
             usage = rehearsal.engine.usage
             usd = cost_snapshot(usage)["total_usd"] + clip_characters / 1000 * TTS_USD_PER_1K_CHARS
+            lock = open(REHEARSAL_DIR / f"running-{ledger.stem}.lock", "w")
+            fcntl.flock(lock, fcntl.LOCK_EX)    # runs may go side by side. Let go of when this process ends
+            spent = json.loads(ledger.read_text()) if ledger.exists() else spent
             ledger.write_text(json.dumps({"usd": spent["usd"] + usd, "runs": spent["runs"] + 1}) + "\n")
             started = rehearsal.room.started
             (folder / "timeline.txt").write_text(timeline(rehearsal))

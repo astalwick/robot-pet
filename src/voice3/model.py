@@ -22,6 +22,7 @@ from voice3 import tools
 from voice3.usage import record_openai_usage
 
 PROMPT = (Path(__file__).resolve().parents[2] / "config" / "voice3_system_prompt.md").read_text()
+JOB_MODEL = "gpt-6.1-terra"   # takes a job's next step, when nobody has just spoken: slower than Luna, and far more careful
 STALL_SECS = 8      # a stream that sends nothing for this long has failed, and the model is asked again
 SEARCH_SECS = 30
 SEARCH_PROMPT = "Search the web and answer in one or two short sentences, with the figures that matter. No links."

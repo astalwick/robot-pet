@@ -1,0 +1,9 @@
+# A job of several parts with something to report from each, changed part-way: tasks are added to the to-do list, taken off it and finished.
+move takes 3
+trip takes 8
+
+say I have a job for you with a few parts. Look to your left and tell me what is there, then to your right, then behind you. After that, go to the kitchen and look around there. Give me one report at the end with what you found in each place.
+wait 10
+
+say Change of plan. Skip the kitchen. Go to the office instead.
+wait 90

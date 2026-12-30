@@ -62,15 +62,16 @@ class Engine:
         events = asyncio.Queue()
         self.mouth = mouth.Mouth(rehearsal.room, synthesize)
         self.wheels = wheels.Wheels(rehearsal.robot.motion_socket, rehearsal.robot.nav_socket)
-        self.reply = functools.partial(model.reply, client, config.openai_model, self.usage)
+        self.client = client
         self.asks_path = rehearsal.folder / "asks.jsonl"
         self.calls_path = rehearsal.folder / "calls.jsonl"
         self.started_at = time.monotonic()
         self.conversation = conversation.Conversation(
-            events, self.mouth, self.wheels, self.think, rehearsal.note, [], f"{model.PROMPT}\n{prose}",
+            events, self.mouth, self.wheels, functools.partial(self.think, config.openai_model), rehearsal.note, [], f"{model.PROMPT}\n{prose}",
         )
         self.conversation.max_steps, self.conversation.max_minutes = config.max_steps, config.max_minutes
         self.conversation.direction = DoATracker()
+        self.conversation.think_job = functools.partial(self.think, model.JOB_MODEL)
         self.conversation.summarise = functools.partial(model.summary, client, config.openai_model, self.usage)
         self.conversation.search = rehearsal.search
         if rehearsal.real_search:
@@ -101,19 +102,19 @@ class Engine:
                 part.cancel()
             await asyncio.wait([*parts, *self.wheels.stop_sends, *model.UNFINISHED], timeout=ENDING_SECS)
 
-    async def think(self, model_input, tool_choice):
-        """The model call. What it was sent is kept, so that any one question of a run can be put to Luna again.
+    async def think(self, model_name, model_input, tool_choice):
+        """The model call. What it was sent is kept, so that any one question of a run can be put to it again.
         How long it took and what it used is kept too, so that a late minute can be set beside the first."""
         with open(self.asks_path, "a") as asks:
             asks.write(json.dumps({"tool_choice": tool_choice, "input": model_input}) + "\n")
         asked_at, first_piece_secs = time.monotonic(), None
         tokens = self.usage.llm_input_tokens, self.usage.llm_cached_input_tokens, self.usage.llm_output_tokens
-        async for piece in self.reply(model_input, tool_choice):
+        async for piece in model.reply(self.client, model_name, self.usage, model_input, tool_choice):
             first_piece_secs = first_piece_secs or round(time.monotonic() - asked_at, 3)
             yield piece
         with open(self.calls_path, "a") as calls:
             calls.write(json.dumps({
-                "at": round(asked_at - self.started_at, 2), "first_piece_secs": first_piece_secs,
+                "at": round(asked_at - self.started_at, 2), "model": model_name, "first_piece_secs": first_piece_secs,
                 "secs": round(time.monotonic() - asked_at, 3),
                 "input_tokens": self.usage.llm_input_tokens - tokens[0],
                 "cached_input_tokens": self.usage.llm_cached_input_tokens - tokens[1],

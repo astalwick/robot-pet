@@ -1,8 +1,8 @@
 """Everything that judges words. Pure functions over text, nothing else.
 
-Two things are judged here, because they must act before any model call: a
-stop, and a sound that only says "I'm listening". Everything else the person
-says goes to the model.
+Three things are judged here, because they must act before any model call: a
+stop, a sound that only says "I'm listening", and a sound that broke off before
+it said anything. Everything else the person says goes to the model.
 """
 
 from __future__ import annotations
@@ -29,6 +29,9 @@ ACKNOWLEDGEMENTS = {
     "oui", "ouais", "d'accord", "je vois",
 }
 ONE_ACKNOWLEDGEMENT = "|".join(ACKNOWLEDGEMENTS)
+
+HESITATIONS = {"uh", "um", "er", "erm", "ah", "euh", "hm"}
+BREAKS = ("-", "—", "–", "...", "…")    # how Scribe ends a word that was not finished, or was left hanging
 
 
 def normalize(text: str) -> list[str]:
@@ -61,3 +64,12 @@ def is_only_stop(text: str) -> bool:
 def is_acknowledgement(text: str) -> bool:
     """Nothing but acknowledgements, one or several: "Okay, yeah."."""
     return bool(re.fullmatch(f"({ONE_ACKNOWLEDGEMENT})( ({ONE_ACKNOWLEDGEMENT}))*", " ".join(normalize(text))))
+
+
+def is_broken_off(text: str) -> bool:
+    """Words that stopped before they said anything: "S-", "Uh- And-", "Um.", "Uh, and...".
+
+    A sentence cut short, "Go to the kit-", says something. So does an acknowledgement left hanging, "Yes...".
+    """
+    said = text.lower().split()
+    return all(word.endswith(BREAKS) or word.rstrip(".,!?;:") in HESITATIONS for word in said) and not is_acknowledgement(text)

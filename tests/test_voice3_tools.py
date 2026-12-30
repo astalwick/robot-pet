@@ -37,15 +37,16 @@ ARGUMENTS = {
     "navigate_to": {"say": "On my way.", "when": "now", "place": "kitchen", "x": None, "y": None, "heading_degrees": None},
     "create_place": {"name": "den"},
     "look": {},
+    "show_pictures": {"picture_ids": [1]},
     "move_head": {"left_degrees": 30, "up_degrees": 10, "roll_degrees": -15, "seconds": 5},
     "move_eyes": {"left": 0.5, "up": -0.2},
-    "set_expression": {"name": "happy", "seconds": 20},
+    "set_expression": {"say": "", "name": "happy", "seconds": 20},
     "wait": {"seconds": 0},
     "set_timer": {"seconds": 300, "note": "tea is ready"},
     "cancel_timer": {"note": "tea is ready"},
     "add_note": {"note": "The dog is called Mia."},
     "remove_note": {"note": "The dog is called Mia."},
-    "update_todos": {"todos": [{"task": "go to the kitchen", "status": "pending"}]},
+    "update_todos": {"changes": [{"id": None, "task": "go to the kitchen", "status": "pending", "finding": None}]},
 }
 
 
@@ -66,7 +67,7 @@ class ToolCase(unittest.IsolatedAsyncioTestCase):
             ask_nav=mock.AsyncMock(return_value={"ok": True, "goal": None}),
         )
         self.conversation = SimpleNamespace(
-            wheels=self.wheels, timers=[], todos=[], direction=DoATracker(), search=mock.AsyncMock(return_value="Five degrees."),
+            wheels=self.wheels, timers=[], todos=[], pictures={}, direction=DoATracker(), search=mock.AsyncMock(return_value="Five degrees."),
         )
         for name, fake in {
             "camera_jpeg": lambda: b"the view",
@@ -91,6 +92,13 @@ class ToolCase(unittest.IsolatedAsyncioTestCase):
         return await tools.run(self.conversation, 50.0, name, {**ARGUMENTS.get(name, {}), **changes})
 
 
+    async def call_and_see(self, name, **changes):
+        """Call a tool that comes back with a picture, and return its result without the picture, and the caption."""
+        result = await self.call(name, **changes)
+        caption, _image = result.pop("views")
+        return result, caption["text"]
+
+
 class TableTest(ToolCase):
     async def test_every_tool_but_the_conversations_own_three_does_something(self):
         for name in TOOLS:
@@ -108,10 +116,10 @@ class TableTest(ToolCase):
 
 
 class WheelToolTest(ToolCase):
-    async def test_a_move_and_a_turn_go_to_the_wheels_and_nothing_else_happens(self):
-        self.assertEqual(await self.call("move"), {"ok": True, "result": "completed"})
+    async def test_a_move_and_a_turn_go_to_the_wheels_and_come_back_with_a_picture(self):
+        self.assertEqual(await self.call_and_see("move"), ({"ok": True, "result": "completed"}, "Picture ID# 1. Head straight ahead."))
         self.wheels.take.assert_awaited_with(50.0, "move", "now", distance_meters=1.0)
-        self.assertEqual(await self.call("turn"), {"ok": True, "result": "completed"})
+        self.assertEqual(await self.call_and_see("turn"), ({"ok": True, "result": "completed"}, "Picture ID# 2. Head straight ahead."))
         self.wheels.take.assert_awaited_with(50.0, "turn", "after", degrees=90)
         self.assertEqual(self.face, [])     # the head stays toward whoever is talking
 
@@ -138,9 +146,15 @@ class WheelToolTest(ToolCase):
         ):
             with self.subTest(error=error, details=details):
                 self.wheels.take.return_value = {"ok": False, "error": error, **details}
-                self.assertIn(hint, (await self.call("move"))["hint"])
+                result = await self.call("move")
+                self.assertIn(hint, result["hint"])
+                self.assertIn("views", result)      # what stopped it
         self.wheels.take.return_value = {"ok": False, "error": "encoder_no_progress"}
         self.assertIn("Drive forward straight", (await self.call("move", distance_meters=-0.5))["hint"])
+
+    async def test_a_stopped_move_has_no_picture(self):
+        self.wheels.take.return_value = {"ok": False, "error": "stopped"}
+        self.assertNotIn("views", await self.call("move"))
 
     async def test_stop_moving_cancels_and_is_not_a_stop(self):
         self.assertEqual(await self.call("stop_moving"), {"ok": True, "result": "cancelled"})
@@ -193,13 +207,35 @@ class TimerNoteAndTodoTest(ToolCase):
         self.assertEqual(await self.call("remove_note"), {
             "ok": False, "error": "there is no such note", "notes": ["Arlen's keys live on the hook by the door."]})
 
-    async def test_the_to_do_list_is_kept_until_everything_on_it_is_done(self):
+    async def change_todos(self, *changes):
+        """Each change is an id, a task, a status and a finding."""
+        return await self.call("update_todos", changes=[
+            dict(zip(("id", "task", "status", "finding"), change)) for change in changes])
+
+    async def test_the_to_do_list_is_changed_a_task_at_a_time_until_everything_on_it_is_done(self):
         todos = self.conversation.todos     # the voice service's own list, so it is changed in place
-        underway = [{"task": "look in the kitchen", "status": "done"}, {"task": "report", "status": "pending"}]
-        self.assertEqual(await self.call("update_todos", todos=underway), {"ok": True})
-        self.assertEqual(todos, underway)
-        self.assertEqual(await self.call("update_todos", todos=[{"task": "report", "status": "done"}]), {"ok": True})
+        await self.change_todos((None, "look in the kitchen", "in_progress", None), (None, "report", None, None))
+        await self.change_todos((1, None, None, "A red ball."))
+        await self.change_todos((1, None, "done", "A blue box."))
+        kitchen = {"id": 1, "task": "look in the kitchen", "status": "done", "findings": ["A red ball.", "A blue box."]}
+        self.assertEqual(todos, [kitchen, {"id": 2, "task": "report", "status": "pending", "findings": []}])
+
+        result = await self.change_todos((2, "report to Sam", "done", None))
+        report = {"id": 2, "task": "report to Sam", "status": "done", "findings": []}
+        self.assertEqual((result["ok"], result["list"]), (True, [kitchen, report]))     # seen once more, then gone
         self.assertEqual(todos, [])
+
+    async def test_a_removed_task_is_gone_and_the_others_keep_their_numbers(self):
+        await self.change_todos((None, "kitchen", None, None), (None, "office", None, None))
+        self.assertEqual(await self.change_todos((1, None, "removed", None)), {"ok": True})
+        self.assertEqual([(todo["id"], todo["task"]) for todo in self.conversation.todos], [(2, "office")])
+
+    async def test_a_wrong_change_to_the_to_do_list_changes_nothing(self):
+        await self.change_todos((None, "kitchen", None, None))
+        for wrong in ((7, None, "done", None), (None, None, "pending", None)):
+            with self.subTest(wrong):
+                self.assertFalse((await self.change_todos((1, None, "done", None), wrong))["ok"])
+                self.assertEqual(self.conversation.todos, [{"id": 1, "task": "kitchen", "status": "pending", "findings": []}])
 
     async def test_full_notes_take_no_more_until_one_is_removed(self):
         long = "The sofa is blue. " * 60
@@ -233,8 +269,7 @@ class LookTest(ToolCase):
     async def test_a_look_returns_the_picture_and_moves_nothing(self):
         result, caption, picture = await self.look()    # this telemetry has no head in it
         self.assertEqual((result["ok"], result["head"]), (True, {"available": False}))
-        self.assertEqual(caption, "Here is the current camera snapshot from the robot. "
-                                  "Forward sensors: left 0.42 meters, center 0.50 meters, right 0.53 meters.")
+        self.assertEqual(caption, "Picture ID# 1. Head straight ahead.")
         self.assertEqual(picture, b"marked the view")
         self.assertEqual(self.face, [])
 
@@ -242,18 +277,35 @@ class LookTest(ToolCase):
         self.head_points([-25, 12, 40])
         result, caption, picture = await self.look()
         self.assertEqual(result["head"], {"available": True, "left_degrees": 25, "up_degrees": 40, "roll_degrees": 12})
-        self.assertTrue(caption.endswith(
-            " Your head is turned 25 degrees left and tilted 40 degrees up and rolled 12 degrees toward your left"
-            " shoulder, so this picture has no marks. To face the middle of it with your wheels, call turn with degrees=25."
-        ), caption)
+        self.assertEqual(
+            caption, "Picture ID# 1. Head turned 25 degrees left, tilted 40 degrees up, rolled 12 degrees toward your left shoulder.")
         self.assertEqual(picture, b"the view")
 
     async def test_a_head_as_good_as_straight_or_moved_by_the_gamepad_gets_the_marks(self):
         for pointing in ([-3, 0, -2], None):
             self.head_points(pointing)
             _result, caption, picture = await self.look()
-            self.assertNotIn("Your head", caption)
+            self.assertTrue(caption.endswith(" Head straight ahead."), caption)
             self.assertEqual(picture, b"marked the view")
+
+    async def test_a_picture_says_where_on_the_map_it_was_taken_once_that_is_known(self):
+        self.telemetry["nav"]["pose"] = {"x": -1.9, "y": 1.7, "yaw": math.pi / 2}
+        _result, caption, _picture = await self.look()      # it has a position, but does not trust it yet
+        self.assertEqual(caption, "Picture ID# 1. Head straight ahead.")
+        self.telemetry["nav"].update(localized=True, state="ok")
+        _result, caption, _picture = await self.look()
+        self.assertEqual(caption, "Picture ID# 2. Head straight ahead. Taken near kitchen, at x -1.9, y 1.7, "
+                                  "heading_degrees 90 on the map groundfloor.")
+        self.telemetry["nav"]["pose"]["y"] = -4.0
+        _result, caption, _picture = await self.look()
+        self.assertTrue(caption.endswith(" Taken at x -1.9, y -4.0, heading_degrees 90 on the map groundfloor."), caption)
+
+    async def test_pictures_are_shown_again_by_id(self):
+        taken = [(await self.call("look"))["views"] for _ in range(3)]
+        result = await self.call("show_pictures", picture_ids=[3, 1, 9])
+        self.assertEqual(result, {"ok": True, "shown": [3, 1], "no_such_picture": [9], "views": taken[2] + taken[0]})
+        self.assertEqual(await self.call("show_pictures", picture_ids=[9]), {
+            "ok": False, "shown": [], "no_such_picture": [9], "views": []})
 
     async def test_a_look_says_where_each_face_is(self):
         self.telemetry["vision"] = {"status": "detecting", "image_width": 640, "image_height": 480, "faces": [
@@ -290,7 +342,8 @@ class FaceTest(ToolCase):
                 self.assertEqual(await self.call("set_expression"), {"ok": False, "error": error})
 
     async def test_move_head_turns_tilts_and_rolls_it(self):
-        self.assertEqual(await self.call("move_head"), {"ok": True, "left": 30, "up": 10, "roll": -15, "seconds": 0.0})
+        result, _caption = await self.call_and_see("move_head")
+        self.assertEqual(result, {"ok": True, "left": 30, "up": 10, "roll": -15, "seconds": 0.0})
         self.assertEqual(self.face, [("head", {"look": [30, 10, -15], "for_seconds": 5})])
         with mock.patch.object(tools, "send_voice_command", return_value=None):
             self.assertEqual(await self.call("move_head"), {"ok": False, "error": "head_unavailable"})

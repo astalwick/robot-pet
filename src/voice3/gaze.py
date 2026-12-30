@@ -6,8 +6,8 @@ So the head goes the way the mic says, then to the face it finds there. After th
 the mic moves it again only once the face is gone. With no face found, a voice has it look again every ten
 seconds or so. When the robot's body turns, the head turns back by as much.
 
-robot-head does the pointing. A look somewhere else wins for a while, and an expression leans the head from
-wherever this has it look: see "Following" in docs/head.md.
+robot-head does the pointing. A look somewhere else wins for a while, and for as long as the robot is working
+on something. An expression leans the head from wherever this has it look: see "Following" in docs/head.md.
 """
 
 from __future__ import annotations
@@ -81,10 +81,12 @@ class Gaze:
             self.target, self.guesses, self.empty = [heard, UP_GUESSES[0]], UP_GUESSES[1:], 0
 
 
-async def follow_speaker(direction, words_at) -> None:
+async def follow_speaker(direction, words_at, working) -> None:
     """Keep the head toward the speaker until cancelled. Then the head goes level.
 
     direction is the service's DoATracker, and words_at() is when Scribe last heard words, on the same clock.
+    working() is whether the robot is in the middle of something it was asked to do. While it is, a look that
+    has the head keeps it: the model pointed the camera there, and goes on using it.
     """
     gaze = Gaze()
     heard_at = time.monotonic()
@@ -94,7 +96,7 @@ async def follow_speaker(direction, words_at) -> None:
     pointing, still_at, seen_at, yaw = None, 0.0, 0.0, None
     try:
         while True:
-            head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, {"follow": gaze.target}, tools.HEAD_SECS)
+            head = await asyncio.to_thread(send_voice_command, DEFAULT_HEAD_SOCKET, {"follow": gaze.target, "keep_look": working()}, tools.HEAD_SECS)
             if not head or not head["ok"]:
                 await asyncio.sleep(RETRY_SECS)
                 continue

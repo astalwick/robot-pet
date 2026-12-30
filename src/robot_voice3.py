@@ -185,6 +185,7 @@ class RobotVoice3Service:
         self.session_ended_at = 0.0
         self.timers: list[dict] = []                        # set by the model, and kept here so they outlive its session
         self.todos: list[dict] = []                         # the model's to-do list, kept for as long as the log is
+        self.pictures: dict[int, list] = {}                 # the pictures the camera took, kept for as long as the log is
         self.talk_now = asyncio.Event()
         self.end_now = asyncio.Event()
 
@@ -316,6 +317,7 @@ class RobotVoice3Service:
         if time.monotonic() - self.session_ended_at > REMEMBER_SECS:
             self.log = []
             self.todos = []
+            self.pictures = {}
         fresh = not self.log
         if not fresh:
             self.log.append(Message("developer", WOKEN_BY_TIMER if self.timer_went_off() else WOKEN_AGAIN))
@@ -325,7 +327,9 @@ class RobotVoice3Service:
         conversation = Conversation(events, mouth, wheels, think, self.note, self.log, "")
         conversation.timers = self.timers       # it rings them, and the model sets and cancels them
         conversation.todos = self.todos
+        conversation.pictures = self.pictures
         conversation.direction = self.direction
+        conversation.think_job = functools.partial(model.reply, client, model.JOB_MODEL, self.usage)
         conversation.search = functools.partial(model.search, client, self.config.openai_model, self.usage)
         conversation.summarise = functools.partial(model.summary, client, self.config.openai_model, self.usage)
         self.brief(conversation)
@@ -343,7 +347,7 @@ class RobotVoice3Service:
         if wake_audio:
             self.words_at = time.monotonic()
         if self.config.follow_speaker:
-            tasks.append(asyncio.create_task(gaze.follow_speaker(self.direction, lambda: self.words_at)))
+            tasks.append(asyncio.create_task(gaze.follow_speaker(self.direction, lambda: self.words_at, lambda: bool(conversation.in_flight))))
         idle = False
         try:
             if fresh:   # the ears are open by now: the person may be talking already, and this asks the robot where it is

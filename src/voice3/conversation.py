@@ -46,7 +46,8 @@ TICK_SECS = 0.1             # how often the clock is looked at when nothing happ
 QUICK_SECS = 0.5            # a tool just started is given this long to end before the model is asked about it
 PERSON_QUIET_SECS = 3.0     # the ears heard half a sentence and then nothing for this long: the person is not talking
 WAIT_SECS = 10.0            # the longest the mouth holds its words for the person, or for an answer to them
-PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big
+PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big. Their captions stay
+SHOWN_REPLIES = 3           # a picture the model asked to see again is in view for this many replies
 LONG_LOG = 40_000           # letters. A log longer than this has its older half put away as notes on it
 OWN_TOOLS = ("say_nothing", "end_session")    # they change the conversation itself, and are done as they are called
 
@@ -64,8 +65,8 @@ STILL_OPEN = (
     "If not, call say_nothing: all of it is done, or you have said what you could not do, or the person no longer wants it."
 )
 EARLIER = "Earlier in this conversation, as you noted it down:\n{}"
-TODOS = "Your to-do list, as you last wrote it:\n{}"
-PICTURE_GONE = " (The picture is no longer kept.)"
+TODOS = "Your to-do list:\n{}"
+PICTURE_STORED = " [Stored. Retrieve this picture with show_pictures({})]"
 STOPPED = {"ok": False, "error": "stopped while it was under way: the person said stop"}
 DEAF = {"ok": False, "error": "you could not hear the person for a moment, so everything was stopped"}
 ENDED = {"ok": False, "error": "the conversation ended"}
@@ -130,15 +131,17 @@ class Conversation:
         self.mouth = mouth
         self.wheels = wheels
         self.think = think      # think(model_input, tool_choice) yields the model's sentences and calls
+        self.think_job = think  # the same, asked when nobody has just spoken. The service puts a more careful model here
         self.note = note        # note(kind, **details) puts a line on the timeline
         self.log = log          # Messages and Replies, in the order they happened. It outlives the session
         self.prompt = prompt
         self.max_steps = 60     # the most model calls one request may take
-        self.max_minutes = 7.0  # and the longest it may go on
+        self.max_minutes = 7.0  # and the longest it may go on, counted from when it was heard or its last trip ended
         self.search = None      # search(query) looks something up on the web
         self.summarise = None   # summarise(model_input) writes notes on a part of the log
         self.timers: list[dict] = []    # each a note and when it rings. They outlive the session, so the list is the service's
-        self.todos: list[dict] = []     # the model's list of what it has still to do. It outlives the session too
+        self.pictures: dict[int, list] = {}     # the pictures taken, by ID#, for the model to see again
+        self.todos: list[dict] = []     # the model's list of what it has to do, and what it found. It outlives the session too
         self.direction = None   # where the person's voice comes from
 
         self.asking: asyncio.Task | None = None     # the model call under way
@@ -219,6 +222,10 @@ class Conversation:
                 # "Stop, and go to the kitchen instead." What was asked for with the stop comes after it,
                 # so it may move the wheels again. The model reads the whole sentence and decides.
                 heard_at = time.monotonic()
+        elif words.is_broken_off(text):     # "S-", "Um.": nothing was said, so there is nothing to answer
+            self.note("broken_off", text=text)
+            self.settle()
+            return
         if self.ending and not quiet:   # a goodbye is not the end when the person goes on talking
             self.note("stayed")
             self.ending.result = STAYED
@@ -322,6 +329,9 @@ class Conversation:
         `check` is put to it after the log, for this call only: whether what is in flight is done.
         """
         steps = sum(isinstance(entry, Reply) and entry.heard_at == heard_at for entry in self.log)
+        # The minutes a trip takes are the wheels' and not the model's, so the request's clock starts again when one ends.
+        since = max([heard_at] + [call.ended_at for entry in self.log if isinstance(entry, Reply) and entry.heard_at == heard_at
+                                  for call in entry.calls if call.name == "navigate_to" and call.ended_at])
         # Asked only because its tools are under way, it is told so in the newest line, where it looks for what
         # is new. Left to find that in the calls' outputs, it sometimes stopped or repeated what it had just begun.
         if not self.unseen_at:
@@ -329,7 +339,7 @@ class Conversation:
                 if call in self.running and not call.shown_running:
                     self.log.append(Message("developer", STARTED.format(clock(call.started_at), call.name)))
         tool_choice = "auto"
-        if steps >= self.max_steps or time.monotonic() - heard_at >= self.max_minutes * 60:
+        if steps >= self.max_steps or time.monotonic() - since >= self.max_minutes * 60:
             self.spent.add(heard_at)
             self.in_flight.pop(heard_at, None)
             self.log.append(Message("developer", LIMIT))
@@ -352,7 +362,8 @@ class Conversation:
         said = None     # the few words the next tool call starts with: they arrive ahead of it
         wrote = False   # the reply has words of its own, and so its tools' few words are left unsaid
         try:
-            async for piece in self.think(model_input, tool_choice):
+            think = self.think if self.asked[0] else self.think_job
+            async for piece in think(model_input, tool_choice):
                 match piece:
                     case ("sentence", text):
                         wrote = True
@@ -465,7 +476,7 @@ class Conversation:
             call.shown_running = False
         call.result, call.ended_at = result, time.monotonic()
         self.note("tool_result", name=call.name, result=result)
-        if call.line:
+        if call.line and call.name != "set_expression":     # an expression is over at once, and its words are the answer
             self.mouth.drop(call.line)  # words for its start, not yet begun, would now come after its end
         if call.shown_running:
             self.log.append(Message("developer", FINISHED.format(clock(call.ended_at), call.name, json.dumps(result)), views))
@@ -480,7 +491,10 @@ class Conversation:
         """The prompt, the to-do list while there is one, then the log."""
         model_input = [{"role": "developer", "content": self.prompt}]
         if self.todos:
-            todos = "\n".join(f"- {todo['task']} ({todo['status']})" for todo in self.todos)
+            todos = "\n".join(
+                f"{todo['id']}. {todo['task']} ({todo['status']})" + "".join(f"\n   - {finding}" for finding in todo["findings"])
+                for todo in self.todos
+            )
             model_input.append({"role": "developer", "content": TODOS.format(todos)})
         return model_input + self.shown(self.log)
 
@@ -488,7 +502,7 @@ class Conversation:
         """Entries of the log as model input. Of each reply, only the words that came out of the loudspeaker."""
         model_input = []
         pictures = []   # where in the input each picture is
-        for entry in entries:
+        for position, entry in enumerate(entries):
             if isinstance(entry, Message):
                 model_input.append({"role": entry.role, "content": entry.text})
                 if entry.views:
@@ -510,14 +524,19 @@ class Conversation:
                     # Told that its few words were heard, it does not say them again in new ones when it is asked next.
                     output = RUNNING_SAID.format(said) if said else RUNNING
                 model_input.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
-                if call.views:
+                if call.name == "show_pictures":    # after a few replies only their ID#s are left, in the call
+                    if call.views and sum(isinstance(later, Reply) for later in entries[position + 1:]) < SHOWN_REPLIES:
+                        model_input.append({"role": "user", "content": call.views})
+                elif call.views:
                     pictures.append(len(model_input))
                     model_input.append({"role": "user", "content": call.views})
             # Words still in the mouth are not in the log. The model is told of them only for as long as they are there.
             if unsaid := " ".join(filter(None, (line.unsaid().strip() for line in entry.lines))):
                 model_input.append({"role": "developer", "content": WAITING.format(unsaid)})
         for place in pictures[:-PICTURES_KEPT]:
-            model_input[place] = {"role": "user", "content": model_input[place]["content"][0]["text"] + PICTURE_GONE}
+            views = model_input[place]["content"]
+            picture_id = next(picture_id for picture_id, stored in self.pictures.items() if stored is views)
+            model_input[place] = {"role": "user", "content": views[0]["text"] + PICTURE_STORED.format(picture_id)}
         return model_input
 
     # A long log

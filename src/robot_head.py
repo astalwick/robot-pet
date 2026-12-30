@@ -9,6 +9,7 @@ Send one line of JSON to /run/robot-pet/head.sock and get one back:
     {"cmd": "curious"}     the head's part of an expression   ->  {"ok": true}
     {"follow": [30, 20]}   look toward 30 left and 20 up whenever no look has the head. Say it again every
                            second or so, with where to follow now. {"follow": null} ends it
+    {"follow": [30, 20], "keep_look": true}    the same, and a look that has the head keeps it meanwhile
     {"steer": [1, 0, 0]}   the gamepad's sticks, as HeadDriver.steer takes them
 
 "seconds" is how long the head still needs to get there. docs/head.md has the rest.
@@ -123,7 +124,7 @@ class Head:
             if any(self.steered):
                 return {"ok": False, "error": "the gamepad is moving the head"}
             if "follow" in message:
-                return self.follow(message["follow"])
+                return self.follow(message["follow"], message.get("keep_look", False))
             seconds = message.get("for_seconds")
             if "look" in message:
                 left, up, roll = (message["look"] + [0])[:3]
@@ -181,14 +182,19 @@ class Head:
         self.settle()
         return {"ok": True}
 
-    def follow(self, direction: list | None) -> dict:
-        """Look toward a direction, as degrees left and up, whenever no look has the head. None ends that."""
+    def follow(self, direction: list | None, keep_look: bool = False) -> dict:
+        """Look toward a direction, as degrees left and up, whenever no look has the head. None ends that.
+
+        With keep_look, a look that has the head goes on having it: each follow keeps it a glance longer.
+        """
         if direction is None:
             self.following = None
             return {"ok": True}
         left, up = direction
         self.following = [-float(left), float(up)]
         self.follow_until = self.clock() + FOLLOW_SECONDS
+        if keep_look and self.clock() < self.look_until:
+            self.look_until = max(self.look_until, self.clock() + GLANCE_SECONDS)
         if self.pointing is None:
             self.power()
         self.settle()

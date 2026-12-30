@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy
@@ -22,7 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from test_voice3_mouth import Loudspeaker, until
 from voice2_sim import FakeRobot
 from voice3 import conversation, tools, wheels
-from voice3.conversation import EARLIER, LIMIT, PICTURE_GONE, RUNNING, RUNNING_SAID, WAITING, Conversation, Message
+from voice3.conversation import EARLIER, LIMIT, PICTURE_STORED, RUNNING, RUNNING_SAID, WAITING, Call, Conversation, Message, Reply
 from voice3.mouth import SAMPLE_RATE, Mouth
 from voice3.wheels import Wheels
 
@@ -87,6 +88,8 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.lines = []         # every line the voice was asked for
         self.notes = []         # (kind, details)
         self.loudspeaker = Loudspeaker()
+        self.voice_ready = asyncio.Event()      # cleared by a test in which the voice is slow to start
+        self.voice_ready.set()
         self.mouth = Mouth(self.loudspeaker, self.synthesize)
         self.wheels = Wheels(self.robot.motion_socket, self.robot.nav_socket)
         self.events = asyncio.Queue()
@@ -126,6 +129,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def synthesize(self, text):
         self.lines.append(text)
+        await self.voice_ready.wait()
         yield numpy.full(self.samples(text), len(self.lines), dtype=numpy.int16).tobytes()
 
     async def search(self, query):
@@ -193,9 +197,13 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_to_do_list_is_shown_after_the_prompt_while_there_is_one(self):
         self.assertEqual(content(self.talk.render(), "developer"), ["You are Bloop."])
-        self.talk.todos = [{"task": "look in the kitchen", "status": "done"}, {"task": "report", "status": "pending"}]
+        self.talk.todos = [
+            {"id": 1, "task": "look in the kitchen", "status": "done", "findings": ["A red ball.", "A blue box."]},
+            {"id": 3, "task": "report", "status": "pending", "findings": []},
+        ]
         self.assertEqual(content(self.talk.render(), "developer"), [
-            "You are Bloop.", "Your to-do list, as you last wrote it:\n- look in the kitchen (done)\n- report (pending)"])
+            "You are Bloop.",
+            "Your to-do list:\n1. look in the kitchen (done)\n   - A red ball.\n   - A blue box.\n3. report (pending)"])
 
     # Hearing and answering
 
@@ -294,6 +302,19 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.rest()
         self.assertEqual(self.heard(), [RAINBOW])
         self.assertEqual(len(self.model_inputs), 2)     # nothing more was coming, so what it meant is the model's to say
+
+    async def test_a_sound_that_broke_off_is_not_put_to_the_model(self):
+        self.scripts = [[sentence("Four o'clock.")], [sentence("Half past.")]]
+        self.commit("What time is it?")
+        await self.rest()
+        self.partial("Uh-")
+        self.commit("Uh-")
+        await self.rest()
+        self.assertEqual(len(self.model_inputs), 1)
+        self.assertFalse(self.mouth.paused)
+        self.commit("And now?")
+        await self.rest()
+        self.assertNotIn("Uh-", json.dumps(self.model_inputs[1]))
 
     async def test_okay_is_an_answer_once_the_robot_is_silent(self):
         self.scripts = [[sentence("Shall I go?")], [sentence("Going.")]]
@@ -710,17 +731,19 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(arguments(self.model_inputs[2], "two")["say"], "And the rain.")
         self.assertTrue(arguments(self.model_inputs[2], "one")["say"].endswith("—"))
 
-    @unittest.skip("its result depends on how fast the machine is")
-    async def test_only_the_two_newest_pictures_are_sent(self):
-        self.scripts = [[call("look", name)] for name in ("first", "second", "third")] + [[sentence("Nothing changed.")]]
-        self.commit("Look three times.")
-        await self.asked(4)
-        await self.rest()
-        _, oldest, *kept = content(self.model_inputs[3], "user")
-        self.assertTrue(oldest.startswith("Here is the current camera snapshot"))
-        self.assertTrue(oldest.endswith(PICTURE_GONE))
-        self.assertEqual([[part["type"] for part in views] for views in kept], [["input_text", "input_image"]] * 2)
-        self.assertNotIn("views", output(self.model_inputs[3], "third"))
+    async def test_only_the_two_newest_pictures_are_sent_and_an_older_one_can_be_shown_again(self):
+        for picture_id in (1, 2, 3):
+            self.talk.pictures[picture_id] = views = [{"type": "input_text", "text": f"Picture ID# {picture_id}."}, {"type": "input_image"}]
+            self.talk.log.append(Reply(0.0, calls=[Call(f"look {picture_id}", "look", {}, 0.0, result={"ok": True}, views=views)]))
+        first, second, third = self.talk.pictures.values()
+        stored = first[0]["text"] + PICTURE_STORED.format(1)
+        self.assertEqual(content(self.talk.render(), "user"), [stored, second, third])
+
+        self.talk.log.append(Reply(0.0, calls=[Call("again", "show_pictures", {"picture_ids": [1]}, 0.0, result={"ok": True}, views=first)]))
+        for _ in range(conversation.SHOWN_REPLIES):
+            self.assertEqual(content(self.talk.render(), "user"), [stored, second, third, first])
+            self.talk.log.append(Reply(0.0))
+        self.assertEqual(content(self.talk.render(), "user"), [stored, second, third])
 
     async def test_words_left_alone_in_the_middle_of_a_job_do_not_end_it(self):
         thinking = asyncio.Event()      # the model is deciding the job's next step when the television speaks
@@ -731,6 +754,36 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.rest()
         self.assertEqual(len(self.model_inputs), 4)     # the step is asked about again, by itself
         self.assertEqual(self.heard(), ["All tidy."])
+
+    async def test_words_go_to_the_quick_model_and_a_jobs_next_step_to_the_careful_one(self):
+        careful = []
+
+        async def think_job(model_input, tool_choice):
+            careful.append(len(self.model_inputs))
+            async for piece in self.think(model_input, tool_choice):
+                yield piece
+
+        self.talk.think_job = think_job
+        self.scripts = [[call("wait", seconds=0)], [call("wait", "again", seconds=0)], [sentence("All tidy.")]]
+        self.commit("Tidy up.")
+        await self.rest()
+        self.assertEqual(careful, [1, 2, 3])    # both next steps, and whether the job is done
+        self.scripts = [[sentence("Hello.")]]
+        self.commit("Hi, Bloop.")
+        await self.rest()
+        self.assertEqual(careful, [1, 2, 3])
+        self.assertEqual(self.heard(), ["All tidy.", "Hello."])
+
+    async def test_an_answer_that_comes_with_an_expression_is_said_though_the_expression_is_over_at_once(self):
+        happy = {"say": "Fifty-six.", "name": "happy", "seconds": 3}
+        self.scripts = [[("call", "set_expression", happy, "set_expression")], [call("say_nothing")]]
+        self.voice_ready.clear()
+        self.commit("What's seven times eight?")
+        await until(lambda: any(kind == "tool_result" for kind, details in self.notes))
+        self.voice_ready.set()
+        await self.rest()
+        self.assertEqual(self.heard(), ["Fifty-six."])
+        self.assertEqual(arguments(self.model_inputs[1], "set_expression")["say"], "Fifty-six.")
 
     async def test_a_job_from_before_a_stop_is_not_asked_about_again(self):
         self.scripts = [[call("wait", seconds=30)], [call("say_nothing")], [call("say_nothing")]]
@@ -929,6 +982,19 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.found["snow"].set()
         await until(lambda: not self.talk.running)
         await self.rest()       # and the other result asks for nothing more
+
+    async def test_the_minutes_a_trip_takes_do_not_count(self):
+        self.scripts = [[call("navigate_to", **TO_THE_KITCHEN)], [call("say_nothing")], [sentence("I am here.")]]
+        self.commit("Go to the kitchen.")
+        await self.driving()
+        await self.asked(2)
+        await self.rest()
+        later = SimpleNamespace(time=time.time, monotonic=lambda: time.monotonic() + 600)   # a trip of ten minutes
+        with mock.patch.object(conversation, "time", later):
+            self.robot.goal = {**self.robot.goal, "state": "arrived"}
+            await self.asked(3)
+            await self.rest()
+        self.assertEqual(self.tool_choices, ["auto", "auto", "auto"])
 
     # Timers
 

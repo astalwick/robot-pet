@@ -50,7 +50,7 @@ nothing to reconcile.
 | Mouth | `voice3/mouth.py` | The speech queue and the loudspeaker. Knows by the clock what has sounded. Pauses, resumes, cuts. | Decide what to say. |
 | Tools | `voice3/tools.py` | The table of tools and what each does. A tool is a plain async function that returns its result. | Know about turns or speech. |
 | Wheels | `voice3/wheels.py` | The motion and nav sockets, the order wheel work runs in, and the stop rule. | Move for anything heard before a stop. |
-| Words | `voice3/words.py` | Two phrase lists: stops, and acknowledgements. | Anything else. |
+| Words | `voice3/words.py` | Two phrase lists, stops and acknowledgements, and the rule for a sound that broke off. | Anything else. |
 | Service | `robot_voice3.py` | The mic board, the wake word, the session's start and end, the log and the timers between sessions, the dashboard's commands, telemetry, the recording. | Take part in the conversation. |
 
 `flash.py`, `usage.py`, `gaze.py`, `bearing.py` and `recording.py` move to `voice3/` as they are.
@@ -247,10 +247,20 @@ of the call that result belongs to. Its calls and its sentences carry the same t
 stop forbids (see Wheels) and whose speech gives way (see Mouth).
 
 **Limits.** `max_steps` and `max_minutes` from the dashboard bound the work done for one thing the person said:
-calls to the model, and minutes, with the same `heard_at`. Past either, the model is asked once more with
+calls to the model, and minutes, with the same `heard_at`. The minutes start again each time a trip of that
+request ends, as they did in Voice2: a tour of six rooms is not cut short for the time spent driving. The steps
+do not start again, so they are what bounds a job in the end. Past either, the model is asked once more with
 `tool_choice="none"` and a line saying it has reached the limit and should say where things stand, and then
 rests until the person speaks. (Without the line, Luna with its tools switched off says "I can't do that right
 now", measured 17 of 24.)
+
+**Two models, one conversation.** Whoever just spoke is waiting for an answer, so words go to the model chosen on
+the dashboard (Luna), which is quick. When nobody has just spoken, and the model is asked because a tool ended or
+because a job may not be done, the call goes to `JOB_MODEL` (Terra), which is more careful. Both read the same log
+and use the same tools, one call at a time. Rehearsed five times each on `a_list_of_things_to_check`, the report
+was fully right 5 times with Terra, and never with Luna, at `low` or at `high`. Terra's step took 1.3 s in the
+middle case and Luna's 0.8 s. An answer that needs a tool first, like the weather, is a next step too, and so it
+is Terra that says it.
 
 **Thinking.** `reasoning.effort` is `low` on every call. The design had it off, for speed, and the review
 measured that `low` costs 0.1 to 0.5 s and answered asides it should leave alone (7 of 8, against 0 of 8 with
@@ -481,19 +491,31 @@ done by it as they are called; the rest are functions in `tools.py`.
 
 - Voice2's `start_job` is gone: it was a way to speak, and the model can speak. `cancel_navigation` is gone too:
   `stop_moving` ends a trip as it ends a move.
-- The six tools that take time, and `end_session`, carry `say`. The four that turn the wheels carry `when`.
+- The six tools that take time, `end_session` and `set_expression` carry `say`. With `set_expression` it is the
+  answer itself: asked for a face and words apart, Luna often gave only the face, and the words came one model
+  call later. The four that turn the wheels carry `when`.
 - `search_web(query)` is a function. It makes its own call to Luna with the provider's web search and returns a
   short answer. Declaring the hosted search in the main tool list made every call about 0.3 s slower and blocked
   the reply while it ran (measured by Voice2's builders: first words 1.72 s against 0.53 s).
-- A picture from `look` goes in the log after its result. Only the two newest pictures are kept as pictures;
-  older ones become a line saying a picture was taken.
+- A picture goes in the log after the result of the tool that took it, and its caption starts with its ID#:
+  "Picture ID# 7." Only the two newest pictures are sent as pictures; of an older one the model is sent the caption,
+  with "[Stored. Retrieve this picture with show_pictures(7)]" after it.
+  The caption also says which way the head pointed and where on the map the robot stood.
+  The voice service keeps every picture by ID#, for as long as it keeps the log, and
+  `show_pictures(picture_ids)` puts the ones the model names back in view for its next three replies.
+- `move`, `turn` and `move_head` each come back with a picture too, taken once the motion is over. Before, the
+  model was asked half a second after the motion began, called `look` then, and got a picture from the middle
+  of it: 15 of the 26 pictures in one real floor search were taken while the head or the body still moved.
 - A tool description says what the tool does and what it returns. When to use it is the model's business.
 - Adding an ability is adding a function and a row. It joins the cached prefix, so it costs little; like
   everything the model is sent it costs time, about a hundredth of a second per thousand tokens. The 25
   tools are about 2,300 tokens.
 
 The body: `set_expression` takes its seconds and goes back to neutral by itself. The head faces the person from
-the wake word on (`gaze.py`, unchanged); `move_head` wins for its seconds, then the head looks back.
+the wake word on (`gaze.py`); `move_head` wins for its seconds, then the head looks back. While something asked
+for is in flight the head does not look back at all: it stays where the model last moved it, so the camera
+still points there after the next turn. In the same floor search the head had gone back up to the person for 5
+of the 26 pictures.
 
 ## The prompt
 
@@ -633,7 +655,11 @@ stay silent. Six in a row did not (24 of 24 answered). The long scene has to sho
   the words are an argument of the slow tools.
 - **Phrase lists for more than stop and acknowledgements.** Lists are fast and blind. Stop earns one because
   wheels must stop at once; acknowledgements earn one because asking the model costs the pause it would decide
-  about. Everything else the model reads.
+  about. Everything else the model reads, with one exception added later, from Voice4: a commit in which no
+  word was finished or meant ("S-", "Uh- And-", "Um.") is dropped before the log. Nothing was said, and shown
+  to the model it is one more line to answer or to misread. A sentence cut short ("Go to the kit-") and a
+  sentence left hanging ("Can you...") still go to the model. Of the 99 different lines the robot had heard
+  when this was added, the rule drops two: "Uh-" and "And-".
 - **A filter that drops a repeated sentence.** A patch over the cause. The brief forbids it and the design does
   not need it.
 

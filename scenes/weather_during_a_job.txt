@@ -1,0 +1,14 @@
+# A job of several parts, with talk about other things in the middle of it. The talk is answered at once,
+# and the job carries on to its end by itself, with a report that is right.
+move takes 3
+trip takes 8
+search weather: In Longueuil today it is minus four degrees Celsius with light snow, and a west wind of fifteen kilometres an hour.
+
+say Look to your left, then to your right, then behind you. After that, go to the office and look around there. Give me one report at the end with what you found in each place.
+wait 6
+
+say What's the weather in Longueuil today?
+wait 14
+
+say What's seven times eight?
+wait 90

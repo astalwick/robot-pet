@@ -68,6 +68,12 @@ is over, as it is at `{"follow": null}`, and the head looks straight ahead again
 A look that names a direction wins: the head looks there for the seconds it gave, or for six seconds if it gave
 none, and then goes back to what it follows. A follow that arrives meanwhile is noted and moves nothing.
 
+    {"follow": [30, 20], "keep_look": true}
+
+A follow that says `keep_look` has a look go on holding the head: each one keeps it for six seconds more. The voice
+says it while the robot works on something it was asked to do, so the camera stays where the model pointed it
+until the work is over.
+
 Nothing else takes the head from what it follows. An expression leans it, a nod or a shake goes around it, and a
 look with `null` for left and up only rolls it. If the one it follows moves meanwhile, the head goes along, still
 leaning.

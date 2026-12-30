@@ -5,7 +5,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from voice3.words import is_acknowledgement, is_only_stop, is_stop
+from voice3.words import is_acknowledgement, is_broken_off, is_only_stop, is_stop
 
 
 class WordsTest(unittest.TestCase):
@@ -39,6 +39,14 @@ class WordsTest(unittest.TestCase):
     def test_more_than_an_acknowledgement(self):
         for text in ("Okay, go to the kitchen.", "Why?", "I see a cat.", "Yeah, but why?", "Stop.", "Wait.", "", "..."):
             self.assertFalse(is_acknowledgement(text), text)
+
+    def test_words_that_said_nothing_are_broken_off(self):
+        for text in ("S-", "Uh- And-", "Um.", "Euh…", "Wh—", "Uh, and..."):
+            self.assertTrue(is_broken_off(text), text)
+
+    def test_a_sentence_cut_short_is_not_broken_off(self):
+        for text in ("Go to the kit-", "Uh, what?", "Mm-hmm.", "No.", "Yes...", "Go to the...", "Can you...", "He felt..."):
+            self.assertFalse(is_broken_off(text), text)
 
 
 if __name__ == "__main__":

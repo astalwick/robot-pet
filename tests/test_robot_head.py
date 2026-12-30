@@ -327,6 +327,24 @@ class HeadTest(unittest.TestCase):
         self.head.tick()
         self.assertEqual(self.aim(), [-30, 0, 20])
 
+    def test_a_look_keeps_the_head_for_as_long_as_whoever_follows_says_to_keep_it(self):
+        self.follow(40, 20)
+        self.arrive()
+        self.look(-60, 0)
+        self.port.positions.update(self.port.targets)
+        for _second in range(30):   # far longer than a glance
+            self.now += 1
+            self.head.answer(b'{"follow": [30, 20], "keep_look": true}')
+            self.head.tick()
+        self.assertEqual(self.aim(), [60, 0, 0])
+        self.now += GLANCE_SECONDS - 1
+        self.follow(30, 20)         # no longer kept, so it lasts one glance more
+        self.head.tick()
+        self.assertEqual(self.aim(), [60, 0, 0])
+        self.now += 1
+        self.head.tick()
+        self.assertEqual(self.aim(), [-30, 0, 20])
+
     def test_an_expression_leans_the_head_and_it_goes_on_following_under_the_lean(self):
         self.follow(40, 20)
         self.arrive()

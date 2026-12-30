@@ -149,7 +149,7 @@ class FollowSpeakerTest(unittest.IsolatedAsyncioTestCase):
             self.words_at = time.monotonic()
 
     async def follow(self, seconds=0.1):
-        task = asyncio.create_task(gaze.follow_speaker(self.direction, lambda: self.words_at))
+        task = asyncio.create_task(gaze.follow_speaker(self.direction, lambda: self.words_at, lambda: False))
         await asyncio.sleep(seconds)
         return task
 

@@ -99,14 +99,16 @@ TOOLS = [
     ),
     tool(
         "move",
-        "Drive the robot straight by distance, up to 2 meters at a time. Returns when the move is over.",
+        "Drive the robot straight by distance, up to 2 meters at a time. Returns when the move is over, with a "
+        "picture of what your head faces then: there is no need to look as well.",
         say=SAY,
         when=WHEN,
         distance_meters={"type": "number", "description": "Distance to drive: positive forward, negative backward."},
     ),
     tool(
         "turn",
-        "Turn the robot in place. Returns when the turn is over.",
+        "Turn the robot in place. Returns when the turn is over, with a picture of what your head faces then: "
+        "there is no need to look as well.",
         say=SAY,
         when=WHEN,
         degrees={"type": "number", "description": "How far to turn: positive for left, negative for right, 1 to 360 degrees."},
@@ -191,14 +193,20 @@ TOOLS = [
         "up from the middle of the picture.",
     ),
     tool(
+        "show_pictures",
+        "Retrieves pictures by ID#. Can retrieve multiple pictures in one tool call.",
+        picture_ids={"type": "array", "items": {"type": "integer"}},
+    ),
+    tool(
         "move_head",
         "Turn, tilt and roll your head, and the camera in it. 0 and 0 is straight ahead of your body. It returns "
-        "once the head is there. The head stays that way until its seconds are up or you move it again, then "
+        "once the head is there, with a picture of what it faces then: there is no need to look as well. The head "
+        "stays that way until you move it again. Once its seconds are up and what you are doing is finished, it "
         "turns back toward whoever you are talking with.",
         left_degrees={"type": ["number", "null"], "description": "How far to turn the head: positive for left, negative for right, up to 120 either way. null leaves it as it is."},
         up_degrees={"type": ["number", "null"], "description": "How far to tilt the head: positive for up, up to 65, and negative for down, down to -40. null leaves it as it is."},
         roll_degrees={"type": "number", "description": "How far to tip the head: positive toward your left shoulder, negative toward your right, up to 25 either way."},
-        seconds={"type": ["number", "null"], "description": "How long your head stays that way, up to 600. null is about six seconds."},
+        seconds={"type": ["number", "null"], "description": "How long your head stays that way at least, up to 600. null is about six seconds."},
     ),
     tool(
         "move_eyes",
@@ -212,6 +220,7 @@ TOOLS = [
         "Show a feeling on your face. Your eyes take the expression, and with some your head moves too. 'yes' is "
         "a nod and 'no' is a shake of the head. 'yes', 'no', 'celebrate' and 'dizzy' play once. Any other stays "
         "for the seconds you give it, or until you set another. It returns at once.",
+        say={"type": "string", "description": "What you say with this expression, only when your reply has no words of its own. Empty to say nothing."},
         name={"type": "string", "enum": EXPRESSIONS, "description": "Which expression to show."},
         seconds={"type": "number", "description": "After this many seconds your face goes back to neutral."},
     ),
@@ -250,18 +259,42 @@ TOOLS = [
     ),
     tool(
         "update_todos",
-        "Replace the to-do list with the list you send. Put the tasks in the order to do them. Mark each one "
-        "pending, in_progress or done. Send an empty list to clear it. The person does not hear the list.",
-        todos={
+        "Changes your to-do list. While there is a list, it is shown to you every time under \"Your to-do list:\", "
+        "each task with its number, its status, and its findings under it. Send one change for each task to add or to "
+        "change. A task you send no change for stays exactly as it is. To add a task, send id null with its task and "
+        "its status: it goes to the end of the list and is given the next number. To change a task, send its number "
+        "as id, and for each of task, status and finding either the new value, or null to leave that as it is. Write "
+        "each result as a finding as soon as you have it, also while its task is still in progress: a task can have "
+        "several findings. The person does not hear the list.",
+        changes={
             "type": "array",
-            "description": "Every task, in the order they are to be done.",
+            "description": "One change for each task to add or to change. Tasks that stay as they are are not sent.",
             "items": {
                 "type": "object",
                 "properties": {
-                    "task": {"type": "string", "description": "What to do, in a few words."},
-                    "status": {"type": "string", "enum": ["pending", "in_progress", "done"]},
+                    "id": {
+                        "type": ["integer", "null"],
+                        "description": "To change a task on the list: its number, as the list shows it. To add a new task: null.",
+                    },
+                    "task": {
+                        "type": ["string", "null"],
+                        "description": "For a new task: what to do, in a few words. For a task on the list: new words "
+                                       "for it, or null to leave its words as they are.",
+                    },
+                    "status": {
+                        "type": ["string", "null"],
+                        "enum": ["pending", "in_progress", "done", "removed", None],
+                        "description": "The task's new status. removed takes the task off the list, and its findings "
+                                       "with it. null leaves the status as it is. A new task sent with null is pending.",
+                    },
+                    "finding": {
+                        "type": ["string", "null"],
+                        "description": "One new finding to put under this task: a sentence saying what you found, or "
+                                       "what the result was. It is added to the findings already there. null adds "
+                                       "none. A finding cannot be changed or taken out.",
+                    },
                 },
-                "required": ["task", "status"],
+                "required": ["id", "task", "status", "finding"],
                 "additionalProperties": False,
             },
         },
@@ -280,6 +313,8 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
             result = await use_wheels(wheels, heard_at, name, **arguments)
             if hint := trouble_hint(result, arguments):
                 result["hint"] = hint
+            if result["ok"] or hint:    # what is ahead now, or what stopped it, so it need not ask to look
+                result["views"] = await see(conversation.pictures, await snapshot())
             return result
         case "drive":
             result = await use_wheels(wheels, heard_at, name, **arguments)
@@ -306,15 +341,27 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
             return check_health(await snapshot())
         case "look":
             around = await snapshot()
-            views = await see(around)
+            views = await see(conversation.pictures, around)
             return {"ok": True, **faces_and_head(around), "views": views} if views else {"ok": False, "error": "camera_unavailable"}
         case "move_head":
-            return await point_head(**arguments) or {"ok": False, "error": "head_unavailable"}
+            head = await point_head(**arguments) or {"ok": False, "error": "head_unavailable"}
+            if head["ok"]:
+                head["views"] = await see(conversation.pictures, await snapshot())     # what the head faces now
+            return head
+        case "show_pictures":
+            picture_ids = arguments["picture_ids"]
+            stored = [picture_id for picture_id in picture_ids if picture_id in conversation.pictures]
+            return {
+                "ok": bool(stored),
+                "shown": stored,
+                "no_such_picture": [picture_id for picture_id in picture_ids if picture_id not in stored],
+                "views": [part for picture_id in stored for part in conversation.pictures[picture_id]],
+            }
         case "move_eyes":
             eyes = await asyncio.to_thread(send_voice_command, DEFAULT_EYES_SOCKET, {"cmd": f"look {arguments['left']} {-arguments['up']}"})
             return eyes_reply(eyes)
         case "set_expression":
-            return await set_expression(**arguments)
+            return await set_expression(arguments["name"], arguments["seconds"])
         case "inspect_speaker_direction":
             return {"ok": True, **speaker_direction(conversation.direction)}
         case "wait":
@@ -331,9 +378,28 @@ async def run(conversation, heard_at: float, name: str, arguments: dict) -> dict
             return {"ok": True}
         case "add_note" | "remove_note":
             return change_notes(name, arguments["note"])
-        case "update_todos":    # in place: the list is the voice service's. A list with everything done is finished with
-            todos = arguments["todos"]
-            conversation.todos[:] = todos if any(todo["status"] != "done" for todo in todos) else []
+        case "update_todos":    # in place: the list is the voice service's
+            todos = conversation.todos
+            listed = {todo["id"]: todo for todo in todos}
+            changes = arguments["changes"]
+            if wrong := [change["id"] for change in changes if change["id"] is not None and change["id"] not in listed]:
+                return {"ok": False, "error": f"no task on the list has the number {wrong[0]}. Nothing was changed."}
+            if any(change["id"] is None and not change["task"] for change in changes):
+                return {"ok": False, "error": "a new task needs its task. Nothing was changed."}
+            for change in changes:
+                todo = listed.get(change["id"])
+                if not todo:
+                    todo = {"id": max([0] + [todo["id"] for todo in todos]) + 1, "task": "", "status": "pending", "findings": []}
+                    todos.append(todo)
+                todo["task"] = change["task"] or todo["task"]
+                todo["status"] = change["status"] or todo["status"]
+                if change["finding"]:
+                    todo["findings"].append(change["finding"])
+            todos[:] = [todo for todo in todos if todo["status"] != "removed"]
+            if todos and all(todo["status"] == "done" for todo in todos):
+                finished = list(todos)
+                todos.clear()
+                return {"ok": True, "note": "Every task is done, so the list is put away. This is the last you see of it.", "list": finished}
             return {"ok": True}
     log.warning("unknown tool %s %s", name, arguments)
     return {"ok": False, "error": f"unknown tool {name}"}
@@ -440,28 +506,30 @@ async def point_head(left_degrees: float | None, up_degrees: float | None, roll_
 # Seeing
 
 
-async def see(around: dict | None) -> list[dict]:
+async def see(pictures: dict[int, list], around: dict | None) -> list[dict]:
     """What the camera sees, as the parts of a model input. Nothing if the camera does not answer.
 
+    The picture is given the next ID# and kept in pictures, for show_pictures.
+
     The marks are drawn for a camera that looks straight ahead, so a picture taken any other way goes without
-    them and says where the head points. With no robot-head, the head is taken to be straight.
+    them. With no robot-head, the head is taken to be straight.
     """
-    clearances = forward_clearances(check_distances(around))
-    caption = "Here is the current camera snapshot from the robot." + clearances_sentence(clearances)
     head = head_now(around)
     straight = head is None or all(abs(head[joint]) <= STRAIGHT_DEGREES for joint in ("left", "up", "roll"))
-    if not straight:
-        caption += head_sentence(head)
+    caption = (" Head straight ahead." if straight else head_sentence(head)) + position_sentence(where_am_i(around))
     try:
-        picture = await asyncio.to_thread(take_picture, clearances if straight else None)
+        picture = await asyncio.to_thread(take_picture, forward_clearances(check_distances(around)) if straight else None)
     except (OSError, http.client.HTTPException) as error:
         log.warning("no picture from the camera: %r", error)
         return []
+    picture_id = max(pictures, default=0) + 1      # only now: another tool may have taken a picture while the camera answered
+    caption = f"Picture ID# {picture_id}.{caption}"
     save_model_frame(picture, "look", caption)
-    return [
+    pictures[picture_id] = [
         {"type": "input_text", "text": caption},
         {"type": "input_image", "image_url": f"data:image/jpeg;base64,{base64.b64encode(picture).decode()}"},
     ]
+    return pictures[picture_id]
 
 
 def take_picture(clearances: dict | None) -> bytes:
@@ -484,28 +552,22 @@ def forward_clearances(distances: dict) -> dict[str, float | None]:
     return clearances
 
 
-def clearances_sentence(clearances: dict) -> str:
-    if all(clearance is None for clearance in clearances.values()):
-        return ""
-    parts = []
-    for side, clearance in clearances.items():
-        if clearance is None:
-            parts.append(f"{side} unavailable")
-        else:
-            parts.append(f"{side} clear beyond range" if math.isinf(clearance) else f"{side} {clearance:.2f} meters")
-    return f" Forward sensors: {', '.join(parts)}."
-
-
 def head_sentence(head: dict) -> str:
-    """Why a picture has no marks, and how to face what it shows."""
+    """Which way the picture looks, in the words of move_head."""
     left, up, roll = head["left"], head["up"], head["roll"]
     turned = f"turned {abs(left)} degrees {'left' if left > 0 else 'right'}" if left else ""
     tilted = f"tilted {abs(up)} degrees {'up' if up > 0 else 'down'}" if up else ""
     rolled = f"rolled {abs(roll)} degrees toward your {'left' if roll > 0 else 'right'} shoulder" if roll else ""
-    sentence = f" Your head is {' and '.join(filter(None, (turned, tilted, rolled)))}, so this picture has no marks."
-    if abs(left) > STRAIGHT_DEGREES:
-        sentence += f" To face the middle of it with your wheels, call turn with degrees={left}."
-    return sentence
+    return f" Head {', '.join(filter(None, (turned, tilted, rolled)))}."
+
+
+def position_sentence(here: dict) -> str:
+    """Where the robot stood on the map, as where_am_i and navigate_to give positions. Nothing when it does not know."""
+    if not here["ok"] or not here["localized"] or not here["position"]:
+        return ""
+    near = f" near {here['at_place']}," if here["at_place"] else ""
+    position = here["position"]
+    return f" Taken{near} at x {position['x']}, y {position['y']}, heading_degrees {position['heading_degrees']} on the map {here['map']}."
 
 
 # The notes, and where a voice came from

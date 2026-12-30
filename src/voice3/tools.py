@@ -142,7 +142,7 @@ TOOLS = [
         "navigate_to",
         "Drive to a saved place by name, or to a point on the map by its x and y. The robot plans its own way "
         "around obstacles. It returns when the robot has arrived, or says why it did not. A trip may wait before it "
-        "leaves: it then leaves by itself. If the robot is lost, it makes a short move or two by itself to work "
+        "leaves: it then leaves by itself. If the robot is lost, it makes short moves by itself to work "
         "out where it is, then makes the trip. If you name a place that does not exist, the result lists the places "
         "that do.",
         say=SAY,

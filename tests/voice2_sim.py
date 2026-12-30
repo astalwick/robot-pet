@@ -135,7 +135,8 @@ class FakeRobot:
     async def serve_nav(self, reader, writer):
         message = json.loads(await reader.readline())
         self.sent.append(message)
-        reply = {"ok": True, "nav_lock": self.nav_lock, "goal": self.goal}
+        lost = len(self.moves) < self.lost_for
+        reply = {"ok": True, "nav_lock": self.nav_lock, "goal": self.goal, "state": "searching" if lost else "tracking", "localized": not lost}
         if message["cmd"] == "navigate_to" and self.refusal:
             reply = self.refusal
         elif message["cmd"] == "navigate_to":

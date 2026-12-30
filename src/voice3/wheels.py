@@ -6,8 +6,9 @@ Neither may start if it was heard at or before the last stop, or before the
 words that last took the wheels. The motion bridge and the nav node check the
 stop time again on their side, so a move that slips past here is refused there.
 
-A trip that waits because the robot is lost drives a short way forward and looks
-again. Still lost, or blocked, it turns and tries once more another way.
+A trip that waits because the robot is lost looks for a second, drives 20 cm,
+looks again, and so on until the robot knows where it is. When the way ahead is
+blocked it first turns some other way, picked at random from those that are open.
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import time
+import math
+import random
 
 from lib.log import setup_logging
+from robot_model import FOOTPRINT_HALF_WIDTH_METERS, FOOTPRINT_REAR_X_METERS
 from telemetry.paths import DEFAULT_SUBSCRIBE_SOCKET
 from telemetry.socket_client import read_telemetry_snapshot
 
@@ -29,10 +32,15 @@ TRIP_POLL_SECS = 0.5
 NAV_LOCK_POLL_SECS = 0.25   # the nav node holds its lock for a moment after a voice move
 NAV_LOCK_POLLS = 20
 TRIP_POLLS_MISSED = 5       # the nav node silent for this many polls in a row, and nobody knows how the trip is going
-LOST_SECS = (5.0, 8.0)      # how long a trip waits, lost, before its first short move and before its second
+
+# Lost: a look, a short move, a look, and so on
+LOOK_SECS = 1.0
+MOST_SHORT_MOVES = 4        # for one trip
 SLOWLY_FORWARD = {"forward_meters_per_second": 0.1, "turn_degrees_per_second": 0, "seconds": 2}     # 20 cm
-SLOWLY_LEFT = {"forward_meters_per_second": 0, "turn_degrees_per_second": 30, "seconds": 3}         # 90 degrees
-SHORT_MOVES = ([SLOWLY_FORWARD], [SLOWLY_LEFT, SLOWLY_FORWARD])
+SLOW_TURN_DEGREES_PER_SECOND = 30
+OPEN_METERS = 0.5           # from the middle of the axle: the front of the robot, the 20 cm, and the safety gate's stopping distance
+# Turning on the spot swings the back corners round this far from the middle of the axle. 3 cm to spare.
+TURNING_ROOM_METERS = math.hypot(FOOTPRINT_REAR_X_METERS, FOOTPRINT_HALF_WIDTH_METERS) + 0.03
 
 # What the model is told about a trip, by what it waits for, why it ended or why it was refused.
 TRIP_NOTES = {
@@ -73,13 +81,27 @@ def with_trip_note(result: dict) -> dict:
     return {**result, "note": note} if note else result
 
 
-async def front_is_watched() -> bool:
+def front_is_watched(around: dict | None) -> bool:
     """Every cliff and distance sensor is reporting. The motion service's safety gate passes over one that isn't."""
-    around = await asyncio.to_thread(read_telemetry_snapshot, DEFAULT_SUBSCRIBE_SOCKET)
     if around is None or around["sources"].get("sensors", {}).get("stale") is not False:
         return False
     readings = around["sensors"].get("readings") or []
     return {reading["role"] for reading in readings} >= {"cliff", "forward"} and all(reading["ok"] for reading in readings)
+
+
+def open_turns(nearest_meters: list[float | None]) -> list[int]:
+    """The turns, in degrees to the left, that end facing an open way without swinging the back into anything.
+
+    `nearest_meters` is the nearest thing in each of 12 directions, from straight ahead round to the left.
+    A direction the lidar got nothing back from counts as blocked.
+    """
+    turns = []
+    for steps in (2, 3, 4, 5, 6, -2, -3, -4, -5, -6):   # of 30 degrees
+        # the back corners start in directions 5 and 7, and swing round with the turn
+        swept = range(5 + min(steps, 0), 8 + max(steps, 0))
+        if (nearest_meters[steps % 12] or 0) > OPEN_METERS and all((nearest_meters[place % 12] or 0) > TURNING_ROOM_METERS for place in swept):
+            turns.append(steps * 30)
+    return turns
 
 
 class Wheels:
@@ -187,12 +209,10 @@ class Wheels:
         return await self.ask_nav("navigate_to", heard_at=heard_at, **goal)
 
     async def follow_trip(self, heard_at: float, **asked) -> dict:
-        """Watch a trip until it is over, by itself or because we cancelled it. While it waits lost, make a short move."""
+        """Watch a trip until it is over, by itself or because we cancelled it. If the robot is lost, find it first."""
         goal = {"state": "held"}
         missed = 0
-        lost_since = None
-        short_moves = []    # what the motion bridge said of each
-        stayed_put = {}     # why it made none
+        short_moves = []    # what became of each
         last_look = False
         while goal["state"] in ("held", "navigating") and not last_look:
             with contextlib.suppress(TimeoutError):
@@ -205,23 +225,15 @@ class Wheels:
             elif last_look or missed == TRIP_POLLS_MISSED:
                 goal = {"state": "unknown", "reason": "no_reply"}
 
-            if goal["state"] != "held" or goal.get("waiting_for") != "position":
-                lost_since = None
+            if last_look or goal["state"] != "held" or status.get("state") != "searching":
                 continue
-            lost_since = lost_since or time.monotonic()
-            if len(short_moves) == len(LOST_SECS) or time.monotonic() - lost_since < LOST_SECS[len(short_moves)]:
-                continue
-            if not await front_is_watched():
-                stayed_put = {"stayed_put": "a cliff or distance sensor is not reporting, so it did not move to find out where it is"}
-                continue
-            if self.changing.locked():  # newer work is about to end this trip
-                continue
-            lost_since, stayed_put = None, {}
-            log.info("lost: making a short move to look again")
-            moved = await self.ask_motion("drive", heard_at=heard_at, steps=SHORT_MOVES[len(short_moves)])
-            if moved.get("error") in ("cancelled", "stopped"):
-                return moved
-            short_moves.append(moved)
+            trouble = await self.find_itself(heard_at, short_moves)
+            if trouble:
+                await self.ask_nav("nav_cancel")
+                if "error" in trouble:
+                    return trouble
+                goal = {**goal, "state": "failed", "waiting_for": None, "reason": "lost"}
+                return {**with_trip_note({"ok": True, "accepted": True, "goal": goal}), **trouble, "short_moves": short_moves}
             reply = await self.start_trip(heard_at, **asked)    # the nav node drops its trip when a move takes the wheels
             if self.trip_cancelled.is_set():
                 await self.ask_nav("nav_cancel")
@@ -231,8 +243,48 @@ class Wheels:
             goal = reply["goal"]
         if last_look and goal["state"] == "cancelled":
             return {"ok": False, "error": "cancelled"}  # we ended it for newer work: said as a move cut short says it
-        ended = {**with_trip_note({"ok": True, "accepted": True, "goal": goal}), **stayed_put}
+        ended = with_trip_note({"ok": True, "accepted": True, "goal": goal})
         return {**ended, "short_moves": short_moves} if short_moves else ended
+
+    async def find_itself(self, heard_at: float, short_moves: list[dict]) -> dict | None:
+        """Look, make a short move, look again, until the robot knows where it is. Returns why not, if it never does.
+
+        `short_moves` counts for the whole trip, so a robot that keeps getting lost does not go on for ever.
+        """
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.trip_cancelled.wait(), LOOK_SECS)
+            if self.trip_cancelled.is_set():
+                return {"ok": False, "error": "cancelled"}
+            refusal = self.refusal(heard_at)    # a stop, while the robot stood looking
+            if refusal:
+                return refusal
+            if (await self.ask_nav("nav_status")).get("localized"):
+                return None
+            if self.changing.locked():  # newer work is about to end this trip
+                continue
+            if len(short_moves) == MOST_SHORT_MOVES:
+                return {"gave_up": "it moved about, looking, and still does not know where it is"}
+            if not front_is_watched(await asyncio.to_thread(read_telemetry_snapshot, DEFAULT_SUBSCRIBE_SOCKET)):
+                return {"gave_up": "a cliff or distance sensor is not reporting, so it did not move to find out where it is"}
+            log.info("lost: making a short move to look again")
+            moved = await self.ask_motion("drive", heard_at=heard_at, steps=[SLOWLY_FORWARD])
+            if moved.get("error") == "safety_blocked":
+                around = await asyncio.to_thread(read_telemetry_snapshot, DEFAULT_SUBSCRIBE_SOCKET) or {}
+                turns = open_turns(around.get("lidar", {}).get("nearest_meters") or [None] * 12)
+                if not turns:
+                    return {"gave_up": "it is boxed in: the way ahead is blocked and there is no open way to turn"}
+                degrees = random.choice(turns)
+                log.info("lost: blocked by %s, turning %d degrees left", moved.get("blocked_by"), degrees)
+                turn = {
+                    "forward_meters_per_second": 0,
+                    "turn_degrees_per_second": math.copysign(SLOW_TURN_DEGREES_PER_SECOND, degrees),
+                    "seconds": abs(degrees) / SLOW_TURN_DEGREES_PER_SECOND,
+                }
+                moved = await self.ask_motion("drive", heard_at=heard_at, steps=[turn, SLOWLY_FORWARD])
+            if moved.get("error") in ("cancelled", "stopped"):
+                return moved
+            short_moves.append(moved)
 
     async def ask_motion(self, tool: str, **parameters) -> dict:
         return await ask(self.motion_socket, {"tool": tool, **parameters}, MOTION_REPLY_SECS)

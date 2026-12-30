@@ -19,7 +19,10 @@ from voice3.wheels import Wheels
 
 NOT_STARTED = {"ok": False, "error": "not_started"}
 CANCELLED = {"ok": False, "error": "cancelled"}
-WATCHED = {"sources": {"sensors": {"stale": False}}, "sensors": {"readings": [{"role": "cliff", "ok": True}, {"role": "forward", "ok": True}]}}
+WATCHED = {"sources": {"sensors": {"stale": False}}, "sensors": {"readings": [{"role": "cliff", "ok": True}, {"role": "forward", "ok": True, "distance_mm": None}]}, "lidar": {"nearest_meters": [1.0] * 12}}
+OPEN_ON_THE_LEFT = {**WATCHED, "lidar": {"nearest_meters": [0.3, 1.0, 1.0, 1.0, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4]}}
+BOXED_IN = {**WATCHED, "lidar": {"nearest_meters": [0.3] * 12}}
+BLOCKED = {"ok": False, "error": "safety_blocked", "blocked_by": "forward_left_obstacle"}
 CLIFF_SENSOR_OUT = {**WATCHED, "sensors": {"readings": [{"role": "cliff", "ok": False}, {"role": "forward", "ok": True}]}}
 
 
@@ -27,7 +30,7 @@ class WheelsTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.enterContext(mock.patch.object(wheels, "TRIP_POLL_SECS", 0.02))
         self.enterContext(mock.patch.object(wheels, "NAV_LOCK_POLL_SECS", 0.01))
-        self.enterContext(mock.patch.object(wheels, "LOST_SECS", (0.05, 0.05)))
+        self.enterContext(mock.patch.object(wheels, "LOOK_SECS", 0.05))
         self.around = WATCHED
         self.enterContext(mock.patch.object(wheels, "read_telemetry_snapshot", lambda _socket: self.around))
         self.robot = FakeRobot()
@@ -189,30 +192,68 @@ class WheelsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await trip, {**self.robot.refusal, "note": wheels.TRIP_NOTES["off_map"]})
         self.assertEqual(await dance, NOT_STARTED)
 
-    async def test_a_lost_trip_drives_a_little_until_it_knows_where_it_is_then_goes(self):
-        self.robot.lost_for = 1
+    async def test_a_lost_trip_makes_short_moves_until_it_knows_where_it_is_then_goes(self):
+        self.robot.lost_for = 3
+        trip = self.start(1.0, "navigate_to", place="kitchen")
+        for made in (1, 2, 3):
+            await self.running(*["drive"] * made)
+            await self.robot.end_move()
+        await self.driving("kitchen")
+        self.robot.goal = {**self.robot.goal, "state": "arrived"}
+        self.assertEqual((await trip)["goal"]["state"], "arrived")
+        self.assertEqual([move["steps"] for move in self.robot.moves], [[wheels.SLOWLY_FORWARD]] * 3)
+
+    async def test_a_lost_trip_fails_after_four_short_moves(self):
+        self.robot.lost_for = 99
+        trip = self.start(1.0, "navigate_to", place="kitchen")
+        for made in range(1, 5):
+            await self.running(*["drive"] * made)
+            await self.robot.end_move()
+        result = await trip
+        self.assertEqual((result["goal"]["reason"], result["note"], len(self.robot.moves)), ("lost", wheels.TRIP_NOTES["lost"], 4))
+
+    async def test_a_lost_trip_that_is_blocked_turns_to_an_open_way_and_drives_on(self):
+        self.around, self.robot.lost_for = OPEN_ON_THE_LEFT, 2
         trip = self.start(1.0, "navigate_to", place="kitchen")
         await self.running("drive")
+        self.robot.move_end.set_result(BLOCKED)
+        await self.running("drive", "drive")
+        turn, forward = self.robot.moves[1]["steps"]
+        self.assertIn(turn["turn_degrees_per_second"] * turn["seconds"], (60, 90))
+        self.assertEqual(forward, wheels.SLOWLY_FORWARD)
         await self.robot.end_move()
         await self.driving("kitchen")
         self.robot.goal = {**self.robot.goal, "state": "arrived"}
         self.assertEqual((await trip)["goal"]["state"], "arrived")
-        self.assertEqual(self.robot.moves[0]["steps"], [wheels.SLOWLY_FORWARD])
 
-    async def test_a_lost_trip_that_is_blocked_turns_and_tries_once_more(self):
-        self.robot.lost_for = 9
+    async def test_a_lost_trip_that_is_boxed_in_fails_at_once(self):
+        self.around, self.robot.lost_for = BOXED_IN, 99
         trip = self.start(1.0, "navigate_to", place="kitchen")
         await self.running("drive")
-        blocked = {"ok": False, "error": "safety_blocked", "blocked_by": "cliff_left_cliff"}
-        self.robot.move_end.set_result(blocked)
-        await self.running("drive", "drive")
+        self.robot.move_end.set_result(BLOCKED)
+        self.assertIn("boxed in", (await trip)["gave_up"])
+        self.assertEqual(self.ran(), ["drive"])
+
+    def test_a_turn_ends_facing_an_open_way_and_keeps_the_back_clear(self):
+        everywhere = [60, 90, 120, 150, 180, -60, -90, -120, -150, -180]
+        for name, near, turns in (
+            ("nothing near", [], everywhere),
+            ("a wall on the right", [9], [-60, -120, -150, -180]),
+            ("a wall on the left", [3], [60, 120, 150, 180]),
+            ("something right behind", [6], []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(wheels.open_turns([0.25 if place in near else 1.0 for place in range(12)]), turns)
+
+    async def test_a_stop_while_it_stands_looking_ends_the_trip_for_good(self):
+        self.robot.lost_for = 99
+        self.enterContext(mock.patch.object(wheels, "LOOK_SECS", 0.3))
+        trip = self.start(1.0, "navigate_to", place="kitchen")
+        await self.running("drive")
         await self.robot.end_move()
-        await asyncio.sleep(0.3)
-        self.assertEqual(self.ran(), ["drive", "drive"])
-        self.assertEqual(self.robot.moves[1]["steps"], [wheels.SLOWLY_LEFT, wheels.SLOWLY_FORWARD])
-        self.robot.goal = {**self.robot.goal, "state": "failed", "reason": "lost"}
-        result = await trip
-        self.assertEqual((len(result["short_moves"]), result["short_moves"][0]), (2, blocked))
+        self.wheels.halt(2.0)
+        self.assertEqual((await trip)["error"], "stopped")
+        self.assertEqual(self.ran(), ["drive"])
 
     async def test_a_stop_during_a_short_move_ends_the_trip_for_good(self):
         self.robot.lost_for = 1
@@ -240,12 +281,9 @@ class WheelsTest(unittest.IsolatedAsyncioTestCase):
         self.robot.lost_for = 1
         for name, around in (("a cliff sensor is out", CLIFF_SENSOR_OUT), ("no telemetry", None)):
             with self.subTest(name):
-                self.around, self.robot.goal = around, None
-                trip = self.start(1.0, "navigate_to", place="kitchen")
-                await self.until(lambda: self.robot.goal and self.robot.goal.get("waiting_for") == "position")
-                await asyncio.sleep(0.3)
-                self.robot.goal = {**self.robot.goal, "state": "failed", "reason": "lost"}
-                self.assertIn("sensor is not reporting", (await trip)["stayed_put"])
+                self.around = around
+                result = await self.start(1.0, "navigate_to", place="kitchen")
+                self.assertIn("sensor is not reporting", result["gave_up"])
                 self.assertEqual(self.ran(), [])
 
     async def test_a_trip_the_nav_node_calls_an_error_returns_that_error(self):

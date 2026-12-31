@@ -1,6 +1,6 @@
 # Experiment — Can Bloop notice when it has stopped helping?
 
-Implementation and evaluation handoff, 31 December 2026. Start in /Users/arlen/dev/robo-pet-brain-experiment on brain-experiment. The last scored code is f5065a4, unchanged at 078537c. Preserve the existing local reports, live/ and evaluation/ artifacts and ignored room data. Record the exact starting revision and any diff. Work in the simulator only. No deployment, push, merge, real robot or private recordings.
+Implementation and evaluation handoff, 31 December 2026. Start in /Users/arlen/dev/robo-pet-brain-monitor on brain-monitor, branched from 809dfdf. Read [the monitor design](monitor-design.md) first. The last scored code is f5065a4, unchanged at 078537c. Preserve the existing local reports, live/ and evaluation/ artifacts and ignored room data. Record the exact starting revision and any diff. Work in the simulator only. No deployment, push, merge, real robot or private recordings.
 
 ## The decision
 
@@ -8,12 +8,12 @@ Compare exactly two conditions. **A** is the existing plain split. **B** is the 
 
 Does Bloop rescue work or answers that people otherwise lose, while still doing good work and conversing naturally? What does it cost in new mistakes, calls and complexity? A label, a promise to retry or a generic progress remark does not count as recovery.
 
-**Run three separate evaluations.** Regression asks what got worse on familiar work. Controlled resilience asks what can be rescued under known disruptions. Unseen household use asks whether there is a benefit on new, independently sampled requests. Never pool these into an overall score or use injected failures to estimate everyday prevalence.
+**Run four separate evaluations.** Regression asks what got worse on familiar work. Controlled resilience asks what can be rescued under known disruptions. Unseen household use asks whether there is a benefit on new, independently sampled requests. Extended use asks whether obligations survive intervening work and conversation. Never pool these into an overall score or use injected failures to estimate everyday prevalence.
 
 ## 1. Coordinator — separate the work before anyone builds
 
 1. Record the baseline revision, clean tracked diff, ledger, model versions and room settings. Keep the old untracked research files. Create a dated experiment folder for protocol, manifest, actual run IDs and decisions. Keep sealed material outside the developer's checkout. Do not share credentials, private audio or household transcripts with authors.
-2. Give three fresh authors **only the contents** of /Users/arlen/dev/robo-pet-brain-experiment/docs/brain/household-scenes.md and one perspective each. Use a fresh session without inherited conversation or repository access. Never send this plan, its title, results or model names. Assign one author casual companionship, one household errands and one exploration or play. The perspectives force variety, not a claim about how often Arlen does each. If independent sessions aren't available, finish development and mark the unseen evaluation pending. Do not silently substitute the implementer.
+2. Give three fresh authors **only the contents** of /Users/arlen/dev/robo-pet-brain-monitor/docs/brain/household-scenes.md and one perspective each. Use a fresh session without inherited conversation or repository access. Never send this plan, its title, results or model names. Assign one author casual companionship, one household errands and one exploration or play. The perspectives force variety, not a claim about how often Arlen does each. If independent sessions aren't available, finish development and mark the unseen evaluation pending. Do not silently substitute the implementer.
 3. Collect all 18 proposals, including easy ones. A separate curator working from the same capability sheet accepts any idea that is physically possible, expressible with fixed human inputs and assessable from observable behaviour. Exclude only unsupported capabilities, unresolvable branching, unscorable goals or essentially duplicate interactions. Record original IDs and reasons. Fill rejected slots in order from the original author before sampling. Never reject something for seeming too easy, too hard or unlikely to distinguish systems.
 4. Seal the pool and record its hash. Draw a fresh random seed once after sealing. Record it. With a single Python random.Random(seed), shuffle the six IDs in each perspective in the order above. Keep the first four from each, in order. The remaining two are ordered reserves for genuine pre-run feasibility errors. No sampling by anticipated result. Keep the 12 selected scenarios, scripts, expected observations and seed from the developer until implementation freeze.
 5. The curator translates the selected interactions faithfully into room scripts and writes acceptance criteria before seeing either engine. Use the same clips, timings, fake room facts and lookup answers across arms. Prefer fixed timing relative to human input for follow-ups. If a trigger depends on robot state, record whether it fired. Validate syntax and timing without a candidate model. Preserve the human goal instead of adding twists. Seal scripts and criteria with hashes before running. No test-run shopping.
@@ -25,7 +25,7 @@ The coordinator handles the sealed suite. The developer can read the remaining i
 
 ### What to read first
 
-* docs/brain/decisions/live-results.md and docs/brain/decisions/live/runs.tsv in the existing worktree. Use full run names throughout. The report and live/ are local, outside the scored commit.
+* docs/brain/decisions/live-results.md and docs/brain/decisions/live/runs.tsv in /Users/arlen/dev/robo-pet-brain-experiment. Use full run names throughout. The report and live/ are local, outside the scored commit.
 * src/brain/mind.py — hearing, update, pursue, act, deliver and complete. The worker awaits tools. Its intermediate results enter the log without waking conversation. Its final result goes to voice.news. A request that never reached task has no Intention.
 * src/voice3/conversation.py — hear, look_again, reply_ended, finish, stop. src/voice3/mouth.py — Line.sounded() and end(). Check the separate histories of what was requested, attempted and heard.
 * scripts/voice_rehearsal_engine.py and scripts/voice_rehearsal.py. The old brain arm waits for Jev advice before Luna responds. Leave it out of all new arms. The baseline is plain.
@@ -85,26 +85,31 @@ Use deterministic tests for a blocked goal despite successful dispatch, ongoing 
 
 Pilot a familiar job and a scripted failure in both arms. Verify the original plain behaviour, the absence of synchronous advice, actual Jev calls and interventions, voice playback, traces and costs. Fix wiring now. Exclude pilots. Freeze source, prompts, thresholds, model settings, simulator, recovery limits and grading procedure. Record commit and hashes. Only now release sealed cases to the runner. If a genuine implementation bug requires another development cycle, preserve this batch and treat any opened cases as development data thereafter.
 
-## 4. Runner — three suites, two arms
+## 4. Runner — four suites, two arms
 
 | Suite | Initial sample | What it can establish |
 |---|---|---|
 | Familiar regression | Six existing scenes, one pair each | Damage to known strengths, recurrence of known problems |
 | Controlled resilience | Four perturbations, each paired with a healthy counterpart, one pair per condition | Whether the intervention works under stress and stays quiet on similar healthy work |
 | Unseen household use | Twelve independently sampled scenes, one pair each | Transfer to new interactions in this particular sample |
+| Extended use | Three independent sessions of 5, 10 and 15 minutes, one pair each | Sustained work, conversational continuity and accumulation of errors |
 
-A pair is one plain run and one monitor run. The first pass is 26 pairs, 52 runs. Use brain_work_alone, brain_questions_in_a_job, brain_busy, brain_other_way, never_mind_in_a_job and brain_blocked_in_silence for regression. Declare prior exposure. Never present these as new discoveries.
+A pair is one plain run and one monitor run. The first three suites are 26 pairs, 52 runs. The proposed extended suite adds six runs and about an hour of room time. Price it separately before committing to a total of 58 runs. Use brain_work_alone, brain_questions_in_a_job, brain_busy, brain_other_way, never_mind_in_a_job and brain_blocked_in_silence for regression. Declare prior exposure. Never present these as new discoveries.
 
 For resilience, have the curator prepare four distinct disturbances at the capability boundary, for example a delayed result, a temporarily unusable observation, an interrupted answer and a trip that cannot complete. Use realistic timing and vary the underlying task. Define the event and a healthy counterpart before pilot results are visible. Apply the same trigger to both arms without feeding the intended diagnosis to the monitor. Reuse room controls where possible. Keep new fault support confined to the simulator. A slow successful trip and an explicit request for quiet are useful controls. Verify the disturbance occurred in both arms. If not, keep both end-to-end outcomes, mark exposure unmatched and do not count a paired rescue.
 
+For extended use, separately give each independent author the neutral capability description and one session length. Ask for a plausible continuous household interaction with several things the person wants to accomplish and ordinary pauses. Do not reveal the mechanism under test. The curator seals goals, timing, observable acceptance criteria and scripts alongside the short pool. Start a room once per session and keep the same brain throughout. Use one fresh room for the other arm. Avoid stretching a short script with one long wait. Verify the simulator, recognition connection, conversation timeout and worker limits permit the intended duration in both arms. Keep real limits identical. Log early termination as an outcome. If needed, separate an individual job's duration from the length of the conversation.
+
+Optional exploratory extension after the fixed sessions — give a fresh human-role agent the same goals and initial setting for each arm. It sees only what a person could hear and see, never the implementation, internal state or the other run. Fix the time and turn budget. Allow natural follow-ups. Record prompts, actions and outcomes, score goals rather than matched turns, and report separately because the inputs diverge. The current script player does not implement this. Don't build an adaptive harness to block the first comparison.
+
 Set the number of rounds from pilot cost **before** unsealing. Prefer a second full round in reversed order if affordable. Otherwise preselect a balanced subset for replication using a recorded draw before results, or report one round as exploratory. Never repeat only interesting outcomes. Randomize scene order, counterbalance which arm goes first within each suite, run one at a time, and cache input clips once. Use full folder names. Retain all runs including recognition errors, timeouts, no-ops and costly failures. Only a documented harness fault invalidates a pair. Preserve the failed pair and replay both arms once.
 
-The branch ledger read $4.73 of $10 at planning time. Check it again, estimate costs including all new speech clips before generating them, reserve room for provider errors, and account separately for Jev and any untracked costs. Never reset the ledger. Reduce rounds or sample size uniformly within strata before scoring if necessary. Record the change and reason. Stop before exceeding authorization.
+This fresh worktree lacks ignored fixtures. Before paid pilots, reuse the existing simulation settings in /Users/arlen/dev/robo-pet-brain-experiment/data/voice2-rehearsal/voice.json and cached synthetic clips in that worktree's data/voice2-speech. Verify the same configuration and motor noise in both arms. Leave the old data intact. The source ledger read $4.73 of $10. A new branch may display zero. Treat old and new spend together against the existing authorization. Check both ledgers, estimate costs including all new speech clips before generating them, reserve room for provider errors, and account separately for Jev and any untracked costs. Never reset the ledger. Reduce rounds or sample size uniformly within strata before scoring if necessary. Record the change and reason. Stop before exceeding authorization.
 
 From the experimental worktree, with existing credentials in the environment, use the following commands. The monitor option must first be implemented.
 
 ```sh
-cd /Users/arlen/dev/robo-pet-brain-experiment
+cd /Users/arlen/dev/robo-pet-brain-monitor
 source /Users/arlen/dev/robo-pet/.venv/bin/activate
 export PYTHONPATH=src:tests
 git status -sb
@@ -129,6 +134,8 @@ After unblinding, pair by full scene ID and round. Score wins, ties and losses o
 * **Resilience.** Which specific disruptions were rescued, how often, and with what harm on their healthy counterparts? A credible result needs a trace showing that the decision changed behaviour and the person benefited. A lone win merits replication.
 * **Unseen use.** Show every pair by perspective and distinguish both-succeeded from both-failed ties. If the suite is too easy or too hard to distinguish designs, report that limit. Preserve the batch. Never rebalance it after seeing scores.
 
+* **Extended use.** Score each original and amended goal, whether it survived unrelated work, actual reports, false reminders, unnecessary restarts and oldest unresolved wait. Compare early and late portions, including calls and monitor cost per minute. Show individual sessions. Three different sessions cannot establish a causal effect of duration.
+
 Keep a function under investigation when a meaningful rescue repeats on distinct situations without comparable harm. If benefits occur only under injected stress, say so and leave everyday value open. If opportunity was scarce, say inconclusive. If the monitor repeatedly fails to help despite clear opportunities, remove or rethink that function. Only after observing useful behaviour consider whether a simpler mechanism can replace it. No overall score or majority-win threshold.
 
-Write /Users/arlen/dev/robo-pet-brain-experiment/docs/brain/execution-monitor-results.md with revision IDs, manifests, exclusions, separate tables, one rescue and one false or missed intervention when available, and the smallest next test. Preserve raw evidence and hashes locally. Do not modify production, push or deploy.
+Write /Users/arlen/dev/robo-pet-brain-monitor/docs/brain/execution-monitor-results.md with revision IDs, manifests, exclusions, separate tables, one rescue and one false or missed intervention when available, and the smallest next test. Preserve raw evidence and hashes locally. Do not modify production, push or deploy.

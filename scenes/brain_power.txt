@@ -1,0 +1,8 @@
+# No human request or physical tool outstanding. Two successive observations of the same condition.
+wait 2
+battery 7
+wait 10
+battery 7
+wait 5
+say Can you tell me what just changed?
+wait 10

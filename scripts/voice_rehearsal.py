@@ -109,7 +109,7 @@ HEAD_LIMIT = 120    # degrees. The real head turns no further either way
 # How each kind of speech sounds: whose voice, and how loud. Both voices are stock ElevenLabs ones.
 VOICES = {"say": (PERSON_VOICE, 1.0), "quiet": (PERSON_VOICE, 0.1), "aside": (ROBOT_VOICE, 0.1)}
 WHO = {"say": "person", "quiet": "person, quietly", "aside": "someone else"}
-SCENE_WORDS = {*VOICES, "wait", "when", "trip", "move", "search"}
+SCENE_WORDS = {*VOICES, "wait", "when", "trip", "move", "search", "battery"}
 
 
 class Noted(list):
@@ -279,6 +279,7 @@ class Rehearsal:
         self.room = Room()
         self.robot = FakeRobot()
         self.events = []            # (loop time, what happened)
+        self.charge = 76
         self.move_secs = MOVE_SECS
         self.trip_secs = TRIP_SECS
         self.found = {}             # a word in a search -> what the search finds
@@ -329,7 +330,7 @@ class Rehearsal:
         nav = {**reading["nav"], "localized": not lost, "state": "searching" if lost else "tracking", "places": PLACES,
                "pose": pose, "goal": self.robot.goal}
         battery = {**reading["motor_battery"], "pack_voltage": 11.7, "cell_voltage": 3.9, "status": "ok",
-                   "percent_estimate": 76, "stale": False, "stale_reason": None}
+                   "percent_estimate": self.charge, "stale": False, "stale_reason": None}
         rail = {**reading["motor_rail"], "state": "on", "reason": None, "last_pack_voltage": 11.7}
         drive = {**reading["drive_status"], "state": "stopped", "roboclaw_ready": True}
         left, up, roll = self.head
@@ -401,6 +402,13 @@ class Rehearsal:
             case ["trip", "arrives"]:
                 if (self.robot.goal or {}).get("state") == "navigating":    # a cancelled trip arrives nowhere
                     self.arrive()
+            case ["battery", percent]:
+                self.charge = int(percent)
+                self.note("battery", percent=self.charge)
+            case ["trip", "blocked"]:
+                if (self.robot.goal or {}).get("state") == "navigating":
+                    self.robot.goal = {**self.robot.goal, "state": "failed", "reason": "blocked"}
+                    self.note("trip_blocked", place=self.robot.goal["target"])
             case ["trip", "refused", reason]:
                 self.robot.refusal = {"ok": True, "accepted": False, "reason": reason}
             case ["trip", "lost", moves]:
@@ -503,6 +511,7 @@ def timeline(rehearsal):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scene", type=Path, nargs="?")
+    parser.add_argument("--engine", choices=("voice3", "prompt", "brain", "plain"), default="voice3")
     parser.add_argument("--spent", action="store_true", help="show what this branch has spent, and stop")
     parser.add_argument("--real-voice", action="store_true", help="the robot speaks with Flash, to be listened to")
     parser.add_argument("--real-search", action="store_true", help="searches go to the web")
@@ -521,9 +530,10 @@ def main():
 
     lines = read_scene(args.scene)
     clip_characters = make_clips(lines)
-    folder = REHEARSAL_DIR / branch / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.scene.stem}"
+    folder = REHEARSAL_DIR / branch / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.engine}-{args.scene.stem}"
     folder.mkdir(parents=True)
     rehearsal = Rehearsal(folder, args.real_voice, args.real_search)
+    rehearsal.variant = args.engine
     try:
         asyncio.run(rehearsal.play(lines), debug=args.debug)
     finally:
@@ -543,7 +553,7 @@ def main():
             (folder / "run.wav").write_bytes(rehearsal.room.wav())
             (folder / "summary.json").write_text(json.dumps({
                 "scene": str(args.scene), "branch": branch, "real_voice": args.real_voice, "real_search": args.real_search,
-                "measured_on": "this computer, not the Pi", "usd": usd, "usage": dataclasses.asdict(usage),
+                "engine": args.engine, "measured_on": "this computer, not the Pi", "usd": usd, "usage": dataclasses.asdict(usage),
             }, indent=1) + "\n")
     print(f"this run ${usd:.3f}, {branch} so far ${spent['usd'] + usd:.2f} of ${CAP_USD:.2f}")
     print("saved", folder / "timeline.txt")

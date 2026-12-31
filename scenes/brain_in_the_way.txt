@@ -1,0 +1,16 @@
+# A trip that is refused as it sets off, one that is blocked on its way in silence, and one that is blocked while the robot is talking.
+trip takes 60
+
+say Go to the kitchen and tell me what's in there.
+wait 9
+trip blocked
+wait
+
+say Go to the office, and on the way there tell me at length how bees make honey.
+wait 12
+trip blocked
+wait
+
+trip refused off_map
+say Go to the kitchen.
+wait

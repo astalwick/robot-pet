@@ -130,6 +130,7 @@ async def opening(timers: list[dict]) -> Message:
 
 class Conversation:
     def __init__(self, events: asyncio.Queue, mouth, wheels, think, note, log: list, prompt: str) -> None:
+        self.brain = None
         self.events = events
         self.mouth = mouth
         self.wheels = wheels
@@ -188,7 +189,7 @@ class Conversation:
                 self.note("commit", text=text, quiet=quiet)
                 self.hear(text, heard_at, quiet)
             case ("deaf",):
-                if self.running:    # a robot that could not hear "stop" does not go on driving
+                if self.running or (self.brain and self.brain.worker):    # a robot that could not hear "stop" does not go on driving
                     self.stop(DEAF)
             case ("tool_ended", call, result):
                 if call in self.running:    # a stop may have ended it first
@@ -212,6 +213,8 @@ class Conversation:
             return
         self.person_since = self.person_since or time.monotonic()
         self.person_heard = time.monotonic()
+        if self.brain:
+            self.brain.hearing(text, quiet)
         self.drop_unbegun_reply()   # it would answer half of what they are saying
         self.settle()
 
@@ -243,6 +246,8 @@ class Conversation:
                 self.waiting_since = time.monotonic()
         if not (nodded and any(line.began_at is None for line in self.mouth.lines)):
             self.unseen_at = heard_at
+            if self.brain:
+                self.brain.hearing(text, quiet, heard_at)
         if not self.waiting_since:
             self.log_the_rest_after()
         self.drop_unbegun_reply()
@@ -266,6 +271,8 @@ class Conversation:
     def stop(self, result: dict = STOPPED) -> None:
         """The person said stop. The wheels halt, the mouth falls silent, and what was being thought and done is dropped."""
         self.note("stop")
+        if self.brain:
+            self.brain.suspend("cancelled")
         self.wheels.halt(time.monotonic())
         self.mouth.cut()
         self.in_flight.clear()
@@ -281,6 +288,8 @@ class Conversation:
     def settle(self) -> None:
         """Hold the mouth while the person talks or waits for their answer. Otherwise let it talk."""
         hold = bool(self.person_since or self.waiting_since) and not self.ending
+        if self.brain:
+            self.brain.settle()
         if hold and not self.mouth.paused:
             self.mouth.pause()
         if not hold and self.mouth.paused:
@@ -318,7 +327,7 @@ class Conversation:
         if self.unseen_at:
             self.ask(self.unseen_at)
         # A tool just started gets a moment to end first: after that it shows as still running.
-        elif self.news and all(call.shown_running or now - call.started_at > QUICK_SECS for call in self.running):
+        elif self.news and (self.brain or all(call.shown_running or now - call.started_at > QUICK_SECS for call in self.running)):
             self.ask(max(call.heard_at for call in self.news))
         elif self.in_flight and not self.news and not self.running:
             self.ask(max(self.in_flight), STILL_OPEN.format("\n".join(self.in_flight.values())))
@@ -347,9 +356,17 @@ class Conversation:
             self.in_flight.pop(heard_at, None)
             self.log.append(Message("developer", LIMIT))
             tool_choice = "none"
-        self.asked = (self.unseen_at, self.news)
-        self.unseen_at, self.news = None, []
+        # A new question gets its own turn. A completed lookup still needs an answer afterwards.
+        if self.brain and self.unseen_at:
+            self.asked = (self.unseen_at, [])
+            self.unseen_at = None
+        else:
+            self.asked = (self.unseen_at, self.news)
+            self.unseen_at, self.news = None, []
         model_input = self.render()
+        if self.brain and self.asked[1]:
+            results = {call.name: call.result for call in self.asked[1]}
+            model_input.append({"role": "developer", "content": "Address these completed results now unless already answered or cancelled: " + json.dumps(results)})
         letters = [value for item in model_input if item.get("type") != "reasoning" for value in item.values() if isinstance(value, str)]
         self.long = sum(map(len, letters)) > LONG_LOG
         self.checking = bool(check) and tool_choice == "auto"
@@ -406,6 +423,8 @@ class Conversation:
             if self.failures < 2:
                 self.put_back()     # and so it is asked again, and sees what the broken call did say and start
                 return
+        if self.brain and self.asked[0]:
+            self.brain.answered(self.asked[0])
         self.error = "The model is not answering." if failed else None
         self.failures = 0
         # What was asked stays in flight until the model, asked whether it is done, starts nothing more. Going
@@ -426,7 +445,7 @@ class Conversation:
         # carries on. Only after "hang on", or its own goodbye, is what it had not said dropped.
         # The few words for a tool still under way are said all the same if none of them has sounded: the person
         # who went on talking as it started has not been told of it.
-        if self.answering == reply.heard_at and all(call.name in OWN_TOOLS for call in reply.calls):
+        if self.answering == reply.heard_at and all(call.name in OWN_TOOLS or (self.brain and call.name == "task") for call in reply.calls):
             if any(call.name == "end_session" or call.arguments.get("reason") == "asked_to_wait" for call in reply.calls):
                 self.mouth.cut(keep=[call.line for call in self.running if call.line and call.line.began_at is None])
             self.answering = self.waiting_since = None
@@ -461,9 +480,17 @@ class Conversation:
         if call.name in OWN_TOOLS:
             call.result = {"ok": True}
             if call.name == "end_session":
+                if self.brain:
+                    self.brain.suspend("paused")
+                    self.wheels.halt(time.monotonic())
                 self.ending, self.leaving_at = call, time.monotonic() + LEAVING_SECS
             return
-        if call.heard_at not in self.in_flight:
+        if self.brain and call.name == "task":
+            call.result = self.brain.update(call.heard_at, **call.arguments)
+            if not call.result["ok"]:
+                self.news.append(call)
+            return
+        if not self.brain and call.heard_at not in self.in_flight:
             # What was asked is what was heard since the model last answered: the person's words, or else a timer.
             heard = list(takewhile(lambda entry: isinstance(entry, Message), reversed(self.log[:self.log.index(reply)])))
             asked = [entry.text for entry in heard if entry.role == "user"] or [entry.text for entry in heard[:1]]
@@ -471,7 +498,8 @@ class Conversation:
             self.note("in_flight", request=self.in_flight[call.heard_at])
         call.task = asyncio.create_task(self.work(call))
         self.running.append(call)
-        self.news.append(call)
+        if not self.brain:
+            self.news.append(call)
 
     async def work(self, call: Call) -> None:
         try:
@@ -499,6 +527,8 @@ class Conversation:
             self.log.append(Message("developer", FINISHED.format(clock(call.ended_at), call.name, json.dumps(result)), views))
         else:
             call.views = views
+        if self.brain and result.get("ok") and call.name in ("set_expression", "move_eyes"):
+            return
         if call.heard_at not in self.spent:
             self.news.append(call)
 

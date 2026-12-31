@@ -1,0 +1,9 @@
+# The same questions as in brain_questions_in_a_job, with nothing else to do.
+search tide: High tide in Halifax is at ten past four this afternoon, at one point eight metres.
+
+say How many legs does a spider have?
+wait
+say When is high tide in Halifax today?
+wait
+say What's twelve times twelve?
+wait

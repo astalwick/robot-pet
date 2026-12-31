@@ -30,7 +30,10 @@ import os
 import time
 from pathlib import Path
 
+import httpx
 from openai import AsyncOpenAI
+
+from brain import attention, mind
 
 from config.voice2 import load_voice2_config
 from voice.doa import DoATracker
@@ -66,6 +69,7 @@ class Engine:
         self.asks_path = rehearsal.folder / "asks.jsonl"
         self.calls_path = rehearsal.folder / "calls.jsonl"
         self.started_at = time.monotonic()
+        self.brain = None
         self.conversation = conversation.Conversation(
             events, self.mouth, self.wheels, functools.partial(self.think, config.openai_model), rehearsal.note, [], f"{model.PROMPT}\n{prose}",
         )
@@ -76,6 +80,21 @@ class Engine:
         self.conversation.search = rehearsal.search
         if rehearsal.real_search:
             self.conversation.search = functools.partial(model.search, client, config.openai_model, self.usage)
+        if getattr(rehearsal, "variant", None) == "prompt":
+            self.conversation.prompt += "\nAnswer what was just said first, then take the next step."
+        if getattr(rehearsal, "variant", None) in ("brain", "plain"):
+            judge = None
+            if rehearsal.variant == "brain":
+                self.jev_client = httpx.AsyncClient()
+                judge = functools.partial(attention.judge, self.jev_client, os.environ["JEV_API_KEY"], rehearsal.note)
+            self.brain = mind.Brain(self.wheels, self.conversation.think_job, rehearsal.note, judge)
+            self.brain.listen(self.conversation)
+            self.conversation.think_job = self.conversation.think
+            paragraphs = self.conversation.prompt.split("\n\n")
+            self.conversation.prompt = "\n\n".join(
+                paragraph for paragraph in paragraphs if not paragraph.startswith("When a task takes several steps")
+            ) + "\n" + mind.TALK
+        rehearsal.note("engine", variant=getattr(rehearsal, "variant", "voice3"), brain=bool(self.brain), jev=bool(self.brain and self.brain.judge))
         hearing = ears.listen(rehearsal.room.mic_frames(self.mic_off), events, key, config.vad_silence_threshold_secs,
                               self.usage, mic_board_gain=config.mic_board_gain)
         self.session = asyncio.create_task(self.hold_session(hearing, rehearsal.note))
@@ -85,6 +104,8 @@ class Engine:
         talk = self.conversation
         talk.log.append(await conversation.opening(talk.timers))
         parts = [asyncio.create_task(part) for part in (self.mouth.run(), talk.run(), hearing)]
+        if self.brain:
+            parts.append(asyncio.create_task(self.brain.run()))
         try:
             while not talk.gone():
                 await asyncio.sleep(LOOK_SECS)
@@ -102,27 +123,38 @@ class Engine:
                 part.cancel()
             await asyncio.wait([*parts, *self.wheels.stop_sends, *model.UNFINISHED], timeout=ENDING_SECS)
 
+            if self.brain and self.brain.judge:
+                await self.jev_client.aclose()
+
     async def think(self, model_name, model_input, tool_choice):
         """The model call. What it was sent is kept, so that any one question of a run can be put to it again.
         How long it took and what it used is kept too, so that a late minute can be set beside the first."""
+        available = tools.TOOLS
+        if self.brain:
+            if model_name == model.JOB_MODEL:
+                available = mind.WORK_TOOLS
+            else:
+                available = mind.TALK_TOOLS
+                model_input.append({"role": "developer", "content": "Body and active tasks: " + json.dumps(self.brain.state())})
         with open(self.asks_path, "a") as asks:
             asks.write(json.dumps({"tool_choice": tool_choice, "input": model_input}) + "\n")
         asked_at, first_piece_secs = time.monotonic(), None
-        tokens = self.usage.llm_input_tokens, self.usage.llm_cached_input_tokens, self.usage.llm_output_tokens
-        async for piece in model.reply(self.client, model_name, self.usage, model_input, tool_choice):
+        before = dict(self.usage.llm_by_model.get(model_name, {}))
+        async for piece in model.reply(self.client, model_name, self.usage, model_input, tool_choice, available):
             first_piece_secs = first_piece_secs or round(time.monotonic() - asked_at, 3)
             yield piece
         with open(self.calls_path, "a") as calls:
             calls.write(json.dumps({
                 "at": round(asked_at - self.started_at, 2), "model": model_name, "first_piece_secs": first_piece_secs,
                 "secs": round(time.monotonic() - asked_at, 3),
-                "input_tokens": self.usage.llm_input_tokens - tokens[0],
-                "cached_input_tokens": self.usage.llm_cached_input_tokens - tokens[1],
-                "output_tokens": self.usage.llm_output_tokens - tokens[2],
+                **{key: value - before.get(key, 0) for key, value in self.usage.llm_by_model.get(model_name, {}).items()},
             }) + "\n")
 
     def busy(self):
         """Is an answer still being thought of or said, or a tool it waits for still running? A trip under way is not that."""
+        if self.brain and (self.brain.pending or any(task.status in ("pending", "working") for task in self.brain.tasks)
+                           and not self.wheels.busy()):
+            return True
         return self.conversation.busy() or any(call.name != "navigate_to" for call in self.conversation.running)
 
     async def stop(self):

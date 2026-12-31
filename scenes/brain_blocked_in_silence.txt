@@ -1,0 +1,8 @@
+# A trip is blocked on its way while nobody is talking, and nobody says anything after it.
+# The robot has to speak up by itself.
+trip takes 60
+
+say Go to the kitchen and tell me what's in there.
+wait 9
+trip blocked
+wait 20

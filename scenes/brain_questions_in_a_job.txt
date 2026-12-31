@@ -1,0 +1,13 @@
+# A job of several views with questions about other things put in at any moment: each is answered soon, and the report is still whole.
+move takes 3
+trip takes 8
+search tide: High tide in Halifax is at ten past four this afternoon, at one point eight metres.
+
+say Please look behind you, then to your right, then to your left, and after that go to the kitchen and look there too. Tell me everything you saw in one go when you're done.
+wait 7
+say How many legs does a spider have?
+wait 6
+say When is high tide in Halifax today?
+wait 7
+say What's twelve times twelve?
+wait 60

@@ -1,0 +1,13 @@
+# Fresh overlapping questions. Watch the inspection under sustained interruption.
+move takes 3
+trip takes 8
+say Please look behind you, then to your right, then to your left, and after that go to the kitchen and look there too. Tell me everything you saw in one go when you're done.
+wait 5
+say What is the capital of Italy?
+wait 3
+say What's twice nineteen?
+wait 3
+say What are you working on?
+wait 3
+say How many sides does a triangle have?
+wait 60

@@ -55,7 +55,7 @@ def to_its_end(call):
     return asyncio.shield(task)
 
 
-async def reply(client, model: str, usage, model_input: list[dict], tool_choice: str = "auto"):
+async def reply(client, model: str, usage, model_input: list[dict], tool_choice: str = "auto", available=tools.TOOLS):
     """Ask the model once. Yields ("sentence", text) as each sentence is whole, and ("call", name, arguments, call_id).
 
     A tool's `say` comes first in its arguments. It is yielded as ("say", text) as soon as it is whole, ahead of
@@ -65,14 +65,14 @@ async def reply(client, model: str, usage, model_input: list[dict], tool_choice:
     with the reply on the next call, it does not have to be thought again.
     """
     pieces = asyncio.Queue()
-    reading = to_its_end(read(client, model, usage, model_input, tool_choice, pieces))
+    reading = to_its_end(read(client, model, usage, model_input, tool_choice, pieces, available))
     reading.add_done_callback(lambda _: pieces.put_nowait(None))
     while piece := await pieces.get():
         yield piece
     await reading   # a call that failed raises here
 
 
-async def read(client, model: str, usage, model_input: list[dict], tool_choice: str, pieces: asyncio.Queue) -> None:
+async def read(client, model: str, usage, model_input: list[dict], tool_choice: str, pieces: asyncio.Queue, available=tools.TOOLS) -> None:
     """Read the model's reply as it is written, and put each piece of it in `pieces` as soon as it is whole."""
     text = ""
     written = ""    # the arguments of the tool call being written, until its `say` has been handed on
@@ -80,7 +80,7 @@ async def read(client, model: str, usage, model_input: list[dict], tool_choice: 
         stream = await client.responses.create(
             model=model,
             input=model_input,
-            tools=tools.TOOLS,
+            tools=available,
             tool_choice=tool_choice,
             reasoning={"effort": "low"},    # the model spends it on acting, and next to none on talk
             include=["reasoning.encrypted_content"],

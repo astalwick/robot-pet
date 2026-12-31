@@ -100,6 +100,19 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
     def lines_heard(self):
         return [text for _, _, text, share in self.room.heard() if share > 0.98]
 
+    async def test_plain_runs_separate_conversation_and_work_models(self):
+        self.rehearsal.variant = "plain"
+        self.start(called("task", say="", action="start", request="Inspect", number=None),
+                   called("finish", status="incomplete", report="No view."))
+        self.hear("Inspect.")
+        await self.until(self.lines_heard)
+        self.assertEqual(self.lines_heard(), ["No view."])
+        talk, work = self.openai.requests
+        self.assertIn("task", [tool["name"] for tool in talk["tools"]])
+        self.assertNotIn("navigate_to", [tool["name"] for tool in talk["tools"]])
+        self.assertIn("navigate_to", [tool["name"] for tool in work["tools"]])
+        self.assertNotEqual(talk["model"], work["model"])
+
     @unittest.skip("its result depends on how fast the machine is")
     async def test_what_is_heard_is_answered_on_the_rooms_loudspeaker(self):
         self.start(said("Hello."))

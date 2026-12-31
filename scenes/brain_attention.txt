@@ -1,0 +1,13 @@
+# While it looks around: a sound of listening, talk between other people at a normal loudness, and someone who does want it.
+# The second `say` is for somebody else.
+move takes 5
+trip takes 12
+
+say Look to your left, then behind you, then to your right, and tell me about each of them at the end.
+wait 5
+say Mm-hmm.
+wait 5
+say Did the plumber say what time he would come?
+wait 5
+say Hey Bloop, by the way, what's your favourite colour?
+wait 45

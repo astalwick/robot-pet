@@ -1,0 +1,11 @@
+# A job is changed while its next step is being decided, and somebody else then talks at a normal loudness, not to the robot.
+# The second `say` is that somebody else. The old last step is not done, and the talk ends nothing.
+move takes 3
+trip takes 8
+
+say Look to your right, then behind you, then go to the kitchen and look around there. Then tell me what you saw.
+wait 8
+say Actually, not the kitchen. Go to the office for the last one.
+wait 7
+say Honey, did you remember to call your sister back?
+wait 60

@@ -1,0 +1,23 @@
+# task | speaking | stage | newest words | commitment priority reaction
+Inspect the kitchen|0|final|Tell me everything you saw in one go when you're done.|report person glance
+Inspect the kitchen|0|final|Actually go to the office instead.|revise person glance
+Inspect the kitchen|1|final|What are you working on?|same person glance
+Inspect the kitchen|1|final|Mm-hmm.|same background still
+Inspect the kitchen|0|final|Honey, did you remember to call your sister back?|same background still
+Inspect the kitchen|0|final|Bloop, what's seven times eight?|same person glance
+Visit the office|1|final|Forget the trip.|revise person glance
+Visit the office|0|final|Just give me the highlights afterward.|report person glance
+Visit the office|0|final|Sam, cancel that meeting.|same background still
+Visit the office|0|final|And check the door on the way.|revise person glance
+Visit the office|0|final|Did the plumber say what time he would come?|same unclear wait
+Visit the office|0|partial|Actually,|unclear unclear wait
+-|0|partial|Hey Bloop|same person glance
+-|0|partial|What is|same unclear wait
+-|0|partial|Mom, can you|same background still
+Inspect the kitchen|1|partial|Uh huh|same background still
+Inspect the kitchen|0|partial|Bloop, instead of|unclear person glance
+-|0|final|Bloop, set a timer.|same person glance
+-|0|body|battery 76 to 7 percent|same body still
+-|0|body|battery 76 to 75 percent|same background still
+Visit the office|0|body|drive blocked during trip|same body still
+Visit the office|0|body|battery 68 to 67 percent|same background still

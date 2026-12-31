@@ -103,11 +103,13 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
     async def test_plain_runs_separate_conversation_and_work_models(self):
         self.rehearsal.variant = "plain"
         self.start(called("task", say="", action="start", request="Inspect", number=None),
-                   called("finish", status="incomplete", report="No view."))
+                   called("finish", status="incomplete", report="No view."), said("No view."))
         self.hear("Inspect.")
         await self.until(self.lines_heard)
         self.assertEqual(self.lines_heard(), ["No view."])
-        talk, work = self.openai.requests
+        talk, work, result = self.openai.requests
+        self.assertEqual(talk["model"], result["model"])
+        self.assertIn("task_result", json.dumps(result["input"]))
         self.assertIn("task", [tool["name"] for tool in talk["tools"]])
         self.assertNotIn("navigate_to", [tool["name"] for tool in talk["tools"]])
         self.assertIn("navigate_to", [tool["name"] for tool in work["tools"]])

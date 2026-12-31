@@ -1,0 +1,10 @@
+# One spoken request, then a reporting constraint while moving. The second turn must not restart the trip.
+trip takes 18
+say Bloop, please go to the kitchen and look straight ahead when you get there.
+wait 5
+say Tell me the colour and shape in one short sentence at the end.
+wait 3
+say Dad, did you remember to feed the dog?
+wait 2
+quiet Bloop, how many days are there in a week?
+wait 35

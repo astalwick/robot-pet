@@ -1,0 +1,6 @@
+# Count an interruption only if the report has actually begun. Verify in playback.
+trip takes 7
+say Bloop, look to your left, then to your right. Tell me about both views when you're finished.
+wait 13
+say Bloop, what's nine times seven?
+wait 25

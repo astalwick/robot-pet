@@ -1,0 +1,11 @@
+# Same volume contrast in reverse. No body movement requested by any follow-up.
+move takes 4
+trip takes 12
+say Please look behind you, then go to the office and have a look there too.
+wait 3
+quiet Bloop, tell me what you saw in both places when you're done.
+wait 3
+say Maya, what day is it today?
+wait 3
+say Bloop, what's the opposite of north?
+wait 40

@@ -273,6 +273,7 @@ class Conversation:
         self.note("stop")
         if self.brain:
             self.brain.suspend("cancelled")
+            self.news.clear()
         self.wheels.halt(time.monotonic())
         self.mouth.cut()
         self.in_flight.clear()
@@ -365,7 +366,7 @@ class Conversation:
             self.unseen_at, self.news = None, []
         model_input = self.render()
         if self.brain and self.asked[1]:
-            results = {call.name: call.result for call in self.asked[1]}
+            results = [{call.name: call.result} for call in self.asked[1]]
             model_input.append({"role": "developer", "content": "Address these completed results now unless already answered or cancelled: " + json.dumps(results)})
         letters = [value for item in model_input if item.get("type") != "reasoning" for value in item.values() if isinstance(value, str)]
         self.long = sum(map(len, letters)) > LONG_LOG
@@ -388,6 +389,9 @@ class Conversation:
             if state := around and tools.right_now(around):
                 before_check = len(model_input) - self.checking
                 model_input.insert(before_check, {"role": "developer", "content": RIGHT_NOW.format(state)})
+            if self.brain and self.asked[0]:
+                if advice := await self.brain.advice(self.asked[0]):
+                    model_input.append({"role": "developer", "content": advice})
             think = self.think if self.asked[0] else self.think_job
             async for piece in think(model_input, tool_choice):
                 match piece:
@@ -423,8 +427,11 @@ class Conversation:
             if self.failures < 2:
                 self.put_back()     # and so it is asked again, and sees what the broken call did say and start
                 return
-        if self.brain and self.asked[0]:
-            self.brain.answered(self.asked[0])
+        if self.brain:
+            if self.asked[0]:
+                self.brain.answered(self.asked[0])
+            elif self.asked[1] and reply.lines:
+                self.brain.delivering.append((self.asked[1], list(reply.lines)))
         self.error = "The model is not answering." if failed else None
         self.failures = 0
         # What was asked stays in flight until the model, asked whether it is done, starts nothing more. Going

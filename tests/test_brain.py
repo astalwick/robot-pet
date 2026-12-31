@@ -63,15 +63,18 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.evidence[0]["finding"], "blue")
         self.assertEqual(task.request, "Go to the office")
 
-    async def test_correct_judgment_releases_step_before_answer(self):
-        await self.start_job()
-        self.brain.hearing("How are you?", False, 2)
-        self.plan.put_nowait(FINISHED)
-        await self.waiting.wait()
-        self.brain.judge = AsyncMock(return_value={"effect": ("continue", .96), "response": ("answer", .91)})
-        await self.brain.interpret({}, 2)
-        await asyncio.wait_for(self.brain.worker, 2)
-        self.assertEqual(self.brain.tasks[0].steps, 1)
+    async def test_advice_reaches_conversation_before_reply_and_cannot_release_work(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        self.brain.judge = AsyncMock(return_value={"commitment": ("report", .92), "reaction": ("still", .95)})
+        self.brain.hearing("Tell me at the end.", False, 2)
+        advice = await self.brain.advice(2)
+        self.assertIn('"commitment": "report"', advice)
+        self.assertNotIn("reaction", advice)
+        self.assertFalse(self.brain.free.is_set())
+        self.brain.answered(2)
+        self.assertTrue(self.brain.free.is_set())
+        self.assertIsNone(await self.brain.advice(2))
 
     async def test_no_decision_keeps_the_computed_step(self):
         await self.start_job()
@@ -84,11 +87,9 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.brain.tasks[0].steps, 1)
 
     async def test_observation_before_anyone_speaks(self):
-        self.brain.judge = AsyncMock(return_value={"notice": ("mention", .98)})
         for percent in (76, 7, 7):
             self.brain.observe_body({"motor_battery": {"percent_estimate": percent}})
         await asyncio.gather(*self.brain.observers)
-        self.brain.judge.assert_awaited_once()
         self.assertEqual(self.brain.physical["battery"], 7)
         self.assertEqual(len(self.brain.pending), 1)
 
@@ -150,11 +151,36 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.brain.active(), [])
         self.assertFalse(self.brain.pending)
 
-    async def test_wrong_early_release_never_changes_the_request(self):
+    async def test_judge_timeout_leaves_the_words_for_luna(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        self.brain.judge = AsyncMock(side_effect=TimeoutError)
+        voice.hear("Office instead.", 2, False)
+        self.assertIsNone(await self.brain.advice(2))
+        self.assertIn("Office instead.", voice.log[-1].text)
+
+    async def test_reporting_followup_preserves_the_worker_and_exact_words(self):
         await self.start_job()
-        self.brain.hearing("Go to the office instead", False, 2)
-        self.brain.judge = AsyncMock(return_value={"effect": ("continue", .94), "response": ("answer", .97)})
-        await self.brain.interpret({}, 2)
-        self.assertEqual(self.brain.tasks[0].request, "Inspect the kitchen")
-        self.brain.update(2, "revise", 1, "Visit the office", "")
-        self.assertEqual(self.brain.tasks[0].request, "Visit the office")
+        worker = self.brain.worker
+        self.brain.hearing("Only tell me about red objects.", False, 2)
+        self.brain.update(2, "report", 1, "red things", "")
+        self.brain.answered(2)
+        self.plan.put_nowait(FINISHED)
+        await worker
+        task = self.brain.tasks[0]
+        self.assertEqual(task.instructions[-1], "Only tell me about red objects.")
+        self.assertEqual(task.steps, 1)
+        self.brain.wheels.halt.assert_not_called()
+
+    async def test_interruption_requeues_result_once_and_stop_clears_it(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        lookup = Call("1", "search_web", {}, 1, result={"answer": "Tomorrow"})
+        line = Mock(over=True, text="It will rain tomorrow.")
+        line.sounded.return_value = "It will—"
+        self.brain.delivering.append(([lookup], [line]))
+        self.brain.deliver()
+        self.brain.deliver()
+        self.assertEqual(voice.news, [lookup])
+        voice.stop()
+        self.assertFalse(voice.news)

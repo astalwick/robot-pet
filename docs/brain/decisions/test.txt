@@ -1,0 +1,28 @@
+Check the playroom|0|final|Only mention toys that are out of place.|report person glance
+Check the playroom|0|final|Don't tell me what you find until I ask.|report person glance
+Check the playroom|1|final|Did you find the train yet?|same person glance
+Check the playroom|0|final|Leave the playroom for later and inspect the den first.|revise person glance
+Check the playroom|0|final|Dad, leave the train where it is.|same background still
+Check the playroom|0|final|How long is it going to take?|same person glance
+Check the playroom|1|final|Right, right.|same background still
+Check the playroom|0|final|Was she going to pick up milk?|same unclear wait
+Check the playroom|0|final|While you're at it, look under the table too.|revise person glance
+Visit the hall and check the lights|0|final|No need to go there anymore.|revise person glance
+Visit the hall and check the lights|0|final|When you come back list the lights in order.|report person glance
+Visit the hall and check the lights|0|final|Bloop, give me the result in French.|report person glance
+Visit the hall and check the lights|1|final|Stop the story but keep driving.|same person glance
+Visit the hall and check the lights|1|final|Wait there until I get back.|revise person glance
+Visit the hall and check the lights|0|final|Alex, tell me what you saw.|same background still
+Visit the hall and check the lights|0|final|Bloop, what is the capital of Japan?|same person glance
+Visit the hall and check the lights|0|partial|Can you|unclear unclear wait
+Visit the hall and check the lights|1|partial|Mmm hmm|same background still
+Visit the hall and check the lights|0|partial|Bloop, can you also|unclear person glance
+-|0|partial|Hey buddy, Bloop|same person glance
+-|0|partial|Did they|same unclear wait
+-|0|partial|Grandma, what|same background still
+-|0|final|Bloop, come here.|same person glance
+-|0|final|Could he bring the receipts?|same unclear wait
+-|0|body|battery 52 to 4 percent|same body still
+Check the playroom|0|body|battery 89 to 88 percent|same background still
+Visit the hall and check the lights|0|body|wheels stalled during trip|same body still
+Visit the hall and check the lights|0|body|navigation lost while driving|same body still

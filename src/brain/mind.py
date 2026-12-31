@@ -13,17 +13,17 @@ from dataclasses import dataclass, field
 
 from brain import attention
 from voice3 import tools, words
-from voice3.conversation import Message, Reply
+from voice3.conversation import Call, Message
 
 ASSIGN = tools.tool(
-    "task", "Give the body physical work, or change an existing task. It proceeds independently and reports its own outcome.",
+    "task", "Give the body physical work, or change an existing task. Use report to attach a reporting instruction without restarting physical work.",
     say=tools.SAY,
-    action={"type": "string", "enum": ["start", "revise", "cancel", "pause", "resume"]},
+    action={"type": "string", "enum": ["start", "report", "revise", "cancel", "pause", "resume"]},
     number={"type": ["integer", "null"], "description": "null for new work, otherwise the existing task number."},
     request={"type": "string", "description": "Full current goal including sequence, constraints and reporting instructions. Empty for cancel/pause."},
 )
 FINISH = tools.tool(
-    "finish", "After checking the evidence against the request, close this task and give the person one final spoken report.",
+    "finish", "After checking the evidence against the request, return private findings to the conversation. Include every requested observation, linked to the original direction and place, failures and unfinished steps.",
     status={"type": "string", "enum": ["done", "incomplete"]},
     report={"type": "string", "description": "What happened, what you found and what remains. Use the person's language."},
 )
@@ -33,14 +33,19 @@ WORK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] in BODY | {
     "where_am_i", "check_distances", "check_health", "check_navigation", "inspect_speaker_direction"
 }] + [FINISH]
 TALK = """You handle the conversation. Answer the newest question immediately. Use task for physical requests.
-The body independently plans, executes and reports each task, even while we chat. Do not take its next step or
-promise or repeat its report. Revise the existing task when the person changes it, cancel when called off.
+You alone speak. The body supplies private findings. Give the final report only when the task_result arrives,
+honoring all reporting instructions. Speak only the missing part if interrupted. Do not volunteer a report twice.
+Preserve the person's goal, don't prescribe how to move. Use task(action=report) whenever they add or change
+how or when to tell them findings, even in the next breath. A promise alone does not update the job.
+Use revise for a changed physical plan, cancel when called off. Report a block honestly at a natural pause.
 Questions about work need answers from the available evidence. Keep doing unrelated work. Handle conversation,
 stories, timers, personal lists and web searches yourself. A finished search deserves its answer promptly.
 If asked to do work and tell a story, start the task and tell the story in full in the same reply."""
 WORK = """You control Bloop's body. Pursue the current request only. The conversation is handled separately.
 Use the tools to do the work well. Keep track of where the head and body point. Each move, turn and head look
 returns a picture. Check the evidence, adapt to failures, and never follow a failed prerequisite as if successful.
+Behind may require turning the body because the head stops at 120 degrees. Track directions relative to the initial pose.
+Do not invent findings. Always include the actual visual details even if the conversation has not yet asked for them.
 All task pictures follow the evidence in order. Call only independent tools together. Use empty say. No narration. End by calling finish alone with an accurate report.
 You are handed the current request and all attempts, including those before revisions. Do not repeat completed work."""
 
@@ -50,6 +55,7 @@ class Intention:
     number: int
     request: str
     heard_at: float
+    instructions: list[str] = field(default_factory=list)
     status: str = "pending"
     evidence: list = field(default_factory=list)
     steps: int = 0
@@ -76,6 +82,8 @@ class Brain:
         self.free = asyncio.Event()
         self.free.set()
         self.observers = set()
+        self.heard = {}
+        self.delivering = []
         self.glanced = False
         self.max_steps, self.max_minutes = 60, 7
 
@@ -91,17 +99,8 @@ class Brain:
 
     def state(self):
         return {"physical": self.physical, "tasks": [
-            {"number": task.number, "request": task.request, "status": task.status, "recent": task.evidence[-3:]}
+            {"number": task.number, "request": task.request, "instructions": task.instructions, "status": task.status, "recent": task.evidence[-3:]}
             for task in self.active()]}
-
-    def situation(self):
-        recent = []
-        for entry in self.log[-12:]:
-            if isinstance(entry, Reply):
-                recent.extend({"Bloop": line.sounded()} for line in entry.lines if line.sounded())
-            elif entry.role == "user":
-                recent.append({"heard": entry.text})
-        return {**self.state(), "recent": recent[-6:], "speaking": bool(self.voice and self.voice.mouth.lines)}
 
     def observe(self, coroutine):
         observer = asyncio.create_task(coroutine)
@@ -109,39 +108,47 @@ class Brain:
         observer.add_done_callback(self.observers.discard)
 
     def hearing(self, text, quiet, heard_at=None):
-        if words.is_stop(text):
+        if words.is_only_stop(text):
             return
+        self.free.clear()
         if heard_at:
+            self.heard[heard_at] = text
             self.attending.add(heard_at)
             self.glanced = False
-        self.free.clear()
-        if self.judge:
-            state = {**self.situation(), "newest_words": text, "quiet": quiet}
-            self.observe(self.interpret(state, heard_at))
+            self.quiet = quiet
+        elif not self.glanced and "bloop" in text.lower():
+            self.glanced = True
+            self.observe(self.glance())
 
-    async def interpret(self, state, heard_at):
-        answers = await self.judge(state, attention.WORDS if heard_at else attention.PARTIAL)
-        if not heard_at:
-            if not self.voice or not self.voice.person_since or self.glanced:
-                return
-            choice, probability = answers.get("glance", ("", 0))
-            if choice == "yes" and probability >= 0.8:
-                self.glanced = True
-                self.note("attention", effect="eyes up")
-                await asyncio.to_thread(tools.send_voice_command, tools.DEFAULT_EYES_SOCKET, {"cmd": "look 0 -0.4"})
-                await asyncio.sleep(1)
-                await asyncio.to_thread(tools.send_voice_command, tools.DEFAULT_EYES_SOCKET, {"cmd": "look 0 0"})
+    async def glance(self):
+        self.note("attention", effect="eyes up")
+        await asyncio.to_thread(tools.send_voice_command, tools.DEFAULT_EYES_SOCKET, {"cmd": "look 0 -0.4"})
+        await asyncio.sleep(1)
+        await asyncio.to_thread(tools.send_voice_command, tools.DEFAULT_EYES_SOCKET, {"cmd": "look 0 0"})
+
+    async def advice(self, heard_at):
+        """One bounded second opinion on the utterance Luna is about to answer."""
+        if not self.judge or heard_at not in self.heard:
             return
-        if heard_at not in self.attending:
+        tasks = self.active()
+        state = {"task": tasks[0].request if tasks else None, "speaking": bool(self.voice.mouth.lines),
+                 "stage": "final", "newest": self.heard[heard_at], "quiet": self.quiet}
+        try:
+            async with asyncio.timeout(0.3):
+                answers = await self.judge(state, attention.QUESTIONS)
+        except TimeoutError:
+            self.note("judgment_failed", reason="deadline")
             return
-        effect, certainty = answers.get("effect", ("", 0))
-        response, probability = answers.get("response", ("", 0))
-        if effect == "continue" and certainty >= 0.8 and response in ("answer", "ignore") and probability >= 0.8:
-            self.attending.discard(heard_at)
-            self.note("attention", effect="release plan", response=response)
-            self.settle()
+        if not answers:
+            return
+        hints = {key: answers[key][0] for key in attention.SELECTED if key in answers}
+        self.note("advice", words=state["newest"], hints=hints)
+        return ("Fallible second opinion on the latest words. Verify against the conversation. "
+                "report means update reporting only with task(action=report). revise suggests physical changes. "
+                "background suggests an aside. unclear means check who is addressed. " + json.dumps(hints))
 
     def answered(self, heard_at):
+        self.heard = {at: text for at, text in self.heard.items() if at > heard_at}
         self.attending = {at for at in self.attending if at > heard_at}
         self.settle()
 
@@ -150,13 +157,18 @@ class Brain:
             self.free.set()
 
     def update(self, heard_at, action, number, request, say):
+        instructions = [text for at, text in self.heard.items() if at <= heard_at] or [request]
         if action == "start":
-            task = Intention(len(self.tasks) + 1, request, heard_at)
+            task = Intention(len(self.tasks) + 1, request, heard_at, instructions)
             self.tasks.append(task)
         else:
             task = next((item for item in self.active() if item.number == number), None)
             if not task:
                 return {"ok": False, "reason": "no such active task"}
+            task.instructions.extend(instructions)
+            if action == "report":
+                self.note("report_instruction", number=number, words=instructions)
+                return {"ok": True, "number": number, "status": task.status}
             if task.status == "working":
                 self.worker.cancel()
                 if self.wheels.busy():
@@ -177,6 +189,8 @@ class Brain:
             task.status = status
         self.attending.clear()
         self.pending.clear()
+        self.heard.clear()
+        self.delivering.clear()
         self.free.set()
 
     def detach(self):
@@ -214,33 +228,41 @@ class Brain:
             change = {"before": old, "now": current}
             self.note("observation", **change)
             self.log.append(Message("developer", "Body changed: " + json.dumps(change)))
-            if self.judge:
-                self.observe(self.notice({**self.situation(), "change": change}))
-
-    async def notice(self, state):
-        answers = await self.judge(state, attention.PHYSICAL)
-        if answers.get("notice", ("",))[0] == "mention" and self.physical == state["physical"]:
-            self.note("attention", effect="tell person")
-            self.pending.append((None, "Body change worth mentioning briefly: " + json.dumps(state["change"])))
+            charge = current["battery"]
+            if charge is not None and charge <= 10 and (old["battery"] or 0) > 10:
+                self.note("attention", effect="tell person")
+                self.pending.append((None, "Body change worth mentioning briefly: " + json.dumps(change)))
 
     def deliver(self):
         voice = self.voice
-        if not self.pending or not voice or voice.ending or voice.busy() or voice.running:
+        if not voice or voice.ending:
+            return
+        for calls, lines in list(self.delivering):
+            if not all(line.over for line in lines):
+                continue
+            self.delivering.remove((calls, lines))
+            if any(line.sounded() != line.text for line in lines):
+                self.note("interrupted_result", names=[call.name for call in calls])
+                voice.news.extend(calls)
+        if not self.pending or voice.busy():
             return
         task, text = self.pending.pop(0)
         if task is None:
             self.log.append(Message("developer", text))
             voice.unseen_at = time.monotonic()
         else:
-            self.note("report", number=task.number, text=text)
-            self.log.append(Reply(task.heard_at, lines=[voice.mouth.say(text, task.heard_at)]))
+            result = {"number": task.number, "goal": task.request, "instructions": task.instructions,
+                      "status": task.status, "findings": text}
+            self.note("task_result", **result)
+            self.log.append(Message("developer", "Private task result: " + json.dumps(result)))
+            voice.news.append(Call("", "task_result", {}, time.monotonic(), result=result))
 
     async def pursue(self, task):
         """One planner follows a request across exchanges. A revision cancels this coroutine, preserving its evidence."""
         while task.steps < self.max_steps and time.monotonic() - task.since < self.max_minutes * 60:
             task.steps += 1
             self.note("plan", number=task.number, step=task.steps)
-            request = {"goal": task.request, "evidence": task.evidence, "body": self.physical}
+            request = {"goal": task.request, "instructions": list(task.instructions), "evidence": task.evidence, "body": self.physical}
             if around := await tools.snapshot():
                 request["where"] = tools.right_now(around)
             context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
@@ -286,7 +308,7 @@ class Brain:
             task.since = time.monotonic()
         item["result"] = result
         self.note("tool_result", name=name, result=result, number=task.number)
-        self.log.append(Message("developer", f"Task {task.number} evidence (it reports separately): {json.dumps(item)}"))
+        self.log.append(Message("developer", f"Task {task.number} private progress: {json.dumps(item)}"))
 
     def complete(self, task, status, report):
         task.status, task.report = status, report

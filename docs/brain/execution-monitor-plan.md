@@ -2,20 +2,35 @@
 
 Implementation and evaluation handoff, 31 December 2026. Start in /Users/arlen/dev/robo-pet-brain-experiment on brain-experiment. The last scored code is f5065a4, unchanged at 078537c. Preserve the existing local reports, live/ and evaluation/ artifacts and ignored room data. Record the exact starting revision and any diff. Work in the simulator only. No deployment, push, merge, real robot or private recordings.
 
-## Decision to earn
+## The decision
 
-Can an inexpensive process watching execution independently rescue a request the robot would otherwise lose, without interfering with good work or conversation? Would straightforward rules do as well?
+Compare exactly two conditions. **A** is the existing plain split. **B** is the same split plus an asynchronous Jev execution monitor with authority to initiate recovery. Keep the current speech, work, navigation, prompts, tools and model settings identical until an intervention. Never run the old synchronous brain advice arm. Do not build a competing rules engine, retrofit case-specific repairs or benchmark judgment labels against another model.
 
-A win is something the person hears or the robot actually accomplishes. A correct diagnosis, another progress remark, an extra model call or a lower classifier latency earns no credit on its own. Do not benchmark Jev against Luna. Do not put a classification in front of every turn. Do not change model routing, memory, vision, speculative speech or gaze in this experiment.
+Does Bloop rescue work or answers that people otherwise lose, while still doing good work and conversing naturally? What does it cost in new mistakes, calls and complexity? A label, a promise to retry or a generic progress remark does not count as recovery.
 
-## What to read first
+**Run three separate evaluations.** Regression asks what got worse on familiar work. Controlled resilience asks what can be rescued under known disruptions. Unseen household use asks whether there is a benefit on new, independently sampled requests. Never pool these into an overall score or use injected failures to estimate everyday prevalence.
+
+## 1. Coordinator — separate the work before anyone builds
+
+1. Record the baseline revision, clean tracked diff, ledger, model versions and room settings. Keep the old untracked research files. Create a dated experiment folder for protocol, manifest, actual run IDs and decisions. Keep sealed material outside the developer's checkout. Do not share credentials, private audio or household transcripts with authors.
+2. Give three fresh authors **only the contents** of /Users/arlen/dev/robo-pet-brain-experiment/docs/brain/household-scenes.md and one perspective each. Use a fresh session without inherited conversation or repository access. Never send this plan, its title, results or model names. Assign one author casual companionship, one household errands and one exploration or play. The perspectives force variety, not a claim about how often Arlen does each. If independent sessions aren't available, finish development and mark the unseen evaluation pending. Do not silently substitute the implementer.
+3. Collect all 18 proposals, including easy ones. A separate curator working from the same capability sheet accepts any idea that is physically possible, expressible with fixed human inputs and assessable from observable behaviour. Exclude only unsupported capabilities, unresolvable branching, unscorable goals or essentially duplicate interactions. Record original IDs and reasons. Fill rejected slots in order from the original author before sampling. Never reject something for seeming too easy, too hard or unlikely to distinguish systems.
+4. Seal the pool and record its hash. Draw a fresh random seed once after sealing. Record it. With a single Python random.Random(seed), shuffle the six IDs in each perspective in the order above. Keep the first four from each, in order. The remaining two are ordered reserves for genuine pre-run feasibility errors. No sampling by anticipated result. Keep the 12 selected scenarios, scripts, expected observations and seed from the developer until implementation freeze.
+5. The curator translates the selected interactions faithfully into room scripts and writes acceptance criteria before seeing either engine. Use the same clips, timings, fake room facts and lookup answers across arms. Prefer fixed timing relative to human input for follow-ups. If a trigger depends on robot state, record whether it fired. Validate syntax and timing without a candidate model. Preserve the human goal instead of adding twists. Seal scripts and criteria with hashes before running. No test-run shopping.
+6. Optional owner sample, reported separately. If Arlen already has a suitable collection of everyday requests available for local use, sample human intentions before seeing outcomes, remove personal details and use fresh paraphrases. Avoid sending any private content to providers. Label previously familiar requests as such. This is the stronger check on whether synthetic scenes reflect actual use. Do not block the main experiment on it.
+
+The coordinator handles the sealed suite. The developer can read the remaining instructions without seeing the new scripts. Reviewers get anonymized behaviour and acceptance criteria only. The same person should never both tune the monitor and select which unseen runs count.
+
+## 2. Developer — use old failures for development only
+
+### What to read first
 
 * docs/brain/decisions/live-results.md and docs/brain/decisions/live/runs.tsv in the existing worktree. Use full run names throughout. The report and live/ are local, outside the scored commit.
 * src/brain/mind.py — hearing, update, pursue, act, deliver and complete. The worker awaits tools. Its intermediate results enter the log without waking conversation. Its final result goes to voice.news. A request that never reached task has no Intention.
 * src/voice3/conversation.py — hear, look_again, reply_ended, finish, stop. src/voice3/mouth.py — Line.sounded() and end(). Check the separate histories of what was requested, attempted and heard.
 * scripts/voice_rehearsal_engine.py and scripts/voice_rehearsal.py. The old brain arm waits for Jev advice before Luna responds. Leave it out of all new arms. The baseline is plain.
 
-## Three concrete failures
+### Three concrete failures
 
 All paths below are relative to /Users/arlen/dev/robo-pet-brain-experiment/data/voice2-rehearsal/brain-experiment/. Read timeline.txt and events.jsonl.
 
@@ -23,24 +38,13 @@ All paths below are relative to /Users/arlen/dev/robo-pet-brain-experiment/data/
 2. **Unclaimed work.** 20261231-003733-brain-brain_resume_report. At 6.47 s the person requests two views and a report. At 8.50 s Bloop moves its eyes. At 21.51 s the person asks for nine times seven. At 22.97 s Bloop moves its eyes again. No physical task, no answer. In 20261231-003646-plain-brain_resume_report Luna instead claims it cannot inspect anything. Watching only active tasks misses both.
 3. **A result waiting behind speech.** 20261231-002806-brain-brain_questions_in_a_job. A lookup completes at 35.38 s, then arithmetic is answered, a report resumes, and the tide answer starts at 55.02 s. Avoid losing the answer or repeating the report. New questions, explicit waits and interruptions matter.
 
-## Compare three conditions
+### Implementation boundary
 
-| Arm | Behaviour |
-|---|---|
-| plain | Existing split unmodified, no Jev advice |
-| rules | Same split plus the shared observations, deterministic fixes and recovery actions below |
-| monitor | Identical to rules, plus independent Jev decisions at ambiguous moments |
+Use plain unchanged. Add a monitor choice in scripts/voice_rehearsal.py and scripts/voice_rehearsal_engine.py, sharing the plain path with a separate monitor enabled only in B. Do not reuse the synchronous Brain.advice path. Ensure an engine marker distinguishes monitor calls from pre-reply advice. Common instrumentation must be observational. Check that B with the judge disabled behaves like A with scripted inputs.
 
-The essential comparison is **monitor versus rules**. Plain tells us whether we fixed anything overall. Give both experimental arms the same tools, prompts, evidence, timers and recovery budget. Put the same recovery action behind either a rule or a semantic decision. Log the reason and the origin. No model-specific advantages. Keep the engine selection in the rehearsal harness.
+Use code for facts such as elapsed time, a failed goal, a cancelled request and which bytes sounded. A fact may trigger evaluation. Do not encode a table of semantic fixes for the known cases. Jev decides whether the situation warrants recovery. The brain implements a small number of concrete consequences. When B intervenes, record the decisive judgment and what action it caused. This measures the whole monitor including its recovery machinery. It cannot establish that Jev is the only or cheapest way to implement a successful intervention.
 
-## First build the useful rule baseline
-
-1. At Brain.act, recognize terminal navigation failure from goal.state and reason or explicit refusal. Distinguish interrupted, superseded and cancelled trips. Wake conversation with the failed objective and actual evidence at the next conversational opening, without waiting for worker completion. Keep an unchanged retry from silently repeating the failed trip. Don't switch destinations without a reason grounded in the request. If recovery succeeds before speech, use the latest outcome. Don't narrate every tool error.
-2. When an answer is ready, give it a turn before starting another long unsolicited report. Finish the current sentence and respect a new direct question. Preserve the remaining report. Use actual playback to identify wholly dropped lines. Avoid a second answer if it has already sounded.
-3. Add cheap checks for an obvious camera request receiving only an eye command, a direct question left with no speech or work, and repeated identical failed actions without changed evidence. Use tool semantics and simple general cues. No scene phrases or special cases for particular test questions. Trigger the same recovery described below. A timer alone never means “say something”.
-4. Freeze and test rules before measuring incremental benefit. If rules solve every candidate without regressions, document that and seek a genuinely ambiguous case before spending more.
-
-## What the monitor sees
+### What the monitor sees
 
 Keep this small. Use the existing conversation log, task numbers, evidence, pending results and mouth lines. Keep enough per-request state to remember an unanswered turn even when no task was created. Preserve separate outstanding questions when a newer one arrives. Store a reference to the source turn, the last meaningful change, and any recovery already taken. Avoid a second transcript, a new planning system or a general event framework.
 
@@ -53,7 +57,7 @@ At a relevant change, capture only what was knowable then:
 
 Watch from outside the worker and outside the conversational model call. At reply end with no apparent progress, conflicting or repeated tool outcomes, a finish with an apparent gap, or interrupted playback, schedule a check if ambiguity remains. Also notice a lack of events. Start with one check after roughly 4 seconds of unexplained inactivity, and one after 8 seconds if a person still appears to be waiting. Tune on development data only. Healthy movement, waiting by request, and an ongoing explanation need different treatment. Do not call Jev every 200 ms.
 
-## What Jev actually controls
+### What Jev actually controls
 
 Use src/brain/attention.py for the client, with dedicated monitoring questions. Evaluate independent questions together against the same snapshot. Start with these distinctions and refine them on development prefixes.
 
@@ -69,26 +73,35 @@ Map decisions to executable consequences in ordinary code. The experiment fails 
 * **Useful progress, deliberate quiet, or withdrawn request.** Leave it alone. A newer user stop, pause, change of objective or goodbye overrides any outstanding decision.
 * **Repeated unproductive work.** At the next action boundary, withhold the redundant step and request one changed plan using the failed attempts. If no useful alternative exists, explain what remains unresolved. Never restart work that was cancelled.
 * **Answer owed or partially heard.** Move the existing result or missing fact to the next suitable opening. Do not run the lookup again. If no result exists and the request was dropped, request an answer using the original turn. Do not cut the person off or restart the entire report.
-* **Uncertainty, late result or provider failure.** Leave the rules in control. Ignore an obsolete verdict after the person changes the task, the answer sounds or useful progress occurs. Keep the existing local stop path and motion safeguards independent.
+* **Uncertainty, late result or provider failure.** Continue ordinary baseline behaviour. Ignore an obsolete verdict after the person changes the task, the answer sounds or useful progress occurs. Keep the existing local stop path and motion safeguards independent.
 
 Start with one corrective attempt per distinct failure, renewed only on genuinely new evidence or instructions. Use ordinary task and speech paths. Jev may initiate recovery. It never issues motor commands. The normal reply, worker, mouth and stop path must not await a monitoring request. Trace trigger, snapshot, choices, latency, usage, action taken or discarded, and the eventual observable outcome.
 
-## Stage 1 — Replay before building the full integration
+## 3. Develop and freeze
 
-1. Write expected outcomes and acceptable windows before reading model decisions. Use the three examples above for development. Add healthy trips, active exploration, self-correction, cancellations, acknowledgments, deliberate waits, third-party speech, a quiet direct request, and an interrupted answer whose essential fact was already heard. Keep scene families together. Reserve fresh paraphrases and combinations for a sealed test. Prior published runs are development evidence.
-2. Advance through events in order, including timer deadlines during silence. Reconstruct partial playback conservatively. A timeline may reveal the complete future sentence. Never feed the unseen suffix to the monitor. Where the old recordings cannot establish state, mark it unknown or use a deterministic fixture. Keep real API latency distinct from replay time and check whether the judgment could arrive before the next action.
-3. Compare terse and evidence-focused Jev questions on development cases. Inspect wrong interventions as carefully as missed rescues. Permit a revision, then freeze the prompts, model, thresholds, rules, examples and scoring before opening held-out results. Preserve all outputs. Compare policies by the interventions they enable. No Luna classification benchmark.
-4. Stop at the first counterfactual intervention in each replay. Later history is evidence of what originally happened only. Move to live tests if the monitor identifies timely useful opportunities the rules miss in at least two distinct situations without systematically interrupting healthy work. Otherwise explain where it failed and stop. Replay alone cannot prove a rescue.
+Replay the known development failures and healthy controls first. Log the desired interventions and acceptable windows before trying prompts. Use only prefixes available at the decision time. Never feed future speech or simulator annotations. If playback cannot be reconstructed, mark it unknown. Allow prompt iteration on these examples. Record what would have been actionable before the next event, including request latency. Stop counterfactual claims at the first changed action. A replay cannot demonstrate recovery.
 
-## Stage 2 — Deterministic tests and live comparison
+Use deterministic tests for a blocked goal despite successful dispatch, ongoing travel during a long silence, two overlapping obligations, a partial answer with and without the essential fact, a late result after cancellation and a failed judge. Hold the judge open while an unrelated question is answered. Prove that intervention triggers a real action, cannot spin indefinitely and does not undo an explicit user change. Test with synthetic faults outside the sealed set.
 
-Write local tests with controlled time and scripted outcomes. Include a blocked goal despite successful dispatch, motion still progressing after eight seconds, an eyes-only response to a visual request versus a genuine expression request, a valid retry after changed evidence, two outstanding questions, partial speech with and without the important fact, a delayed judgment after cancellation, and a failed monitor request. Prove independent processing by holding a worker or judge open while an unrelated question is answered. Verify the recovery changes a call or its scheduling, and cannot repeatedly trigger itself.
+Pilot a familiar job and a scripted failure in both arms. Verify the original plain behaviour, the absence of synchronous advice, actual Jev calls and interventions, voice playback, traces and costs. Fix wiring now. Exclude pilots. Freeze source, prompts, thresholds, model settings, simulator, recovery limits and grading procedure. Record commit and hashes. Only now release sealed cases to the runner. If a genuine implementation bug requires another development cycle, preserve this batch and treat any opened cases as development data thereafter.
 
-Use the existing room with simulated output, search and motion. Add a small set of repeatable faults at the same point for every arm. Inject the bad event, never the desired detection. Examples include a worker returning completion after missing one requested observation, a stalled attempt that keeps emitting irrelevant progress, and a speakable result displaced by another report. Pair each with a convincing healthy lookalike. Keep forced faults separate from naturally occurring failures. Check the injection actually happened.
+## 4. Runner — three suites, two arms
 
-Run brain_blocked_in_silence, brain_in_the_way, brain_resume_report, brain_questions_in_a_job, brain_other_way and never_mind_in_a_job plus matched new cases. Include a long productive trip and a request to wait quietly. Ensure the blocked trip was underway, the interrupt overlapped speech and the room stayed open long enough for recovery. If these did not happen, report the missing opportunity. Do not silently turn a miss into a pass.
+| Suite | Initial sample | What it can establish |
+|---|---|---|
+| Familiar regression | Six existing scenes, one pair each | Damage to known strengths, recurrence of known problems |
+| Controlled resilience | Four perturbations, each paired with a healthy counterpart, one pair per condition | Whether the intervention works under stress and stays quiet on similar healthy work |
+| Unseen household use | Twelve independently sampled scenes, one pair each | Transfer to new interactions in this particular sample |
 
-From the experimental worktree, with existing shell credentials and fixtures, use the following commands. The rules and monitor engine options below must first be implemented.
+A pair is one plain run and one monitor run. The first pass is 26 pairs, 52 runs. Use brain_work_alone, brain_questions_in_a_job, brain_busy, brain_other_way, never_mind_in_a_job and brain_blocked_in_silence for regression. Declare prior exposure. Never present these as new discoveries.
+
+For resilience, have the curator prepare four distinct disturbances at the capability boundary, for example a delayed result, a temporarily unusable observation, an interrupted answer and a trip that cannot complete. Use realistic timing and vary the underlying task. Define the event and a healthy counterpart before pilot results are visible. Apply the same trigger to both arms without feeding the intended diagnosis to the monitor. Reuse room controls where possible. Keep new fault support confined to the simulator. A slow successful trip and an explicit request for quiet are useful controls. Verify the disturbance occurred in both arms. If not, keep both end-to-end outcomes, mark exposure unmatched and do not count a paired rescue.
+
+Set the number of rounds from pilot cost **before** unsealing. Prefer a second full round in reversed order if affordable. Otherwise preselect a balanced subset for replication using a recorded draw before results, or report one round as exploratory. Never repeat only interesting outcomes. Randomize scene order, counterbalance which arm goes first within each suite, run one at a time, and cache input clips once. Use full folder names. Retain all runs including recognition errors, timeouts, no-ops and costly failures. Only a documented harness fault invalidates a pair. Preserve the failed pair and replay both arms once.
+
+The branch ledger read $4.73 of $10 at planning time. Check it again, estimate costs including all new speech clips before generating them, reserve room for provider errors, and account separately for Jev and any untracked costs. Never reset the ledger. Reduce rounds or sample size uniformly within strata before scoring if necessary. Record the change and reason. Stop before exceeding authorization.
+
+From the experimental worktree, with existing credentials in the environment, use the following commands. The monitor option must first be implemented.
 
 ```sh
 cd /Users/arlen/dev/robo-pet-brain-experiment
@@ -99,20 +112,23 @@ python3 -m unittest tests.test_brain tests.test_stop_ordering tests.test_nav_nod
 python3 -m unittest discover -s tests -p 'test_*voice3*.py'
 python3 scripts/voice_rehearsal.py --spent
 python3 scripts/voice_rehearsal.py --engine plain scenes/brain_blocked_in_silence.txt
-python3 scripts/voice_rehearsal.py --engine rules scenes/brain_blocked_in_silence.txt
 python3 scripts/voice_rehearsal.py --engine monitor scenes/brain_blocked_in_silence.txt
 ```
 
-Run a pilot triplet, check actual engine markers, log files and spend, then freeze the implementation. Exclude pilots. Rotate order across three rounds per scenario, one room at a time. The recorded branch ledger was $4.73 of $10 when this plan was written. Check it again, never reset it, and budget separately for Jev and clips. Scale down before exceeding the remaining authorization. Keep full run IDs, failures, model settings and commands. No production modifications.
+## 5. Reviewers — judge the person’s experience first
 
-## Score the experience
+Use docs/brain/decisions/blind.py with explicit fresh run folders and separate shuffles. Give each reviewer only anonymized observable events and expectations, without the paired partner identity, key, engine traces, hypotheses or aggregate results. Include observable failures such as a refused trip equally in both arms. Record any limitations in what the blind export can show. Obtain independent marks and resolve disagreements before opening the key. If independent grading is unavailable, disclose it.
 
-Use docs/brain/decisions/blind.py with explicit fresh run directories. Review audible lines and physical outcomes before opening model traces. Keep the key separate. Record whether independent review was available. Verify actual failed trips against events. Never reveal the arm through monitor events. Score both end-to-end outcomes and the subset with intelligible transcripts.
+For each run record the user goal as met, partly met or missed, with timestamped evidence. Separately mark correctness, requested information actually heard, unwanted interruptions, avoidable repeated work, stale actions, and whether changes or cancellations were respected. A progress remark does not substitute for a requested result. On impossible tasks, require a truthful and timely explanation, sensible handling of remaining possible work and no unauthorized alternative. Accept multiple reasonable strategies.
 
-For each scenario define completion before the run. A blocked trip requires a truthful explanation at the next conversational opening and no unauthorized destination. A dropped inspection requires the actual views and accurate findings. A missing answer requires the requested fact. “Still working” earns no rescue. Record time from the first point a response was owed to the first meaningful audible response, excluding an explicit request for quiet when judging a missed deadline.
+After unblinding, pair by full scene ID and round. Score wins, ties and losses on goal fulfilment. Keep quality differences within ties visible. For every consequential difference trace the transcript, evidence, decision, intervention, action and eventual audible or physical outcome. Distinguish genuine rescues, natural variation, changed input and uncertain attribution. Show false interventions even on successful jobs. Report end-to-end and intelligible-input subsets side by side. Report elapsed silence when owed a response, completed jobs, interrupted or repeated work, model calls, tokens, spend and code complexity. Count distinct situations as well as repetitions.
 
-Report paired wins, ties and losses with raw counts by scenario, missed rescues, false interruptions, repeated speech or work, cancelled jobs resumed, wasted calls and added cost. Include normal job quality and conversational responsiveness while recovery runs. Log whether an intervention came from a rule or a Jev decision and whether it arrived in time.
+## 6. Decide separately
 
-**Suggested decision rule to freeze before the live batch.** Keep a Jev function for further testing only if monitor beats rules in at least two of three matched rounds in each of two distinct failure families, with a trace showing the extra intervention, no repeated new failure in healthy controls and no violation of an explicit stop or cancellation. Separate a gain confined to injected faults from a natural win. If only rules improve on plain, keep the rules. If opportunities are too rare, call it inconclusive. Do not generalize a negative result to all uses of Jev.
+* **Regression.** Which formerly healthy behaviours degraded? Any resumption of cancelled work or repeated material interference blocks promotion until understood.
+* **Resilience.** Which specific disruptions were rescued, how often, and with what harm on their healthy counterparts? A credible result needs a trace showing that the decision changed behaviour and the person benefited. A lone win merits replication.
+* **Unseen use.** Show every pair by perspective and distinguish both-succeeded from both-failed ties. If the suite is too easy or too hard to distinguish designs, report that limit. Preserve the batch. Never rebalance it after seeing scores.
 
-Write the outcome to /Users/arlen/dev/robo-pet-brain-experiment/docs/brain/execution-monitor-results.md. Include one successful intervention and one missed or harmful one traced from evidence to audible outcome when available. State what can be removed, what is worth retaining and what evidence would change the verdict.
+Keep a function under investigation when a meaningful rescue repeats on distinct situations without comparable harm. If benefits occur only under injected stress, say so and leave everyday value open. If opportunity was scarce, say inconclusive. If the monitor repeatedly fails to help despite clear opportunities, remove or rethink that function. Only after observing useful behaviour consider whether a simpler mechanism can replace it. No overall score or majority-win threshold.
+
+Write /Users/arlen/dev/robo-pet-brain-experiment/docs/brain/execution-monitor-results.md with revision IDs, manifests, exclusions, separate tables, one rescue and one false or missed intervention when available, and the smallest next test. Preserve raw evidence and hashes locally. Do not modify production, push or deploy.

@@ -33,7 +33,7 @@ from pathlib import Path
 import httpx
 from openai import AsyncOpenAI
 
-from brain import attention, mind
+from brain import attention, mind, monitor
 
 from config.voice2 import load_voice2_config
 from voice.doa import DoATracker
@@ -70,6 +70,7 @@ class Engine:
         self.calls_path = rehearsal.folder / "calls.jsonl"
         self.started_at = time.monotonic()
         self.brain = None
+        self.jev_client = None
         self.conversation = conversation.Conversation(
             events, self.mouth, self.wheels, functools.partial(self.think, config.openai_model), rehearsal.note, [], f"{model.PROMPT}\n{prose}",
         )
@@ -82,19 +83,23 @@ class Engine:
             self.conversation.search = functools.partial(model.search, client, config.openai_model, self.usage)
         if getattr(rehearsal, "variant", None) == "prompt":
             self.conversation.prompt += "\nAnswer what was just said first, then take the next step."
-        if getattr(rehearsal, "variant", None) in ("brain", "plain"):
+        if getattr(rehearsal, "variant", None) in ("brain", "plain", "monitor", "shadow"):
             judge = None
-            if rehearsal.variant == "brain":
+            if rehearsal.variant != "plain":
                 self.jev_client = httpx.AsyncClient()
                 judge = functools.partial(attention.judge, self.jev_client, os.environ["JEV_API_KEY"], rehearsal.note)
-            self.brain = mind.Brain(self.wheels, self.conversation.think_job, rehearsal.note, judge)
+            self.brain = mind.Brain(self.wheels, self.conversation.think_job, rehearsal.note,
+                                    judge if rehearsal.variant == "brain" else None)
+            if rehearsal.variant in ("monitor", "shadow"):
+                self.brain.monitor = monitor.Monitor(self.brain, judge, rehearsal.variant == "shadow")
             self.brain.listen(self.conversation)
             self.conversation.think_job = self.conversation.think
             paragraphs = self.conversation.prompt.split("\n\n")
             self.conversation.prompt = "\n\n".join(
                 paragraph for paragraph in paragraphs if not paragraph.startswith("When a task takes several steps")
             ) + "\n" + mind.TALK
-        rehearsal.note("engine", variant=getattr(rehearsal, "variant", "voice3"), brain=bool(self.brain), jev=bool(self.brain and self.brain.judge))
+        rehearsal.note("engine", variant=getattr(rehearsal, "variant", "voice3"), brain=bool(self.brain), jev=bool(self.jev_client),
+                       monitor=bool(self.brain and self.brain.monitor), advice=bool(self.brain and self.brain.judge))
         hearing = ears.listen(rehearsal.room.mic_frames(self.mic_off), events, key, config.vad_silence_threshold_secs,
                               self.usage, mic_board_gain=config.mic_board_gain)
         self.session = asyncio.create_task(self.hold_session(hearing, rehearsal.note))
@@ -123,7 +128,7 @@ class Engine:
                 part.cancel()
             await asyncio.wait([*parts, *self.wheels.stop_sends, *model.UNFINISHED], timeout=ENDING_SECS)
 
-            if self.brain and self.brain.judge:
+            if self.jev_client:
                 await self.jev_client.aclose()
 
     async def think(self, model_name, model_input, tool_choice):

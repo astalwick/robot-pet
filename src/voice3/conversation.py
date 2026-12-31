@@ -239,6 +239,8 @@ class Conversation:
         self.log.append(Message("user", f"[{clock(heard_at)}{', quiet' if quiet else ''}] {text}"))
         # "Mm-hmm" while the robot talks does not stop the mouth. With more of the answer still to come, going on
         # is the reply to it and the model is not asked: asked after the answer, it mostly tells it again.
+        if self.brain and self.brain.monitor and not words.is_only_stop(text):
+            self.brain.monitor.hear(heard_at, text, quiet)
         nodded = bool(self.mouth.lines) and words.is_acknowledgement(text)
         if not nodded:
             self.answering = heard_at
@@ -327,6 +329,8 @@ class Conversation:
             return
         if self.unseen_at:
             self.ask(self.unseen_at)
+        elif self.brain and self.brain.monitor and (result := self.brain.monitor.next_result()):
+            self.ask(result.heard_at, priority=result)
         # A tool just started gets a moment to end first: after that it shows as still running.
         elif self.news and (self.brain or all(call.shown_running or now - call.started_at > QUICK_SECS for call in self.running)):
             self.ask(max(call.heard_at for call in self.news))
@@ -336,7 +340,7 @@ class Conversation:
             self.long = False
             self.fold()
 
-    def ask(self, heard_at: float, check: str = "") -> None:
+    def ask(self, heard_at: float, check: str = "", priority: Call | None = None) -> None:
         """Start a model call for the request heard at `heard_at`. Past the request's limit, it may only say where things stand.
 
         `check` is put to it after the log, for this call only: whether what is in flight is done.
@@ -358,7 +362,9 @@ class Conversation:
             self.log.append(Message("developer", LIMIT))
             tool_choice = "none"
         # A new question gets its own turn. A completed lookup still needs an answer afterwards.
-        if self.brain and self.unseen_at:
+        if priority:
+            self.asked = (None, [priority])
+        elif self.brain and self.unseen_at:
             self.asked = (self.unseen_at, [])
             self.unseen_at = None
         else:
@@ -366,6 +372,8 @@ class Conversation:
             self.unseen_at, self.news = None, []
         model_input = self.render()
         if self.brain and self.asked[1]:
+            if self.asked[1][0].name == "recovery":
+                tool_choice = "none"
             results = [{call.name: call.result} for call in self.asked[1]]
             model_input.append({"role": "developer", "content": "Address these completed results now unless already answered or cancelled: " + json.dumps(results)})
         letters = [value for item in model_input if item.get("type") != "reasoning" for value in item.values() if isinstance(value, str)]
@@ -428,6 +436,8 @@ class Conversation:
                 self.put_back()     # and so it is asked again, and sees what the broken call did say and start
                 return
         if self.brain:
+            if self.brain.monitor:
+                self.brain.monitor.replied(reply, self.asked)
             if self.asked[0]:
                 self.brain.answered(self.asked[0])
             elif self.asked[1] and reply.lines:
@@ -469,7 +479,7 @@ class Conversation:
         """What the dropped call was to see is unseen again."""
         unseen_at, news = self.asked
         self.unseen_at = self.unseen_at or unseen_at
-        self.news = news + self.news
+        self.news = [call for call in news if call.name != "recovery"] + self.news
 
     # Saying and doing
 

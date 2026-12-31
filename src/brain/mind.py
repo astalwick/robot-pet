@@ -69,6 +69,7 @@ class Brain:
         self.think = think
         self.note = note
         self.judge = judge
+        self.monitor = None
         self.tasks = []
         self.pictures = {}
         self.log = []
@@ -157,6 +158,7 @@ class Brain:
             self.free.set()
 
     def update(self, heard_at, action, number, request, say):
+        source = heard_at
         instructions = [text for at, text in self.heard.items() if at <= heard_at] or [request]
         if action == "start":
             task = Intention(len(self.tasks) + 1, request, heard_at, instructions)
@@ -167,6 +169,8 @@ class Brain:
                 return {"ok": False, "reason": "no such active task"}
             task.instructions.extend(instructions)
             if action == "report":
+                if self.monitor:
+                    self.monitor.assigned(source, action, task)
                 self.note("report_instruction", number=number, words=instructions)
                 return {"ok": True, "number": number, "status": task.status}
             if task.status == "working":
@@ -179,6 +183,8 @@ class Brain:
             if action == "revise":
                 task.evidence.append({"previous_request": task.request})
                 task.request = request
+        if self.monitor:
+            self.monitor.assigned(source, action, task)
         self.note("intention", number=task.number, action=action, request=task.request)
         return {"ok": True, "number": task.number, "status": task.status}
 
@@ -187,6 +193,8 @@ class Brain:
             self.worker.cancel()
         for task in self.active():
             task.status = status
+        if self.monitor:
+            self.monitor.clear()
         self.attending.clear()
         self.pending.clear()
         self.heard.clear()
@@ -209,6 +217,8 @@ class Brain:
                     if task:
                         task.status = "working"
                         self.worker = asyncio.create_task(self.pursue(task))
+                if self.monitor:
+                    self.monitor.tick()
                 self.deliver()
                 self.observe_body(await tools.snapshot())
                 await asyncio.sleep(0.2)
@@ -243,7 +253,8 @@ class Brain:
             self.delivering.remove((calls, lines))
             if any(line.sounded() != line.text for line in lines):
                 self.note("interrupted_result", names=[call.name for call in calls])
-                voice.news.extend(calls)
+                # A recovery is already the second chance. Keep ordinary results deliverable.
+                voice.news.extend(call for call in calls if call.name != "recovery")
         if not self.pending or voice.busy():
             return
         task, text = self.pending.pop(0)
@@ -280,6 +291,8 @@ class Brain:
             if not self.free.is_set():
                 self.note("held", number=task.number)
                 await self.free.wait()
+            if self.monitor and self.monitor.reconsider(task, calls):
+                continue
             if not calls:
                 break
             if len(calls) == 1 and calls[0][0] == "finish":

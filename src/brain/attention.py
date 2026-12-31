@@ -21,7 +21,8 @@ async def judge(client, key, note, state, questions):
         response.raise_for_status()
         data = response.json()
         answers = {name: (item["choice"], item["probabilities"][item["choice"]]) for name, item in data["answers"].items()}
-        note("judgment", state=state, answers=answers, seconds=time.monotonic() - start, tokens=data["usage"]["input_tokens"])
+        note("judgment", state=state, answers=answers, seconds=time.monotonic() - start,
+             output_tokens=data["usage"].get("output_tokens"), tokens=data["usage"]["input_tokens"])
         return answers
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
         note("judgment_failed", reason=type(error).__name__)

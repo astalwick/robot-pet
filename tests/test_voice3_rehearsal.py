@@ -100,6 +100,21 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
     def lines_heard(self):
         return [text for _, _, text, share in self.room.heard() if share > 0.98]
 
+    async def test_monitor_recovers_an_eyes_only_response_in_the_room(self):
+        self.rehearsal.variant = "monitor"
+        self.enterContext(mock.patch.dict(os.environ, JEV_API_KEY="unused"))
+        verdict = {"owed": ("both", .98), "progress": ("missing", .99),
+                   "work": ("start", .98), "speech": ("quiet", .99)}
+        self.enterContext(mock.patch.object(voice_rehearsal_engine.attention, "judge", return_value=verdict))
+        self.start(called("move_eyes", left=1, up=0), called("look"),
+                   called("finish", status="done", report="Red."), said("Red."))
+        self.hear("Bloop, inspect the room.")
+        await self.until(self.lines_heard)
+        self.assertIsNone(self.engine.brain.judge)
+        self.assertEqual(self.lines_heard(), ["Red."])
+        self.assertEqual(len(self.engine.brain.tasks), 1)
+        self.assertEqual(self.engine.brain.tasks[0].evidence[0]["action"], "look")
+
     async def test_plain_runs_separate_conversation_and_work_models(self):
         self.rehearsal.variant = "plain"
         self.start(called("task", say="", action="start", request="Inspect", number=None),

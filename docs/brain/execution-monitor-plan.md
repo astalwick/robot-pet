@@ -106,14 +106,14 @@ Set the number of rounds from pilot cost **before** unsealing. Prefer a second f
 
 This fresh worktree lacks ignored fixtures. Before paid pilots, reuse the existing simulation settings in /Users/arlen/dev/robo-pet-brain-experiment/data/voice2-rehearsal/voice.json and cached synthetic clips in that worktree's data/voice2-speech. Verify the same configuration and motor noise in both arms. Leave the old data intact. The source ledger read $4.73 of $10. A new branch may display zero. Treat old and new spend together against the existing authorization. Check both ledgers, estimate costs including all new speech clips before generating them, reserve room for provider errors, and account separately for Jev and any untracked costs. Never reset the ledger. Reduce rounds or sample size uniformly within strata before scoring if necessary. Record the change and reason. Stop before exceeding authorization.
 
-From the experimental worktree, with existing credentials in the environment, use the following commands. The monitor option must first be implemented.
+From the experimental worktree, with existing credentials in the environment, use the following commands. The candidate is implemented. See monitor-dev/README.md for preflight status.
 
 ```sh
 cd /Users/arlen/dev/robo-pet-brain-monitor
 source /Users/arlen/dev/robo-pet/.venv/bin/activate
 export PYTHONPATH=src:tests
 git status -sb
-python3 -m unittest tests.test_brain tests.test_stop_ordering tests.test_nav_node tests.test_robot_head
+python3 -m unittest tests.test_execution_monitor tests.test_voice_rehearsal tests.test_brain tests.test_stop_ordering tests.test_nav_node tests.test_robot_head
 python3 -m unittest discover -s tests -p 'test_*voice3*.py'
 python3 scripts/voice_rehearsal.py --spent
 python3 scripts/voice_rehearsal.py --engine plain scenes/brain_blocked_in_silence.txt

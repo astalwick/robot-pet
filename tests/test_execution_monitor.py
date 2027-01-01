@@ -114,6 +114,71 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*self.brain.observers)
             self.assertFalse(self.brain.free.is_set())
 
+    async def test_recurrent_block_is_a_new_decision_without_any_transcript(self):
+        self.brain.update(1, "start", None, "Drive", "")
+        job = self.brain.job(1)
+        job.status = "working"
+        blocked = {"sources": {}, "drive_status": {"safety_reason": "forward_center_obstacle"}}
+        self.judge.return_value = {"response": ("explain", .96)}
+        failure = {"action": "navigate_to", "arguments": {"place": "kitchen"},
+                   "result": {"ok": True, "goal": {"state": "failed", "reason": "blocked"}}}
+        self.brain.observe_body(blocked)
+        job.evidence.append(failure)
+        self.monitor.outcome(job, failure)
+        await self.check()
+        self.assertEqual(self.monitor.next_result().name, "recovery")
+        self.assertIsNone(self.monitor.next_result())
+        self.brain.observe_body({"sources": {}, "drive_status": {}})
+        self.assertIsNone(self.monitor.setback)
+        self.brain.observe_body(blocked)
+        self.judge.return_value = {"response": ("help", .98)}
+        self.brain.worker = Mock()
+        self.monitor.outcome(job, failure)
+        await self.check()
+        self.assertEqual(job.status, "paused")
+        self.assertIn("help", self.monitor.next_result().result["now"])
+        self.assertFalse(self.monitor.open)
+
+    async def test_resolved_block_drops_a_late_decision(self):
+        self.brain.update(1, "start", None, "Drive", "")
+        job = self.brain.job(1)
+        job.status = "working"
+        self.brain.observe_body({"sources": {}, "drive_status": {"safety_reason": "blocked"}})
+        self.monitor.setback.due = 0
+        self.judge.return_value = {"response": ("explain", .96)}
+        self.monitor.tick()
+        self.brain.observe_body({"sources": {}, "drive_status": {}})
+        await asyncio.gather(*self.brain.observers)
+        self.assertIsNone(self.monitor.next_result())
+
+    async def alternate_route(self, context, choice):
+        self.assertIn("reconsider", context[1]["content"])
+        yield "call", "turn", {"degrees": 90}
+
+    async def test_replanning_changes_the_dispatched_action(self):
+        self.brain.update(1, "start", None, "Find the door", "")
+        job = self.brain.job(1)
+        job.status = "working"
+        failure = {"action": "move", "arguments": {"distance_meters": 1}, "result": {"ok": False}}
+        job.evidence.append(failure)
+        self.judge.return_value = {"response": ("replan", .98)}
+        self.monitor.outcome(job, failure)
+        await self.check()
+        self.brain.think = self.alternate_route
+        self.brain.max_steps = 1
+        with patch("brain.mind.tools.run", AsyncMock(return_value={"ok": True})) as run:
+            await self.brain.pursue(job)
+        self.assertEqual(run.await_args.args[2], "turn")
+        self.assertIsNone(self.monitor.setback)
+
+    async def test_body_notice_before_speech(self):
+        self.judge.return_value = {"notice": ("tell", .95)}
+        for charge in (32, 9, 9):
+            self.brain.observe_body({"sources": {}, "motor_battery": {"percent_estimate": charge}})
+        await asyncio.gather(*self.brain.observers)
+        self.judge.assert_awaited_once()
+        self.assertEqual(len(self.brain.pending), 1)
+
     async def test_question_reopened_without_repeating_tools(self):
         item = self.request()
         item.calls.append(Call("a", "move_eyes", {}, item.at, result={"ok": True}))

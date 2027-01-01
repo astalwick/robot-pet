@@ -346,6 +346,8 @@ class Brain:
         battery = around.get("motor_battery", {})
         current = {"battery": battery.get("percent_estimate"), "block": around.get("drive_status", {}).get("safety_reason")}
         old, self.physical = self.physical, current
+        if self.monitor and old.get("block") != current["block"]:
+            self.monitor.block(current["block"])
         if old and old != current:
             change = {"before": old, "now": current}
             self.note("observation", **change)
@@ -354,7 +356,10 @@ class Brain:
             charge = current["battery"]
             if charge is not None and charge <= 10 and (old["battery"] or 0) > 10:
                 self.note("attention", effect="tell person")
-                self.pending.append((None, "Body change worth mentioning briefly: " + json.dumps(change)))
+                if self.monitor and self.voice:
+                    self.observe(self.monitor.power(change))
+                else:
+                    self.pending.append((None, "Body change worth mentioning briefly: " + json.dumps(change)))
 
     def deliver(self):
         voice = self.voice
@@ -407,6 +412,10 @@ class Brain:
             request["starting_position"] = task.starting_position
             if task.context:
                 request["conversation_at_request"] = task.context
+            issue = self.monitor.setback if self.monitor and not self.monitor.observe_only else None
+            if issue and issue.job is task and issue.replanned:
+                request["reconsider"] = {"failed": issue.failed, "reason": issue.reason,
+                                         "instruction": "Choose a different approach or report why you cannot continue."}
             context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
             photos = [number for item in task.evidence for number in item.get("pictures", [])]
             for number in photos:
@@ -444,6 +453,23 @@ class Brain:
             if len(calls) == 1 and calls[0][0] == "finish":
                 self.complete(task, **calls[0][1])
                 return
+            if self.monitor and not self.monitor.observe_only:
+                issue = self.monitor.setback
+            if issue and issue.job is task and issue.failed:
+                failed = (issue.failed["action"], issue.failed["arguments"])
+                if failed in calls and issue.replanned:
+                    await self.monitor.assess(issue)
+                    if issue is self.monitor.setback and task.status == "working":
+                        self.complete(task, "incomplete", f"No different approach found after {issue.reason}.")
+                        return
+                    continue
+                if failed in calls and issue.decision == "wait":
+                    issue.changed.clear()
+                    try:
+                        await asyncio.wait_for(issue.changed.wait(), 4)
+                    except TimeoutError:
+                        pass
+                    continue
             before = time.monotonic()
             try:
                 await asyncio.gather(*(self.act(task, name, arguments) for name, arguments in calls if name != "finish"))
@@ -472,10 +498,14 @@ class Brain:
             self.voice.announce(arguments["cue"])
             result["announced"] = arguments["cue"]
         item["result"] = result
+        if self.monitor:
+            self.monitor.outcome(task, item)
         self.note("tool_result", name=name, result=result, number=task.number)
         self.log.append(Message("developer", f"Task {task.number} private progress: {json.dumps(item)}"))
 
     def complete(self, task, status, report):
+        if self.monitor and self.monitor.setback and self.monitor.setback.job is task:
+            self.monitor.resolved()
         task.status, task.report = status, report
         self.note("finished", number=task.number, status=status, report=report)
         self.pending.append((task, report))

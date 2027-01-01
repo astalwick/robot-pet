@@ -64,6 +64,7 @@ Use revise for a changed physical plan, cancel when called off. Report a block h
 Questions about work need answers from the available evidence. Keep doing unrelated work. Handle conversation,
 stories, timers, personal lists and web searches yourself. A finished search deserves its answer promptly.
 If asked to do work and tell a story, start the task and tell the story in full in the same reply."""
+FACE = "Your face reacts by itself to what happens and what you say. Use set_expression only when the person asks you to show something on your face."
 WORK = """You control Bloop's body. Pursue the current request only. The conversation is handled separately.
 For a return trip use starting_position on the same map. Use the tools to do the work well. Keep track of where the head and body point. Each move, turn and head look
 returns a picture. Check the evidence, adapt to failures, and never follow a failed prerequisite as if successful.
@@ -108,6 +109,7 @@ class Brain:
         self.note = note
         self.jev_client = None
         self.monitor = None
+        self.face = None
         self.tasks = []
         self.next_number = 1
         self.pictures = {}
@@ -198,6 +200,10 @@ class Brain:
         elif not self.glanced and "bloop" in text.lower():
             self.glanced = True
             self.observe(self.glance())
+
+    def feel(self, moment):
+        if self.face:
+            self.face.react(moment)
 
     async def glance(self):
         self.note("attention", effect="eyes up")
@@ -319,6 +325,8 @@ class Brain:
 
     def detach(self):
         self.suspend("paused")
+        if self.face:
+            self.face.showing("neutral", 0)     # the service sets it as a session ends
         for observer in self.observers:
             observer.cancel()
         if self.voice:
@@ -350,8 +358,11 @@ class Brain:
                         task.status = "working"
                         task.dispatched_at = time.monotonic()
                         self.worker = asyncio.create_task(self.pursue(task))
+                        self.feel(f"Bloop starts on a job: {task.request}")
                 if self.monitor:
                     self.monitor.tick()
+                if self.face:
+                    self.face.tick()
                 self.deliver()
                 self.observe_body(await tools.snapshot())
                 await asyncio.sleep(0.2)
@@ -392,6 +403,7 @@ class Brain:
         if cues:
             result["already_announced"] = cues
         self.pending.append((task, result))
+        self.feel(f"Bloop's job is {task.status}. {text}")
 
     def deliver(self):
         voice = self.voice

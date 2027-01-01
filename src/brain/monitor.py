@@ -150,6 +150,7 @@ class Monitor:
     def hear(self, at, words, quiet):
         self.latest = at
         self.open[at] = Request(at, words, quiet, due=time.monotonic() + 4, context=self.conversation())
+        self.brain.feel(f"The person said{', quietly' if quiet else ''}: {words}")
 
     def clear(self):
         self.open.clear()
@@ -325,6 +326,8 @@ class Monitor:
     async def assess(self, issue, proposed=None):
         job = issue.job
         voice = self.brain.voice
+        if not issue.decision:
+            self.brain.feel(f"Bloop's job hit a problem: {issue.reason}")
         pending = bool(issue.speech or voice.asking or voice.mouth.lines)
         state = dict(update_pending=pending, seconds_since_update=job.seconds_since_update(),
                      reason=issue.reason, seconds=round(time.monotonic() - issue.since, 1),

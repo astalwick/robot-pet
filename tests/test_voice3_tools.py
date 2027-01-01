@@ -339,6 +339,10 @@ class FaceTest(ToolCase):
         happy = {"cmd": "happy", "for_seconds": 20}     # both go back to neutral by themselves
         self.assertEqual(self.face, [("eyes", happy), ("head", happy)])
 
+    async def test_an_expression_can_leave_the_head_alone(self):
+        await tools.set_expression("happy", 8, head=False)
+        self.assertEqual(self.face, [("eyes", {"cmd": "happy", "for_seconds": 8})])
+
     async def test_the_eyes_move_by_themselves(self):
         self.assertEqual(await self.call("move_eyes"), {"ok": True})
         self.assertEqual(self.face, [("eyes", {"cmd": "look 0.5 0.2"})])     # the eyes count down as plus

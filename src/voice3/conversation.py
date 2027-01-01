@@ -570,6 +570,8 @@ class Conversation:
             asked = [entry.text for entry in heard if entry.role == "user"] or [entry.text for entry in heard[:1]]
             self.in_flight[call.heard_at] = "\n".join(reversed(asked))
             self.note("in_flight", request=self.in_flight[call.heard_at])
+        if self.brain and self.brain.face and call.name == "set_expression":
+            self.brain.face.showing(call.arguments["name"], call.arguments["seconds"], asked=True)
         call.task = asyncio.create_task(self.work(call))
         self.running.append(call)
         if not self.brain:

@@ -5,7 +5,7 @@ import os
 
 import httpx
 
-from brain import attention, mind, monitor
+from brain import attention, face, mind, monitor
 
 
 def create(variant, note):
@@ -17,6 +17,9 @@ def create(variant, note):
         brain.jev_client = httpx.AsyncClient()
         judge = functools.partial(attention.judge, brain.jev_client, key, note)
         brain.monitor = monitor.Monitor(brain, judge)
+        # Under its own names, a face Jev could not choose is recorded but never announced.
+        brain.face = face.Face(brain, functools.partial(
+            attention.judge, brain.jev_client, key, lambda kind, **details: note(f"face_{kind}", **details)))
     return brain
 
 
@@ -31,8 +34,8 @@ def attach(brain, voice):
 
 
 def brief(voice):
-    paragraphs = voice.prompt.split("\n\n")
-    voice.prompt = "\n\n".join(
-        paragraph for paragraph in paragraphs if not paragraph.startswith("When a task takes several steps")
-    ) + "\n" + mind.TALK
+    paragraphs = [paragraph for paragraph in voice.prompt.split("\n\n") if not paragraph.startswith("When a task takes several steps")]
+    if voice.brain.face:
+        paragraphs = [mind.FACE if paragraph.startswith("Your face shows") else paragraph for paragraph in paragraphs]
+    voice.prompt = "\n\n".join(paragraphs) + "\n" + mind.TALK
     voice.brain.max_steps, voice.brain.max_minutes = voice.max_steps, voice.max_minutes

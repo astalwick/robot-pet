@@ -502,13 +502,15 @@ def trouble_hint(result: dict, parameters: dict) -> str | None:
 # The face
 
 
-async def set_expression(name: str, seconds: float | None) -> dict:
+async def set_expression(name: str, seconds: float | None, head: bool = True) -> dict:
     """The eyes take the expression, and the head is told of it. The head's part isn't waited for: it is only for show.
+    Without `head` only the eyes show it, and the camera stays where it points.
 
     Both go back to neutral by themselves after `seconds`, if there are any.
     """
     eyes = await asyncio.to_thread(send_voice_command, DEFAULT_EYES_SOCKET, {"cmd": name, "for_seconds": seconds})
-    publish_message(DEFAULT_HEAD_SOCKET, {"cmd": name, "for_seconds": seconds})
+    if head:
+        publish_message(DEFAULT_HEAD_SOCKET, {"cmd": name, "for_seconds": seconds})
     return eyes_reply(eyes)
 
 

@@ -251,12 +251,11 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
         events = await self.listen(tone(3000, 2), first, FakeScribe())
         self.assertEqual(events, [("api_error", "credits or quota exhausted"), ("deaf",), ("ready",)])
 
-    async def test_a_connection_that_goes_silent_mid_words_is_replaced(self):
-        silent = FakeScribe([(0.6, partial("What"))])
-        fresh = FakeScribe()
-        await self.listen(tone(3000, 6.0), silent, fresh)
-        self.assertTrue(silent.closed)
-        self.assertTrue(fresh.uploaded)
+    async def test_silence_after_a_partial_is_not_a_failure(self):
+        """Scribe heard a "Hello." as the head turned, then nothing for 3 s. The robot stopped its search over it."""
+        socket = FakeScribe([(0.6, partial("Hello.")), (8.0, committed("Turn left.", 7.0, 7.8))])
+        events = await self.listen(tone(3000, 10.0), socket)
+        self.assertEqual([event[:2] for event in events], [("partial", "Hello."), ("commit", "Turn left.")])
 
 
 if __name__ == "__main__":

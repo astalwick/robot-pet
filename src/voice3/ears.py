@@ -6,7 +6,8 @@ it was quiet. What the words mean is the conversation's business.
 
 One connection is opened when the session starts and kept, so it is warm when
 the person speaks. When it drops, another is opened, and audio heard meanwhile
-is kept and sent. Words the old one never committed are lost.
+is kept and sent. Words the old one never committed are lost. Silence from Scribe
+is not a drop: websockets pings it, and closes a connection that is really dead.
 """
 
 from __future__ import annotations
@@ -44,7 +45,6 @@ PREROLL_SECS = 0.5          # audio from just before the gate opened, so the fir
 TAIL_SECS = 1.2             # silence sent after the gate closes, so Scribe's VAD hears the end and commits
 NEWEST_SECS = 2.0           # words without times are measured over this much of the newest audio
 WORD_TIMES_SECS = 0.3       # Scribe sends the words' times just after the commit. It goes without them after this
-SILENT_SCRIBE_SECS = 3.0    # a partial followed by nothing for this long: the connection is no good
 BACKLOG_SECS = 10.0         # the most audio kept while a connection opens
 SENT_FRAMES = 1000          # how many sent frames are remembered: 80 s, and Scribe commits within about 36 s
 RECONNECT_BASE_SECS = 0.2
@@ -75,7 +75,6 @@ class Link:
     reported_error: bool = False
     ask_commit: bool = False        # the next audio asks Scribe to commit
     commit_timer: asyncio.TimerHandle | None = None  # a commit waiting for its word times
-    replied_at: float = 0.0         # when Scribe last said anything
 
 
 async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_threshold_secs: float,
@@ -136,9 +135,9 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
                 else:
                     retry_at = time.monotonic() + retry_secs
                     retry_secs = min(retry_secs * 2, RECONNECT_MAX_SECS)
-            if link and (link.receiver.done() or link.partial and time.monotonic() - link.replied_at > SILENT_SCRIBE_SECS):
+            if link and link.receiver.done():
                 if not link.reported_error:
-                    events.put_nowait(("api_error", "connection lost" if link.receiver.done() else "timeout"))
+                    events.put_nowait(("api_error", "connection lost"))
                 events.put_nowait(("deaf",))
                 connected = False
                 await close(link)
@@ -201,7 +200,7 @@ async def connect(url: str, api_key: str, events: asyncio.Queue) -> Link | None:
         log.warning("scribe: %s", session)
         await ws.close()
         return None
-    link = Link(ws, replied_at=time.monotonic())
+    link = Link(ws)
     link.receiver = asyncio.create_task(receive(link, events))
     return link
 
@@ -212,12 +211,11 @@ async def receive(link: Link, events: asyncio.Queue) -> None:
         data = json.loads(message)
         kind = data.get("message_type")
         text = MISHEARD_NAME.sub("Bloop", (data.get("text") or "").strip())
-        link.replied_at = time.monotonic()
         if kind == "partial_transcript" and text:
             # Under motor noise Scribe can hold quiet words forever, sending the same partial every second.
             link.ask_commit = text == link.partial
             link.partial = text
-            events.put_nowait(("partial", text, link.replied_at, is_quiet(since_commit(link))))
+            events.put_nowait(("partial", text, time.monotonic(), is_quiet(since_commit(link))))
         elif kind == "committed_transcript":
             link.partial = ""
             link.ask_commit = False

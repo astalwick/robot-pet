@@ -119,6 +119,8 @@ class Mouth:
 
     async def fetch(self, line: Line) -> None:
         """Collect a line's sound as it arrives. If the voice fails, what did arrive is all there will be."""
+        if line.synthesized:  # Pre-recorded service alert.
+            return
         try:
             async for pcm in self.synthesize(line.text):
                 line.sound += pcm

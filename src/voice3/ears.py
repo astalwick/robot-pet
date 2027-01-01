@@ -25,6 +25,7 @@ import numpy
 import websockets
 
 from lib.log import setup_logging
+from voice3 import alerts
 from voice3.flash import ssl_context
 
 log = setup_logging("robot-voice")
@@ -49,7 +50,6 @@ SENT_FRAMES = 1000          # how many sent frames are remembered: 80 s, and Scr
 RECONNECT_BASE_SECS = 0.2
 RECONNECT_MAX_SECS = 2.0
 MISHEARD_NAME = re.compile(r"\bluke\b", re.IGNORECASE)     # what Scribe often makes of "Bloop"
-ERRORS = ("error", "auth_error", "quota_exceeded", "input_error")
 
 
 @dataclass(eq=False)
@@ -72,6 +72,7 @@ class Link:
     sent_secs: float = 0.0          # how long the stream is so far. Scribe's word times are places in it
     committed_secs: float = 0.0     # how long it was at the last commit
     partial: str = ""               # words still waiting for their commit
+    reported_error: bool = False
     ask_commit: bool = False        # the next audio asks Scribe to commit
     commit_timer: asyncio.TimerHandle | None = None  # a commit waiting for its word times
     replied_at: float = 0.0         # when Scribe last said anything
@@ -136,6 +137,8 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
                     retry_at = time.monotonic() + retry_secs
                     retry_secs = min(retry_secs * 2, RECONNECT_MAX_SECS)
             if link and (link.receiver.done() or link.partial and time.monotonic() - link.replied_at > SILENT_SCRIBE_SECS):
+                if not link.reported_error:
+                    events.put_nowait(("api_error", "connection lost" if link.receiver.done() else "timeout"))
                 events.put_nowait(("deaf",))
                 connected = False
                 await close(link)
@@ -190,9 +193,11 @@ async def connect(url: str, api_key: str, events: asyncio.Queue) -> Link | None:
             await ws.close()
             raise
     except Exception as error:
+        events.put_nowait(("api_error", alerts.reason(error)))
         log.warning("scribe would not open: %r", error)
         return None
-    if session.get("message_type") in ERRORS:
+    if alerts.elevenlabs_error(session):
+        events.put_nowait(("api_error", alerts.reason(session)))
         log.warning("scribe: %s", session)
         await ws.close()
         return None
@@ -220,8 +225,11 @@ async def receive(link: Link, events: asyncio.Queue) -> None:
         elif kind == "committed_transcript_with_timestamps" and link.commit_timer:
             link.commit_timer.cancel()
             commit(link, events, text, data.get("words") or [])
-        elif kind in ERRORS:
+        elif alerts.elevenlabs_error(data):
             log.warning("scribe: %s", data)
+            events.put_nowait(("api_error", alerts.reason(data)))
+            link.reported_error = True
+            return
 
 
 def commit(link: Link, events: asyncio.Queue, text: str, words: list[dict]) -> None:

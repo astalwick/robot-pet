@@ -15,9 +15,7 @@ from urllib.parse import urlencode
 
 import websockets
 
-from lib.log import setup_logging
-
-log = setup_logging("robot-voice")
+from voice3 import alerts
 
 ELEVEN_FLASH_MODEL = "eleven_flash_v2_5"
 CLOSE_TIMEOUT_SECS = 0.2
@@ -55,12 +53,12 @@ async def synthesize(text: str, api_key: str, voice_id: str, usage=None):
                     message = json.loads(await ws.recv())
             except websockets.exceptions.ConnectionClosedOK:
                 break
-            if message.get("error") or message.get("message_type") in ("error", "auth_error", "quota_exceeded", "input_error"):
-                log.warning("flash: %s", message)
+            if alerts.elevenlabs_error(message):
+                raise RuntimeError(str(message))
             if message.get("audio"):
                 got_audio = True
                 yield base64.b64decode(message["audio"])
             if message.get("isFinal"):
                 break
     if not got_audio:
-        raise RuntimeError(f"Flash sent no audio for {text!r}")
+        raise RuntimeError("Flash sent no audio")

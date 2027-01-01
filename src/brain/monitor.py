@@ -326,7 +326,8 @@ class Monitor:
         job = issue.job
         voice = self.brain.voice
         pending = bool(issue.speech or voice.asking or voice.mouth.lines)
-        state = dict(update_pending=pending, seconds_since_update=job.seconds_since_update(),reason=issue.reason, seconds=round(time.monotonic() - issue.since, 1),
+        state = dict(update_pending=pending, seconds_since_update=job.seconds_since_update(),
+                     reason=issue.reason, seconds=round(time.monotonic() - issue.since, 1),
                      goal=job.request, body=self.brain.physical, attempts=job.evidence[-4:],
                      context=self.conversation(), previous=issue.decision, failed=issue.failed,
                      proposed=proposed, rejected=issue.rejected)

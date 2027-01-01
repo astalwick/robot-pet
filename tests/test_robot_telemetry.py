@@ -244,6 +244,7 @@ class TelemetryHubTest(unittest.IsolatedAsyncioTestCase):
         message = voice_update(
             enabled=True,
             status="listening",
+            api_errors=["12:34:56 Jev — timeout"],
             input_device="hw:0,0",
             output_device="plughw:0,0",
             sample_rate=16000,
@@ -257,6 +258,7 @@ class TelemetryHubTest(unittest.IsolatedAsyncioTestCase):
         writer.close()
         await writer.wait_closed()
         self.assertEqual(snapshot["voice"]["status"], "listening")
+        self.assertEqual(snapshot["voice"]["api_errors"], ["12:34:56 Jev — timeout"])
         self.assertEqual(snapshot["voice"]["capture_channel_index"], 1)
         self.assertFalse(snapshot["sources"]["voice"]["stale"])
 

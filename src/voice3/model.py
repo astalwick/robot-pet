@@ -111,6 +111,10 @@ async def read(client, model: str, usage, model_input: list[dict], tool_choice: 
                 case "response.output_item.done" if event.item.type == "function_call":
                     written = ""
                     pieces.put_nowait(("call", event.item.name, json.loads(event.item.arguments), event.item.call_id))
+                case "response.failed":
+                    raise RuntimeError(str(event.response.error))
+                case "error":
+                    raise RuntimeError(f"{event.code} {event.message}")
                 case "response.completed":
                     record_openai_usage(usage, event.response.usage, model)
                     return
@@ -138,5 +142,7 @@ async def ask(client, model: str, usage, limit_secs: float, **request) -> str:
     """One call that is answered all at once."""
     async with asyncio.timeout(limit_secs):
         response = await client.responses.create(model=model, reasoning={"effort": "low"}, store=False, **request)
+    if getattr(response, "status", None) == "failed":
+        raise RuntimeError(str(response.error))
     record_openai_usage(usage, response.usage, model)
     return response.output_text

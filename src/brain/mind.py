@@ -11,7 +11,7 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from voice3 import tools, words
+from voice3 import alerts, tools, words
 from voice3.conversation import Call, Message
 
 ASSIGN = tools.tool(
@@ -496,7 +496,7 @@ class Brain:
                             calls.append(piece[1:3])
                     break
                 except Exception as error:
-                    self.note("fault", error=str(error))
+                    self.note("api_error", provider="OpenAI worker", reason=alerts.reason(error))
                     if attempt:
                         last = next((step["action"] for step in reversed(task.evidence)
                                      if isinstance(step.get("result"), dict) and step["result"].get("ok")), None)

@@ -67,7 +67,7 @@ class ToolCase(unittest.IsolatedAsyncioTestCase):
             ask_nav=mock.AsyncMock(return_value={"ok": True, "goal": None}),
         )
         self.conversation = SimpleNamespace(
-            wheels=self.wheels, timers=[], todos=[], pictures={}, direction=DoATracker(), search=mock.AsyncMock(return_value="Five degrees."),
+            wheels=self.wheels, note=mock.Mock(), timers=[], todos=[], pictures={}, direction=DoATracker(), search=mock.AsyncMock(return_value="Five degrees."),
         )
         for name, fake in {
             "camera_jpeg": lambda: b"the view",

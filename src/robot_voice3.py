@@ -51,10 +51,10 @@ from telemetry.socket_client import publish_message
 from voice.doa import DoATracker, to_relative_degrees
 from voice.personality import load_personalities, lookup_personality
 from voice.wakeword import WakeWordDetector, pcm16_rms
-from voice3 import ears, flash, gaze, model, tools
+from voice3 import alerts, ears, flash, gaze, model, tools
 from voice3.bearing import MicBearing
 from voice3.conversation import PERSON_QUIET_SECS, Conversation, Message, opening
-from voice3.mouth import Mouth
+from voice3.mouth import ALARM, Mouth
 from voice3.recording import SAMPLE_RATE, Recording
 from voice3.usage import UsageTotals, cost_snapshot
 from voice3.wheels import Wheels
@@ -180,6 +180,8 @@ class RobotVoice3Service:
         self.half_heard_at = 0.0                            # when it last heard part of a sentence that has not ended yet
         self.timeline = Timeline()
         self.recording = Recording()                        # stays empty unless the dashboard's switch is on
+        self.api_errors = {}
+        self.last_warning = {}
         self.error: str | None = None
         self.detector: WakeWordDetector | None = None       # loaded and usable while voice is on
         self.armed = False                                  # waiting for the wake word right now
@@ -274,7 +276,7 @@ class RobotVoice3Service:
                 wake_audio = await self.wait_for_wake(audio)
                 if not (os.environ.get("ELEVENLABS_API_KEY") and os.environ.get("OPENAI_API_KEY")):
                     self.error = "Missing ELEVENLABS_API_KEY or OPENAI_API_KEY"
-                    await play_chime(audio, config.wake_chime_path)
+                    await play_chime(audio, str(alerts.AUDIO / "key.wav"))
                     continue
                 self.error = None
                 try:
@@ -345,11 +347,16 @@ class RobotVoice3Service:
         self.brief(conversation)
         if self.engine != "voice3":
             if not self.brain:
-                self.brain = session.create(self.engine, self.note)
+                variant = self.engine
+                if variant == "monitor" and not os.environ.get("JEV_API_KEY"):
+                    variant = "plain"
+                self.brain = session.create(variant, self.note)
                 self.brain_task = asyncio.create_task(self.brain.run())
             conversation.connected = False
             session.attach(self.brain, conversation)
         self.conversation = conversation
+        if self.engine == "monitor" and not self.brain.monitor:
+            self.note("api_error", provider="Jev", reason="authentication failed")
         if self.config.record_conversations:
             self.recording.start(wake_audio, 0)
         chime = asyncio.create_task(play_chime(audio, self.config.wake_chime_path if wake_audio else None))
@@ -399,12 +406,45 @@ class RobotVoice3Service:
         if conversation.brain:
             session.brief(conversation)
 
-    def synthesize(self, text: str):
+    async def synthesize(self, text: str):
         _name, voice_id, _prose = lookup_personality(self.config.personality, self.personalities)
-        return flash.synthesize(text, os.environ["ELEVENLABS_API_KEY"], voice_id, self.usage)
+        try:
+            async for pcm in flash.synthesize(text, os.environ["ELEVENLABS_API_KEY"], voice_id, self.usage):
+                yield pcm
+        except Exception as error:
+            reason = alerts.reason(error)
+            self.note("api_error", provider="ElevenLabs voice", reason=reason)
+            raise RuntimeError(reason) from None
+
+    def api_warning(self, provider, reason):
+        """Keep the latest fault per service visible, but don't speak every retry."""
+        self.api_errors[provider] = f"{time.strftime('%H:%M:%S')} {provider} — {reason}"
+        if not self.conversation:
+            return
+        clip = {"Jev": "jev", "Jev fallback": "fallback", "ElevenLabs hearing": "hearing",
+                "ElevenLabs voice": "voice"}.get(provider, "openai")
+        now = time.monotonic()
+        if now - self.last_warning.get((clip, reason), -60) < 60:
+            return
+        self.last_warning[clip, reason] = now
+        log.warning("%s: %s", provider, reason)
+        try:
+            text, pcm = alerts.recording(clip, reason)
+        except (OSError, wave.Error, EOFError) as error:
+            log.warning("Cannot play local warning: %s", error)
+            return
+        line = self.conversation.mouth.say(text, now, priority=ALARM)
+        line.sound = pcm
+        line.synthesized = True
 
     def note(self, kind: str, **details) -> None:
         """What the conversation says is happening goes on the timeline, and into the recording if the switch is on."""
+        if kind == "judgment_failed":
+            self.api_warning("Jev", details["reason"])
+        elif kind == "jev_fallback":
+            self.api_warning("Jev fallback", "two failed checks, continuing without Jev")
+        elif kind == "api_error":
+            self.api_warning(details["provider"], details["reason"])
         if kind in ("partial", "commit"):
             self.timeline.hear(kind, details["text"])
             self.words_at = time.monotonic()
@@ -538,6 +578,7 @@ class RobotVoice3Service:
             last_committed_transcript=self.timeline.committed if conversation else None,
             last_assistant_text=self.timeline.saying.text if conversation and self.timeline.saying else None,
             last_error=conversation.error or conversation.mouth.error if conversation else self.error,
+            api_errors=list(self.api_errors.values()),
             wake_word_enabled=voice_on,
             wake_threshold=config.wake_threshold if voice_on else None,
             wake_last_score=detector.last_score if detector else None,

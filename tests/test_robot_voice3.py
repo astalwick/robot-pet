@@ -17,6 +17,7 @@ import wave
 from pathlib import Path
 from unittest import mock
 
+import httpx
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
@@ -24,6 +25,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import robot_voice3
+from brain import attention
 from config.voice2 import Voice2Config, load_voice2_config, save_voice2_config
 from drivers.respeaker import DoAReading
 from test_voice3_mouth import Loudspeaker, until
@@ -273,6 +275,34 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
 
 class WakeAndSessionTest(ServiceTest):
+    async def test_jev_billing_failure_and_fallback_reach_speaker_and_dashboard(self):
+        await self.awake()
+        client = mock.AsyncMock()
+        client.post.return_value = httpx.Response(402, request=httpx.Request("POST", attention.URL))
+        for _ in range(2):
+            await attention.judge(client, "unused", self.service.note, {}, {"dispatch": {}})
+        self.service.note("jev_fallback", number=1)
+        lines = self.service.conversation.mouth.lines
+        self.assertEqual(len(lines), 2)
+        self.assertIn("credits", lines[0].text)
+        self.assertIn("continue without Jev", lines[1].text)
+        self.assertTrue(all(line.synthesized and line.sound for line in lines))
+        await until(lambda: self.audio.sounds and len(self.published[-1]["api_errors"]) == 2)
+        first, second = self.published[-1]["api_errors"]
+        self.assertIn("Jev — credits or quota exhausted", first)
+        self.assertIn("continuing without Jev", second)
+        self.assertEqual(self.lines, [])
+
+    async def test_voice_outage_warning_does_not_need_the_voice_api(self):
+        await self.awake()
+        with mock.patch("voice3.flash.synthesize", side_effect=RuntimeError("quota_exceeded private")) as synth:
+            self.service.conversation.mouth.say("Hello", time.monotonic())
+            await until(lambda: self.audio.sounds and self.published[-1]["api_errors"])
+            synth.assert_called_once()
+        warning, = self.published[-1]["api_errors"]
+        self.assertIn("ElevenLabs voice — credits or quota exhausted", warning)
+        self.assertNotIn("private", warning)
+
     async def test_split_timer_can_wake_and_speak_without_a_model_call(self):
         self.service.engine = "plain"
         await self.armed()
@@ -709,6 +739,7 @@ class SettingsAndFaultsTest(ServiceTest):
             await self.armed()
             self.service.detector.wake = True
             await until(lambda: "Missing" in (self.published[-1]["last_error"] or ""))
+            self.assertEqual(self.audio.chimes, ["key.wav"])
             self.assertEqual(self.status(), "waiting")
             self.assertEqual(self.sessions, [])
 
@@ -719,6 +750,7 @@ class SettingsAndFaultsTest(ServiceTest):
         self.hear("commit", "Break.")
         await until(lambda: self.published[-1]["last_error"] == "The model is not answering.")
         self.assertEqual(self.lines, [])
+        self.assertIn("OpenAI conversation", self.published[-1]["api_errors"][0])
         self.hear("commit", "What time is it?")
         await until(lambda: self.published[-1]["last_assistant_text"] == "Ten past four.")
         await until(lambda: self.published[-1]["last_error"] is None)

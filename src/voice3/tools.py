@@ -23,6 +23,7 @@ from telemetry.socket_client import publish_message, read_telemetry_snapshot, se
 from voice.camera_overlay import HALF_FOV_H_DEGREES, annotate_snapshot
 from voice.doa import STABLE_CACHE_MAX_AGE_SECONDS, to_relative_degrees
 from voice.model_frames import save_model_frame
+from voice3 import alerts
 from voice3.wheels import TRIP_NOTES, with_trip_note
 
 log = setup_logging("robot-voice")
@@ -434,6 +435,7 @@ async def search_web(conversation, query: str) -> dict:
     try:
         return {"ok": True, "answer": await conversation.search(query)}
     except Exception as error:      # whatever went wrong at the provider, the person is told the search failed
+        conversation.note("api_error", provider="OpenAI search", reason=alerts.reason(error))
         log.warning("the search for %r failed: %r", query, error)
         return {"ok": False, "error": "the search failed"}
 

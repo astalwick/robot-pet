@@ -37,7 +37,7 @@ from itertools import takewhile
 from datetime import datetime
 
 from lib.log import setup_logging
-from voice3 import tools, words
+from voice3 import alerts, tools, words
 from voice3.mouth import ALARM, REPORT, Line
 
 log = setup_logging("robot-voice")
@@ -190,6 +190,8 @@ class Conversation:
             case ("commit", text, heard_at, quiet):
                 self.note("commit", text=text, quiet=quiet)
                 self.hear(text, heard_at, quiet)
+            case ("api_error", reason):
+                self.note("api_error", provider="ElevenLabs hearing", reason=reason)
             case ("ready",):
                 self.connected = True
             case ("deaf",):
@@ -304,8 +306,8 @@ class Conversation:
         hold = bool(self.person_since or self.waiting_since) and not self.ending
         if self.brain:
             self.brain.settle()
-            if self.mouth.lines and self.mouth.lines[0].priority == ALARM:
-                hold = bool(self.person_since)
+        if self.mouth.lines and self.mouth.lines[0].priority == ALARM:
+            hold = bool(self.person_since)
         if hold and not self.mouth.paused:
             self.mouth.pause()
         if not hold and self.mouth.paused:
@@ -459,7 +461,8 @@ class Conversation:
                     case ("call", name, arguments, call_id):
                         self.start(reply, Call(call_id, name, arguments, reply.heard_at, said))
                         said = None
-        except Exception:
+        except Exception as error:
+            self.note("api_error", provider="OpenAI conversation", reason=alerts.reason(error))
             log.exception("the model call failed")
             failed = True
         self.events.put_nowait(("reply_ended", reply, failed))
@@ -530,10 +533,7 @@ class Conversation:
 
     def say(self, reply: Reply, text: str) -> Line:
         if self.answering == reply.heard_at:    # the first words of an answer take the place of whatever was being said
-            if self.brain:
-                self.mouth.cut(keep=[line for line in self.mouth.lines if line.priority == ALARM])
-            else:
-                self.mouth.cut()
+            self.mouth.cut(keep=[line for line in self.mouth.lines if line.priority == ALARM])
             self.answering = self.waiting_since = None
             self.settle()
         self.note("sentence", text=text)
@@ -676,7 +676,8 @@ class Conversation:
         notes = None
         try:
             notes = await self.summarise(earlier)
-        except Exception:   # the log stays as it is, and it is tried again after the next reply
+        except Exception as error:   # the log stays as it is, and it is tried again after the next reply
+            self.note("api_error", provider="OpenAI summary", reason=alerts.reason(error))
             log.exception("the notes on the older half of the log were not written")
         self.events.put_nowait(("folded", cut, notes))
 

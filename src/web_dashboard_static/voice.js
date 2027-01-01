@@ -102,6 +102,7 @@ function ensureVoiceRows() {
     gainControlRow('mic gain', 'input_gain'),
     gainControlRow('speaker', 'output_gain'),
     voiceValueRow('error'),
+    voiceValueRow('api_errors', 'last API faults'),
   ].join('');
   voiceRowsReady = true;
 }
@@ -151,16 +152,12 @@ function voiceInSession(voice) {
   return VOICE_SESSION_STATUSES.has(voice?.status);
 }
 
-function voiceHasError(voice) {
-  return !!(voice?.last_error) || voice?.status === 'error';
-}
-
 function voiceServiceUp(voice) {
   return !!voice?.enabled;
 }
 
 function canControlSession(voice) {
-  return voiceServiceUp(voice) && !voiceHasError(voice);
+  return voiceServiceUp(voice) && voice.status !== 'error';
 }
 
 function updateTalkNowButton(voice) {
@@ -244,6 +241,8 @@ export function renderVoice(snapshot, sources) {
   updateGainControl('input_gain');
   updateGainControl('output_gain');
   setVoiceValue('error', lastError || '--', lastError ? 'err' : 'muted');
+  const faults = voice.api_errors || [];
+  setVoiceValue('api_errors', faults.join('\n') || '--', faults.length ? 'err' : 'muted');
   updateVoiceToggleButton();
   updateTalkNowButton(voice);
 }

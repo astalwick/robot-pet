@@ -548,6 +548,11 @@ button.armed.timeline-paused {
   text-transform: lowercase;
 }
 
+[data-voice-value="api_errors"] {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .row .value {
   text-align: right;
   font-variant-numeric: tabular-nums;

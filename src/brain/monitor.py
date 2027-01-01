@@ -36,6 +36,15 @@ QUESTIONS = {
     },
 }
 
+DISPATCH = {"dispatch": {
+    "type": "choice",
+    "instructions": "May the current job take its next step during these words? Judge only the body. A quiet instruction can still matter.",
+    "criteria": {"continue": "Clearly unrelated speech or independent question",
+                 "hold": "Incomplete or ambiguous, possibly about this job",
+                 "change": "Pause, redirect, cancel or new constraint on this job"},
+}}
+
+
 INTENT = {
     "work": {
         "type": "choice",
@@ -59,6 +68,8 @@ class Request:
     checking: bool = False
     due: float = 0
     checks: int = 0
+    failures: int = 0
+    context: list = field(default_factory=list)
     spoke: bool = False
     updated: bool = False
     start_pending: bool = False
@@ -68,6 +79,25 @@ class Request:
         if call.name == "task_result":
             return self.job and call.result["number"] == self.job.number
         return call.heard_at == self.at
+
+
+def choose(answers, *, assigned, running, busy, spoke, updated):
+    """Pick one intervention. A doubtful physical request may still need clarification."""
+    work, certainty = answers.get("work", ("leave", 0))
+    match, confidence = answers.get("match", ("separate", 1))
+    speech, confidence_speech = answers["speech"]
+    if not assigned and match != "separate" and confidence >= .85:
+        return match
+    if not assigned and work == "start":
+        if not running and match == "separate" and min(certainty, confidence) >= .85:
+            return "start"
+        if speech != "clarify":
+            return "quiet"
+    if confidence_speech < .85 or spoke:
+        return "quiet"
+    if speech == "delay" and (updated or not busy) or speech == "answer" and busy:
+        return "quiet"
+    return speech
 
 
 class Monitor:
@@ -81,17 +111,52 @@ class Monitor:
         self.open = {}
         self.latest = None
         self.where = ""
+        self.dispatch_input = self.dispatch_task = None
         self.hold = False
 
     def hear(self, at, words, quiet):
         self.latest = at
-        self.open[at] = Request(at, words, quiet, due=time.monotonic() + 4)
-        self.hold = False
+        self.open[at] = Request(at, words, quiet, due=time.monotonic() + 4, context=self.conversation())
 
     def clear(self):
         self.open.clear()
+        self.dispatch_input = None
+        if self.dispatch_task:
+            self.dispatch_task.cancel()
+            self.dispatch_task = None
         self.latest = None
         self.hold = False
+
+    def dispatch(self, text, quiet, at):
+        job = next((job for job in self.brain.tasks if job.status == "working"), None)
+        if not job:
+            return
+        # One decision in flight. If more speech arrives, only judge the newest version.
+        newest = (job, job.request, text, quiet, at)
+        if self.dispatch_input == newest:
+            return
+        self.dispatch_input = newest
+        if not self.dispatch_task or self.dispatch_task.done():
+            self.dispatch_task = self.brain.observe(self.check_dispatch())
+
+    async def check_dispatch(self):
+        while self.dispatch_input:
+            current = self.dispatch_input
+            job, goal, text, quiet, at = current
+            state = dict(words=text, quiet=quiet, partial=at is None, goal=goal, number=job.number,
+                         last=job.evidence[-1:], proposed=job.proposed, body=self.brain.physical,
+                         context=self.conversation())
+            answer = await self.judge(state, DISPATCH)
+            if current is not self.dispatch_input:
+                continue
+            self.dispatch_input = None
+            action, confidence = answer.get("dispatch", ("hold", 0))
+            if job.status != "working" or job.request != goal:
+                return
+            self.note("dispatch", number=job.number, action=action, confidence=confidence, partial=at is None)
+            if action == "continue" and confidence >= .85 and not self.observe_only:
+                self.brain.attending.discard(at)
+                self.brain.settle()
 
     def assigned(self, at, action, task):
         # A follow-up updates the original job. Only one check owns its progress.
@@ -137,9 +202,9 @@ class Monitor:
         job = item.job
         active = self.brain.active()
         finished = [task for task in self.brain.tasks if task not in active][-3:]
-        return dict(request=job.request if job else item.words, quiet=item.quiet, latest=self.latest,
+        return dict(request=job.request if job else item.words, quiet=item.quiet, latest=None if job else self.latest,
                     commitments=[(task.number, task.status, len(task.instructions), len(task.sources))
-                                 for task in active + finished],
+                                 for task in (active + finished if not job else [job])],
                     owner=job.number if job else None,
                     heard=[line.sounded() for line in item.lines if line.over and line.sounded()][-6:],
                     also_heard=[line.sounded() for line in item.elsewhere if line.over and line.sounded()],
@@ -179,11 +244,11 @@ class Monitor:
     def tick(self):
         """Called on the existing body tick. No model call blocks this loop."""
         voice = self.brain.voice
-        if not voice or not voice.connected or voice.ending or voice.person_since or self.hold:
+        if not voice or not voice.connected or voice.ending:
             return
         now = time.monotonic()
         for item in list(self.open.values()):
-            if item.checking:
+            if item.checking or voice.person_since and not item.job:
                 continue
             state = self.snapshot(item)
             if item.checked is not None and state != item.checked:
@@ -191,7 +256,7 @@ class Monitor:
                     self.note("monitor_stale", request=item.words, reason="evidence changed")
                 item.start_pending = False
                 item.speech = ""
-                item.checks = 0
+                item.checks = item.failures = 0
                 item.due = now
             if item.start_pending:
                 if self.can_start():
@@ -201,14 +266,8 @@ class Monitor:
                 continue
             if item.at in self.brain.attending and now < item.at + 4:
                 continue
-            running = item.job in self.brain.active() or any(c in voice.running for c in item.calls)
-            if item.checks >= 2 and not item.speech and not running:
-                self.open.pop(item.at)
-                continue
             item.checked = state
             item.checking = True
-            item.checks += 1
-            item.due = now + (4 if item.checks == 1 else 30)
             self.brain.observe(self.check(item, state, now))
 
     async def decisions(self, item, state, now):
@@ -252,17 +311,27 @@ class Monitor:
             answers = await self.decisions(item, state, now)
         finally:
             item.checking = False
-        if self.open.get(item.at) is not item or state != self.snapshot(item) or self.hold:
+        if self.open.get(item.at) is not item or state != self.snapshot(item):
             self.note("monitor_stale", request=item.words)
             return
-        if not QUESTIONS.keys() <= answers.keys() or (not item.job and "work" not in answers):
+        required = set(QUESTIONS)
+        if not item.job:
+            required.add("work")
+            if state["commitments"] and answers.get("work", ("",))[0] == "start":
+                required.add("match")
+        if not required <= answers.keys():
+            item.failures += 1
+            item.due = now + (1 if item.failures == 1 else 4 if item.failures == 2 else float("inf"))
             self.note("monitor_declined", request=item.words, reason="missing judgment")
             return
+        item.failures = 0
+        item.checks += 1
+        item.due = now + (4 if item.checks == 1 else 30)
         owed = answers["owed"][0]
         progress = answers["progress"][0]
-        work, certainty = answers.get("work", ("leave", 0))
-        match, confidence = answers.get("match", ("separate", 0))
-        speech, speech_confidence = answers["speech"]
+        work = answers.get("work", ("leave",))[0]
+        match = answers.get("match", ("separate",))[0]
+        speech = answers["speech"][0]
         self.note("monitor_check", request=item.words, work=work, match=match, speech=speech, owed=owed,
                   progress=progress, open_requests=len(self.open), age=round(now - item.at, 2))
         job = item.job
@@ -276,50 +345,31 @@ class Monitor:
             if job not in self.brain.active():
                 self.open.pop(item.at)
             return
+        running = any(call in voice.running for call in item.calls)
+        action = choose(answers, assigned=bool(job), running=running, busy=running or job in self.brain.active(),
+                        spoke=item.spoke, updated=item.updated)
         if self.observe_only or voice.person_since or item.at in self.brain.attending:
-            self.note("monitor_declined", request=item.words, reason="shadow" if self.observe_only else "conversation active")
+            self.note("monitor_declined", request=item.words, action=action,
+                      reason="shadow" if self.observe_only else "conversation active")
             return
-        if not job and state["commitments"]:
-            if match != "separate":
-                if confidence < .85:
-                    self.note("monitor_declined", request=item.words, reason="uncertain commitment")
-                    return
-                action, number = match.split("_")
-                self.note("monitor_action", action=action, request=item.words, number=int(number))
-                self.brain.associate(self.brain.job(int(number)), action, item.at, item.words)
-                return
-            if work == "start" and confidence < .85:
-                self.note("monitor_declined", request=item.words, reason="uncertain separate job")
-                return
-        running = any(c in voice.running for c in item.calls)
-        if work == "start" and not job:
-            # An answer can require physical work. Don't ask Luna to explain a missing attempt.
-            if running:
-                self.note("monitor_declined", request=item.words, reason="already assigned")
-            elif certainty < .85:
-                self.note("monitor_declined", request=item.words, reason="uncertain start")
-            elif self.can_start():
+        if action.startswith(("link_", "amend_")):
+            operation, number = action.split("_")
+            self.note("monitor_action", action=operation, request=item.words, number=int(number))
+            self.brain.associate(self.brain.job(int(number)), operation, item.at, item.words)
+        elif action == "start":
+            if self.can_start():
                 self.start(item)
             else:
                 item.start_pending = True
                 self.note("monitor_deferred", request=item.words, reason="waiting for free worker or conversation")
-            return
-        busy = running or job in self.brain.active()
-        if speech == "quiet":
-            return
-        if speech_confidence < .85:
-            self.note("monitor_declined", request=item.words, reason="uncertain speech")
-        elif item.spoke or (speech == "delay" and item.updated):
-            self.note("monitor_declined", request=item.words, reason="already intervened in speech")
-        elif speech == "answer" and busy:
-            self.note("monitor_declined", request=item.words, reason="result still pending")
-        elif speech == "delay" and not busy:
-            self.note("monitor_declined", request=item.words, reason="nothing running")
-        else:
-            item.speech = speech
+        elif action != "quiet":
+            item.speech = action
+        elif not job and not running and item.checks >= 2:
+            # Keep an unresolved request available for new evidence without polling forever.
+            item.due = float("inf")
 
     def can_start(self):
-        return self.brain.free.is_set() and not self.brain.occupied() and not self.brain.voice.asking
+        return not self.hold and self.brain.free.is_set() and not self.brain.occupied() and not self.brain.voice.asking
 
     def start(self, item):
         item.start_pending = False
@@ -328,7 +378,9 @@ class Monitor:
             voice.answering = voice.waiting_since = None
             voice.settle()
         self.note("monitor_action", action="start", request=item.words)
-        self.brain.update(item.at, "start", None, item.words, "")
+        result = self.brain.update(item.at, "start", None, item.words, "")
+        if result["ok"]:
+            self.brain.job(result["number"]).context = item.context
 
     def next_result(self):
         """Choose one result only when conversation has an opening. Never race the ordinary queue."""

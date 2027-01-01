@@ -49,7 +49,7 @@ WAIT_SECS = 10.0            # the longest the mouth holds its words for the pers
 PICTURES_KEPT = 2           # older pictures are taken out of what the model is sent: they are big. Their captions stay
 SHOWN_REPLIES = 3           # a picture the model asked to see again is in view for this many replies
 LONG_LOG = 40_000           # letters. A log longer than this has its older half put away as notes on it
-OWN_TOOLS = ("say_nothing", "end_session")    # they change the conversation itself, and are done as they are called
+OWN_TOOLS = ("say_nothing", "end_session", "resume_speech")    # they change the conversation itself, and are done as they are called
 
 RUNNING = "Started. It goes on by itself, and you will be told when it finishes."
 LEAVING_SECS = 3.0          # after its goodbye it listens this long, and stays if the person goes on talking
@@ -538,6 +538,8 @@ class Conversation:
         self.note("tool", name=call.name, arguments=call.arguments)
         if call.name in OWN_TOOLS:
             call.result = {"ok": True}
+            if call.name == "resume_speech" and self.brain.monitor:
+                self.brain.monitor.hold = False
             if call.name == "end_session":
                 if self.brain:
                     self.brain.suspend("paused")

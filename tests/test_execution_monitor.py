@@ -42,6 +42,78 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*self.brain.observers)
         self.monitor.tick()
 
+    async def test_provider_failures_do_not_use_successful_checks(self):
+        item = self.request()
+        self.judge.return_value = {}
+        for _ in range(2):
+            item.due = 0
+            await self.check()
+            self.assertEqual(item.checks, 0)
+            self.assertIn(item.at, self.monitor.open)
+        self.judge.return_value = ANSWER
+        item.due = 0
+        await self.check()
+        self.assertIsNotNone(self.monitor.next_result())
+
+    async def test_uncertain_start_can_ask_instead(self):
+        self.judge.return_value = dict(START, work=("start", .58), speech=("clarify", .98))
+        self.request("Could you get that one?")
+        await self.check()
+        self.assertIn("clarification", self.monitor.next_result().result["now"])
+        self.assertFalse(self.brain.tasks)
+
+    async def test_chatter_does_not_cancel_hold_or_restart_job_checks(self):
+        item = self.request("Find my bag.")
+        self.brain.update(item.at, "start", None, item.words, "")
+        self.judge.return_value = WAIT
+        self.monitor.hold = True
+        await self.check()
+        self.assertEqual(item.checks, 1)
+        self.monitor.hear(item.at + 1, "Sam, are you there?", False)
+        self.assertTrue(self.monitor.hold)
+        await self.check()
+        self.assertEqual(item.checks, 1)
+
+    async def test_dispatch_can_continue_during_an_aside_but_not_a_redirect(self):
+        self.brain.update(1, "start", None, "Inspect hall", "")
+        self.brain.tasks[0].status = "working"
+        self.judge.return_value = {"dispatch": ("continue", .98)}
+        self.voice.hear_partial("What are we having for dinner?", False)
+        self.assertFalse(self.brain.free.is_set())
+        await asyncio.gather(*self.brain.observers)
+        self.assertTrue(self.voice.person_since)
+        self.assertTrue(self.brain.free.is_set())
+        self.judge.return_value = {"dispatch": ("change", .98)}
+        self.voice.hear_partial("Actually try the kitchen", False)
+        await asyncio.gather(*self.brain.observers)
+        self.assertFalse(self.brain.free.is_set())
+        self.voice.hear("Try the kitchen instead", 2, True)
+        await asyncio.gather(*self.brain.observers)
+        self.assertFalse(self.brain.free.is_set())
+        self.brain.answered(2)
+        self.assertTrue(self.brain.free.is_set())
+
+    async def test_released_worker_acts_before_the_conversation_ends(self):
+        self.brain.update(1, "start", None, "Inspect hall", "")
+        job = self.brain.tasks[0]
+        job.status = "working"
+        self.judge.return_value = {"dispatch": ("continue", .99)}
+        self.voice.hear_partial("Sam, dinner is ready", False)
+        with patch("brain.mind.tools.run", AsyncMock(return_value={"ok": True})) as run:
+            await asyncio.wait_for(self.brain.act(job, "look", {}), 1)
+            run.assert_awaited_once()
+        self.assertTrue(self.voice.person_since)
+
+    async def test_shadow_and_missing_dispatch_leave_the_hold_alone(self):
+        self.brain.update(1, "start", None, "Find bag", "")
+        self.brain.tasks[0].status = "working"
+        for shadow, answer in [(True, {"dispatch": ("continue", 1)}), (False, {})]:
+            self.monitor.observe_only = shadow
+            self.judge.return_value = answer
+            self.voice.hear_partial("Where's Sam?", False)
+            await asyncio.gather(*self.brain.observers)
+            self.assertFalse(self.brain.free.is_set())
+
     async def test_question_reopened_without_repeating_tools(self):
         item = self.request()
         item.calls.append(Call("a", "move_eyes", {}, item.at, result={"ok": True}))

@@ -32,7 +32,8 @@ TIMER = tools.tool(
     seconds={"type": "number", "description": "Seconds until this cue."},
     note={"type": "string", "description": "The exact short sentence Bloop should say aloud when due."},
 )
-TALK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] not in BODY | {"stop_moving", "set_timer"}] + [ASSIGN, TIMER]
+RESUME_SPEECH = tools.tool("resume_speech", "Release a previous request to wait quietly when explicitly invited to continue.")
+TALK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] not in BODY | {"stop_moving", "set_timer"}] + [ASSIGN, TIMER, RESUME_SPEECH]
 WAIT = tools.tool(
     "wait", "Hold the current position. If asked for a timed cue, supply it here so the timer speaks it at the end of the hold.",
     seconds={"type": "number", "description": "How long to wait, up to 60 seconds."},
@@ -77,6 +78,8 @@ class Intention:
     assigned: tuple = ()
     after: int | None = None
     replan: bool = False
+    proposed: list = field(default_factory=list)
+    context: list = field(default_factory=list)
     dispatched_at: float = 0
     report: str = ""
     starting_position: dict | None = None
@@ -160,7 +163,7 @@ class Brain:
         return None
 
     def state(self):
-        return {"physical": self.physical, "tasks": [
+        return {"physical": self.physical, "asked_to_wait": bool(self.monitor and self.monitor.hold), "tasks": [
             {"number": task.number, "request": task.request, "instructions": task.instructions, "status": task.status, "recent": task.evidence[-3:]}
             for task in self.active()]}
 
@@ -168,14 +171,18 @@ class Brain:
         observer = asyncio.create_task(coroutine)
         self.observers.add(observer)
         observer.add_done_callback(self.observers.discard)
+        return observer
 
     def hearing(self, text, quiet, heard_at=None):
         if words.is_only_stop(text):
             return
         self.free.clear()
+        if self.monitor:
+            self.monitor.dispatch(text, quiet, heard_at)
+        self.attending.discard(None)
+        self.attending.add(heard_at)
         if heard_at:
             self.heard[heard_at] = text
-            self.attending.add(heard_at)
             self.glanced = False
         elif not self.glanced and "bloop" in text.lower():
             self.glanced = True
@@ -189,11 +196,13 @@ class Brain:
 
     def answered(self, heard_at):
         self.heard = {at: text for at, text in self.heard.items() if at > heard_at}
-        self.attending = {at for at in self.attending if at > heard_at}
+        self.attending = {at for at in self.attending if at is None or at > heard_at}
         self.settle()
 
     def settle(self):
-        if not self.attending and not (self.voice and self.voice.person_since):
+        if not self.voice or not self.voice.person_since:
+            self.attending.discard(None)
+        if not self.attending:
             self.free.set()
 
     def update(self, heard_at, action, number, request, say):
@@ -396,6 +405,8 @@ class Brain:
                         task.starting_position = {"map": here["map"], **here["position"]}
                 request["where"] = tools.right_now(around)
             request["starting_position"] = task.starting_position
+            if task.context:
+                request["conversation_at_request"] = task.context
             context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
             photos = [number for item in task.evidence for number in item.get("pictures", [])]
             for number in photos:
@@ -418,8 +429,11 @@ class Brain:
                         self.complete(task, "incomplete", reason)
                         return
             if not self.free.is_set():
+                task.proposed = calls
                 self.note("held", number=task.number)
                 await self.free.wait()
+                task.proposed = []
+                self.note("released", number=task.number)
             # An added instruction can arrive while Terra is thinking. Keep completed
             # actions, but don't dispatch a plan (even finish) that never saw it.
             if task.replan:

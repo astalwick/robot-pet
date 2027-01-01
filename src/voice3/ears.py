@@ -8,6 +8,7 @@ One connection is opened when the session starts and kept, so it is warm when
 the person speaks. When it drops, another is opened, and audio heard meanwhile
 is kept and sent. Words the old one never committed are lost. Silence from Scribe
 is not a drop: websockets pings it, and closes a connection that is really dead.
+Nor is a drop a failure: only when Scribe cannot be reached again is anyone told.
 """
 
 from __future__ import annotations
@@ -49,6 +50,8 @@ BACKLOG_SECS = 10.0         # the most audio kept while a connection opens
 SENT_FRAMES = 1000          # how many sent frames are remembered: 80 s, and Scribe commits within about 36 s
 RECONNECT_BASE_SECS = 0.2
 RECONNECT_MAX_SECS = 2.0
+DOWN_SECS = 5.0             # hearing has failed once no connection has opened for this long
+REFUSED = ("credits or quota exhausted", "authentication failed")     # trying again does not help
 MISHEARD_NAME = re.compile(r"\bluke\b", re.IGNORECASE)     # what Scribe often makes of "Bloop"
 
 
@@ -72,7 +75,7 @@ class Link:
     sent_secs: float = 0.0          # how long the stream is so far. Scribe's word times are places in it
     committed_secs: float = 0.0     # how long it was at the last commit
     partial: str = ""               # words still waiting for their commit
-    reported_error: bool = False
+    problem: str = "connection lost"     # why it ended
     ask_commit: bool = False        # the next audio asks Scribe to commit
     commit_timer: asyncio.TimerHandle | None = None  # a commit waiting for its word times
 
@@ -96,7 +99,9 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
         "min_silence_duration_ms": str(MIN_SILENCE_DURATION_MS),
     })
     link = None
-    connected = None
+    connected = None            # what the events last said
+    down_since = time.monotonic()
+    problem = "connection failed"
     opening = asyncio.create_task(connect(url, api_key, events))
     retry_at = 0.0
     retry_secs = RECONNECT_BASE_SECS
@@ -129,22 +134,26 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
             gate_open = heard_secs - loud_at < GATE_HOLD_SECS
 
             if opening and opening.done():
-                link, opening = opening.result(), None
+                (link, failure), opening = opening.result(), None
                 if link:
                     retry_secs = RECONNECT_BASE_SECS
                 else:
+                    problem = failure
                     retry_at = time.monotonic() + retry_secs
                     retry_secs = min(retry_secs * 2, RECONNECT_MAX_SECS)
             if link and link.receiver.done():
-                if not link.reported_error:
-                    events.put_nowait(("api_error", "connection lost"))
-                events.put_nowait(("deaf",))
-                connected = False
+                problem = link.problem
+                down_since = time.monotonic()
                 await close(link)
                 link = None
-            if not opening and connected != bool(link):
-                connected = bool(link)
-                events.put_nowait(("ready" if connected else "deaf",))
+            if link and not connected:
+                connected = True
+                events.put_nowait(("ready",))
+            down = not link and (problem in REFUSED or time.monotonic() - down_since > DOWN_SECS)
+            if down and connected is not False:
+                connected = False
+                events.put_nowait(("api_error", problem))
+                events.put_nowait(("deaf",))
             if not link and not opening and time.monotonic() >= retry_at:
                 opening = asyncio.create_task(connect(url, api_key, events))
 
@@ -172,7 +181,7 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
         if opening:
             opening.cancel()
             with suppress(asyncio.CancelledError):
-                link = link or await opening
+                link = link or (await opening)[0]
         if link:
             await close(link)
 
@@ -182,8 +191,8 @@ def level(pcm: bytes) -> float:
     return numpy.sqrt(numpy.mean(numpy.frombuffer(pcm, dtype=numpy.int16).astype(numpy.float64) ** 2))
 
 
-async def connect(url: str, api_key: str, events: asyncio.Queue) -> Link | None:
-    """Open a connection and start hearing from it. None if it will not open right now."""
+async def connect(url: str, api_key: str, events: asyncio.Queue) -> tuple[Link | None, str]:
+    """Open a connection and start hearing from it. No link and the reason if it will not open right now."""
     try:
         ws = await websockets.connect(url, additional_headers={"xi-api-key": api_key}, ssl=ssl_context())
         try:
@@ -192,17 +201,15 @@ async def connect(url: str, api_key: str, events: asyncio.Queue) -> Link | None:
             await ws.close()
             raise
     except Exception as error:
-        events.put_nowait(("api_error", alerts.reason(error)))
         log.warning("scribe would not open: %r", error)
-        return None
+        return None, alerts.reason(error)
     if alerts.elevenlabs_error(session):
-        events.put_nowait(("api_error", alerts.reason(session)))
         log.warning("scribe: %s", session)
         await ws.close()
-        return None
+        return None, alerts.reason(session)
     link = Link(ws)
     link.receiver = asyncio.create_task(receive(link, events))
-    return link
+    return link, ""
 
 
 async def receive(link: Link, events: asyncio.Queue) -> None:
@@ -225,8 +232,7 @@ async def receive(link: Link, events: asyncio.Queue) -> None:
             commit(link, events, text, data.get("words") or [])
         elif alerts.elevenlabs_error(data):
             log.warning("scribe: %s", data)
-            events.put_nowait(("api_error", alerts.reason(data)))
-            link.reported_error = True
+            link.problem = alerts.reason(data)
             return
 
 

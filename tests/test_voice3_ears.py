@@ -230,7 +230,7 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
         second = FakeScribe([(1.0, committed("Turn left.", 0.5, 0.9))])
         audio = tone(0, 0.5) + tone(3000, 1.0) + tone(0, 2.0) + tone(3000, 1.0) + tone(0, 3.0)
         events = await self.listen(audio, first, second)
-        self.assertEqual([event[:2] for event in events], [("partial", "What"), ("api_error", "connection lost"), ("deaf",), ("ready",), ("commit", "Turn left.")])
+        self.assertEqual([event[:2] for event in events], [("partial", "What"), ("commit", "Turn left.")])
 
     async def test_frames_a_failed_upload_could_not_send_go_to_the_next_connection(self):
         broken = FakeScribe()
@@ -244,6 +244,11 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
         socket = FakeScribe()
         events = await self.listen(tone(3000, 1.0) + tone(0, 3.0), OSError("no network"), socket)
         self.assertEqual(bytes(socket.uploaded[:SECOND]), tone(3000, 1.0))
+        self.assertEqual(events, [])
+
+    async def test_hearing_has_failed_when_no_connection_opens_for_a_while(self):
+        refusals = [OSError("no network")] * 6
+        events = await self.listen(tone(3000, 15.0), FakeScribe(drop_at=1.0), *refusals, FakeScribe())
         self.assertEqual(events, [("api_error", "connection failed"), ("deaf",), ("ready",)])
 
     async def test_quota_error_is_reported_once_before_reconnecting(self):

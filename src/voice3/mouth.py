@@ -19,6 +19,8 @@ log = setup_logging("robot-voice")
 
 SAMPLE_RATE = 16000
 SAMPLE_BYTES = 2
+REPORT = 1
+ALARM = 2
 CHARACTERS_PER_SEC = 15     # how fast the voice talks, for guessing a line's length before it has all arrived
 
 
@@ -28,6 +30,7 @@ class Line:
 
     text: str
     heard_at: float
+    priority: int = 0
     began_at: float | None = None       # when its first sound came out
     over: bool = False                  # said to the end, cut, dropped or failed
     said: str = ""                      # once it is over: the words that came out
@@ -138,9 +141,19 @@ class Mouth:
         line.written = len(line.sound)
         await self.audio.write_output(pcm)
 
-    def say(self, text: str, heard_at: float) -> Line:
-        line = Line(text, heard_at)
-        self.lines.append(line)
+    def say(self, text: str, heard_at: float, priority: int = 0) -> Line:
+        line = Line(text, heard_at, priority=priority)
+        # Reports go next at a sentence boundary. A timer pauses the current
+        # sentence, which resumes at its first unplayed sample after the cue.
+        if priority == ALARM and self.lines and self.lines[0].priority < ALARM and not self.paused:
+            self.pause()
+            self.resume()
+        index = len(self.lines)
+        while index and self.lines[index - 1].priority < priority:
+            if priority == REPORT and self.lines[index - 1].began_at is not None:
+                break
+            index -= 1
+        self.lines.insert(index, line)
         self.changed.set()
         return line
 

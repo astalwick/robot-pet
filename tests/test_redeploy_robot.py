@@ -91,7 +91,7 @@ def planned_services(paths: list[str]) -> set[str]:
             want("robot-pi-battery.service")
         elif (
             path == "src/robot_voice3.py"
-            or path.startswith(("src/voice/", "src/voice3/", "config/personality/"))
+            or path.startswith(("src/brain/", "src/voice/", "src/voice3/", "config/personality/"))
             or (path.startswith("config/") and path.endswith("_system_prompt.md"))
         ):
             want("robot-voice.service")
@@ -210,9 +210,9 @@ class TestRedeployRobot(unittest.TestCase):
 
     def test_voice_paths_restart_voice_only(self):
         body = SCRIPT.read_text()
-        for path in ("src/voice/wakeword.py", "src/voice3/ears.py", "src/robot_voice3.py"):
+        for path in ("src/brain/session.py", "src/voice/wakeword.py", "src/voice3/ears.py", "src/robot_voice3.py"):
             self.assertEqual(planned_services([path]), {"robot-voice.service"})
-        for pattern in ("src/voice3/*", "src/robot_voice3.py"):
+        for pattern in ("src/brain/*", "src/voice3/*", "src/robot_voice3.py"):
             self.assertIn(pattern, body)
 
     def test_prompt_files_restart_voice(self):

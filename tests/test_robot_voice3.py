@@ -196,7 +196,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
         async for _frame in frames:
             pass
 
-    async def reply(self, client, model_name, usage, model_input, tool_choice):
+    async def reply(self, client, model_name, usage, model_input, tool_choice, available=None):
         self.model_inputs.append(model_input)
         self.tool_choices.append(tool_choice)
         for piece in self.scripts[len(self.model_inputs) - 1]:
@@ -272,6 +272,28 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
 
 class WakeAndSessionTest(ServiceTest):
+    async def test_split_timer_can_wake_and_speak_without_a_model_call(self):
+        self.service.engine = "plain"
+        await self.armed()
+        self.service.timers.append({"note": "Tea is ready!", "rings_at": time.time()})
+        await until(lambda: self.heard() == ["Tea is ready!"])
+        self.assertFalse(self.model_inputs)
+        self.assertFalse(self.service.timers)
+
+    async def test_split_session_delivers_a_worker_result_on_the_robot_service(self):
+        self.service.engine = "plain"
+        self.scripts = [[call("task", action="start", number=None, request="Inspect the room.", say="")],
+                        [call("finish", status="done", report="A blue ball.")],
+                        [sentence("A blue ball.")], GOODBYE]
+        await self.awake()
+        self.hear("commit", "Inspect the room.")
+        await until(lambda: self.heard() == ["A blue ball."])
+        self.assertIn("Body and active tasks", self.model_inputs[0][-1]["content"])
+        self.assertIn("Inspect the room.", self.model_inputs[1][1]["content"])
+        self.assertIn("task_result", str(self.model_inputs[2]))
+        self.hear("commit", "Bye.")
+        await self.asleep()
+
     async def test_wake_talk_goodbye_and_wake_again(self):
         self.scripts = [[sentence("Ten past four.")], GOODBYE, [sentence("Quarter past.")]]
         await self.awake()

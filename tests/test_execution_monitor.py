@@ -137,7 +137,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_result_promoted_without_consuming_another(self):
         item = self.request()
-        other = Call("1","task_result",{},item.at-1,result={"number": 2})
+        other = Call("1","search_web",{},item.at-1,result={"answer": "Tomorrow"})
         result = Call("2","search_web",{},item.at,result={"answer":"63"})
         self.voice.news = [other, result]
         await self.check()

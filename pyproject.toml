@@ -22,6 +22,7 @@ dependencies = [
     "tqdm; sys_platform == 'linux'",
     "requests; sys_platform == 'linux'",
     "openai",
+    "httpx",
     "pyserial",
     "pyusb",
     "rich",
@@ -43,5 +44,5 @@ dependencies = [
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-packages = ["config", "control", "drivers", "lib", "telemetry", "voice", "voice3"]
+packages = ["brain", "config", "control", "drivers", "lib", "telemetry", "voice", "voice3"]
 py-modules = ["gamepad_teleop", "map_learner", "robot_battery", "robot_brain", "robot_camera", "robot_dashboard", "robot_eyes", "robot_head", "robot_model", "robot_motion", "robot_nav", "robot_pi_battery", "robot_sensors", "robot_telemetry", "robot_vision", "robot_voice3", "robot_web_dashboard"]

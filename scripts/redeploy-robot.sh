@@ -154,7 +154,7 @@ plan_service_restarts() {
         want_restart gamepad-teleop.service
         want_restart robot-pi-battery.service
         ;;
-      src/robot_voice3.py | src/voice/* | src/voice3/* | config/*_system_prompt.md | config/personality/*)
+      src/robot_voice3.py | src/brain/* | src/voice/* | src/voice3/* | config/*_system_prompt.md | config/personality/*)
         want_restart robot-voice.service
         ;;
       src/robot_web_dashboard.py | src/web_dashboard_static/*)

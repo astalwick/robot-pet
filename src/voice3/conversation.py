@@ -38,7 +38,7 @@ from datetime import datetime
 
 from lib.log import setup_logging
 from voice3 import tools, words
-from voice3.mouth import Line
+from voice3.mouth import ALARM, REPORT, Line
 
 log = setup_logging("robot-voice")
 
@@ -57,6 +57,7 @@ STAYED = {"ok": False, "reason": "the person went on talking, so the conversatio
 RUNNING_SAID = "Started, and the person has heard: “{}” It goes on by itself, and you will be told when it finishes."
 STARTED = "[{}] {} started."
 FINISHED = "[{}] {} finished: {}"
+QUEUED = 'Already queued for playback, continues automatically. Do not repeat: "{}"'
 WAITING = 'You stopped speaking there to listen. Not yet said aloud: "{}"'
 TIMER = "[{}] A timer you set has gone off: {}"
 LIMIT = "You have reached the limit of what you may do for this request, and can start nothing more for it. Say in a few words where things stand."
@@ -293,6 +294,8 @@ class Conversation:
         hold = bool(self.person_since or self.waiting_since) and not self.ending
         if self.brain:
             self.brain.settle()
+            if self.mouth.lines and self.mouth.lines[0].priority == ALARM:
+                hold = bool(self.person_since)
         if hold and not self.mouth.paused:
             self.mouth.pause()
         if not hold and self.mouth.paused:
@@ -303,6 +306,14 @@ class Conversation:
         return bool(self.ending) and time.monotonic() > self.leaving_at
 
     # Asking the model
+
+    def announce(self, text):
+        """Speak an already worded cue at its deadline, even while the model is busy."""
+        now = time.monotonic()
+        self.note("timer_due", text=text)
+        line = self.mouth.say(text, now, priority=ALARM)
+        self.log.append(Reply(now, lines=[line]))
+        self.settle()
 
     def look_again(self) -> None:
         """Let go of waits that have run out, ring the timers, and ask the model if there is something it has not seen."""
@@ -320,12 +331,24 @@ class Conversation:
             return
         for timer in [timer for timer in self.timers if timer["rings_at"] <= time.time()]:
             self.timers.remove(timer)
-            # A timer does not take the mouth: its reply waits its turn behind what is being said.
+            if self.brain:
+                self.announce(timer["note"])
+                continue
             self.log.append(Message("developer", TIMER.format(clock(now), timer["note"])))
             self.unseen_at = self.unseen_at or now
         # It is asked once the mouth has said what it had, so all of that shows as said: asked sooner, it says
         # the rest again in new words. Words that take the mouth have stopped it, and so are answered at once.
-        if self.asking or self.person_since or self.mouth.lines and not self.mouth.paused:
+        if self.asking or self.person_since:
+            return
+        # A new question and a finished job can arrive together. Give Luna
+        # both once, so it cannot answer the job here and again from news.
+        if self.brain:
+            for result in self.news:
+                if result.name == "task_result":
+                    self.news.remove(result)
+                    self.ask(self.unseen_at or result.heard_at, priority=result)
+                    return
+        if self.mouth.lines and not self.mouth.paused:
             return
         if self.unseen_at:
             self.ask(self.unseen_at)
@@ -363,7 +386,8 @@ class Conversation:
             tool_choice = "none"
         # A new question gets its own turn. A completed lookup still needs an answer afterwards.
         if priority:
-            self.asked = (None, [priority])
+            self.asked = (self.unseen_at, [priority])
+            self.unseen_at = None
         elif self.brain and self.unseen_at:
             self.asked = (self.unseen_at, [])
             self.unseen_at = None
@@ -374,6 +398,10 @@ class Conversation:
         if self.brain and self.asked[1]:
             if self.asked[1][0].name == "recovery":
                 tool_choice = "none"
+            if self.asked[0]:
+                model_input.append({"role": "developer", "content": "Report the finished job briefly first, then answer the latest words in this same reply."})
+            elif self.asked[1][0].name == "task_result":
+                model_input.append({"role": "developer", "content": "Only report what remains of this job. Other answers in the playback queue continue automatically. If nothing remains, call say_nothing."})
             results = [{call.name: call.result} for call in self.asked[1]]
             model_input.append({"role": "developer", "content": "Address these completed results now unless already answered or cancelled: " + json.dumps(results)})
         letters = [value for item in model_input if item.get("type") != "reasoning" for value in item.values() if isinstance(value, str)]
@@ -397,9 +425,8 @@ class Conversation:
             if state := around and tools.right_now(around):
                 before_check = len(model_input) - self.checking
                 model_input.insert(before_check, {"role": "developer", "content": RIGHT_NOW.format(state)})
-            if self.brain and self.asked[0]:
-                if advice := await self.brain.advice(self.asked[0]):
-                    model_input.append({"role": "developer", "content": advice})
+            if self.brain:
+                model_input.append({"role": "developer", "content": "Body and active tasks: " + json.dumps(self.brain.state())})
             think = self.think if self.asked[0] else self.think_job
             async for piece in think(model_input, tool_choice):
                 match piece:
@@ -440,7 +467,7 @@ class Conversation:
                 self.brain.monitor.replied(reply, self.asked)
             if self.asked[0]:
                 self.brain.answered(self.asked[0])
-            elif self.asked[1] and reply.lines:
+            if self.asked[1] and reply.lines:
                 self.brain.delivering.append((self.asked[1], list(reply.lines)))
         self.error = "The model is not answering." if failed else None
         self.failures = 0
@@ -485,10 +512,15 @@ class Conversation:
 
     def say(self, reply: Reply, text: str) -> Line:
         if self.answering == reply.heard_at:    # the first words of an answer take the place of whatever was being said
-            self.mouth.cut()
+            if self.brain:
+                self.mouth.cut(keep=[line for line in self.mouth.lines if line.priority == ALARM])
+            else:
+                self.mouth.cut()
             self.answering = self.waiting_since = None
             self.settle()
         self.note("sentence", text=text)
+        if self.brain and self.asked[1] and self.asked[1][0].name == "task_result":
+            return self.mouth.say(text, reply.heard_at, priority=REPORT)
         return self.mouth.say(text, reply.heard_at)
 
     def start(self, reply: Reply, call: Call) -> None:
@@ -597,7 +629,8 @@ class Conversation:
                     model_input.append({"role": "user", "content": call.views})
             # Words still in the mouth are not in the log. The model is told of them only for as long as they are there.
             if unsaid := " ".join(filter(None, (line.unsaid().strip() for line in entry.lines))):
-                model_input.append({"role": "developer", "content": WAITING.format(unsaid)})
+                playback = QUEUED if self.brain and not self.mouth.paused else WAITING
+                model_input.append({"role": "developer", "content": playback.format(unsaid)})
         for place in pictures[:-PICTURES_KEPT]:
             views = model_input[place]["content"]
             picture_id = next(picture_id for picture_id, stored in self.pictures.items() if stored is views)
@@ -623,6 +656,12 @@ class Conversation:
         self.events.put_nowait(("folded", cut, notes))
 
     # What the service asks
+
+    def working(self) -> bool:
+        """Keep speaker tracking from taking over the head during a job."""
+        if self.brain:
+            return any(task.status in ("pending", "working") for task in self.brain.tasks)
+        return bool(self.in_flight)
 
     def busy(self) -> bool:
         """Something is being heard, thought or said, or the model is about to be asked."""

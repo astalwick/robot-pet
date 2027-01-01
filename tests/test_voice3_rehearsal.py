@@ -105,12 +105,11 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(mock.patch.dict(os.environ, JEV_API_KEY="unused"))
         verdict = {"owed": ("open", .98), "progress": ("neglected", .99),
                    "work": ("start", .98), "speech": ("quiet", .99)}
-        self.enterContext(mock.patch.object(voice_rehearsal_engine.attention, "judge", return_value=verdict))
+        self.enterContext(mock.patch.object(voice_rehearsal_engine.session.attention, "judge", return_value=verdict))
         self.start(called("move_eyes", left=1, up=0), called("look"),
                    called("finish", status="done", report="Red."), said("Red."))
         self.hear("Bloop, inspect the room.")
         await self.until(self.lines_heard)
-        self.assertIsNone(self.engine.brain.judge)
         self.assertEqual(self.lines_heard(), ["Red."])
         self.assertEqual(len(self.engine.brain.tasks), 1)
         self.assertEqual(self.engine.brain.tasks[0].evidence[0]["action"], "look")
@@ -124,7 +123,7 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
     async def test_description_then_go_in_the_room(self):
         self.rehearsal.variant = "monitor"
         self.enterContext(mock.patch.dict(os.environ, JEV_API_KEY="unused"))
-        self.enterContext(mock.patch.object(voice_rehearsal_engine.attention, "judge", self.match_confirmed_trip))
+        self.enterContext(mock.patch.object(voice_rehearsal_engine.session.attention, "judge", self.match_confirmed_trip))
         self.start(said("Ready."), called("task", say="", action="start", request="Kitchen round trip", number=None),
                    called("finish", status="incomplete", report="No starting position."), said("I need a starting point."))
         description = "Go to the kitchen and back when I say go."

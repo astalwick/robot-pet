@@ -11,15 +11,14 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from brain import attention
 from voice3 import tools, words
 from voice3.conversation import Call, Message
 
 ASSIGN = tools.tool(
     "task", "Give the body physical work, or change an existing task. Use report to attach a reporting instruction without restarting physical work.",
     say=tools.SAY,
-    action={"type": "string", "enum": ["start", "report", "revise", "cancel", "pause", "resume"]},
-    number={"type": ["integer", "null"], "description": "null for new work, otherwise the existing task number."},
+    action={"type": "string", "enum": ["start", "queue", "report", "revise", "cancel", "pause", "resume"]},
+    number={"type": ["integer", "null"], "description": "null to start, otherwise the existing task number. For queue give the job to follow."},
     request={"type": "string", "description": "Full current goal including sequence, constraints and reporting instructions. Empty for cancel/pause."},
 )
 FINISH = tools.tool(
@@ -28,13 +27,26 @@ FINISH = tools.tool(
     report={"type": "string", "description": "What happened, what you found and what remains. Use the person's language."},
 )
 BODY = {"navigate_to", "move", "turn", "drive", "move_head", "look", "wait", "create_place"}
-TALK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] not in BODY | {"stop_moving"}] + [ASSIGN]
-WORK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] in BODY | {
+TIMER = tools.tool(
+    "set_timer", "Schedule a spoken reminder. It will interrupt ordinary speech automatically, even across sessions.",
+    seconds={"type": "number", "description": "Seconds until this cue."},
+    note={"type": "string", "description": "The exact short sentence Bloop should say aloud when due."},
+)
+TALK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] not in BODY | {"stop_moving", "set_timer"}] + [ASSIGN, TIMER]
+WAIT = tools.tool(
+    "wait", "Hold the current position. If asked for a timed cue, supply it here so the timer speaks it at the end of the hold.",
+    seconds={"type": "number", "description": "How long to wait, up to 60 seconds."},
+    cue={"type": ["string", "null"], "description": "Exact brief time-up announcement, or null for a silent wait."},
+)
+WORK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] in (BODY - {"wait"}) | {
     "where_am_i", "check_distances", "check_health", "check_navigation", "inspect_speaker_direction"
-}] + [FINISH]
+}] + [WAIT, FINISH]
 TALK = """You handle the conversation. Answer the newest question immediately. Use task for physical requests.
+Start only when there is no active work. A confirmation of an existing job never starts it again.
+Use queue only for a distinct new errand after an active task. Use its number. Keep existing jobs for follow-ups.
+Set a timer for each requested cue, including intermediate warnings. Its note will be spoken verbatim.
 You alone speak. The body supplies private findings. Give the final report only when the task_result arrives,
-honoring all reporting instructions. Speak only the missing part if interrupted. Do not volunteer a report twice.
+honoring all reporting instructions. Speak only the missing part if interrupted. Do not volunteer a report twice. A timed cue is spoken automatically. Report only remaining findings.
 Preserve the person's goal, don't prescribe how to move. Use task(action=report) whenever they add or change
 how or when to tell them findings, even in the next breath. A promise alone does not update the job.
 Use revise for a changed physical plan, cancel when called off. Report a block honestly at a natural pause.
@@ -66,11 +78,11 @@ class Intention:
 
 
 class Brain:
-    def __init__(self, wheels, think, note, judge=None):
+    def __init__(self, wheels, think, note):
         self.wheels = wheels
         self.think = think
         self.note = note
-        self.judge = judge
+        self.jev_client = None
         self.monitor = None
         self.tasks = []
         self.pictures = {}
@@ -118,7 +130,6 @@ class Brain:
             self.heard[heard_at] = text
             self.attending.add(heard_at)
             self.glanced = False
-            self.quiet = quiet
         elif not self.glanced and "bloop" in text.lower():
             self.glanced = True
             self.observe(self.glance())
@@ -128,27 +139,6 @@ class Brain:
         await asyncio.to_thread(tools.send_voice_command, tools.DEFAULT_EYES_SOCKET, {"cmd": "look 0 -0.4"})
         await asyncio.sleep(1)
         await asyncio.to_thread(tools.send_voice_command, tools.DEFAULT_EYES_SOCKET, {"cmd": "look 0 0"})
-
-    async def advice(self, heard_at):
-        """One bounded second opinion on the utterance Luna is about to answer."""
-        if not self.judge or heard_at not in self.heard:
-            return
-        tasks = self.active()
-        state = {"task": tasks[0].request if tasks else None, "speaking": bool(self.voice.mouth.lines),
-                 "stage": "final", "newest": self.heard[heard_at], "quiet": self.quiet}
-        try:
-            async with asyncio.timeout(0.3):
-                answers = await self.judge(state, attention.QUESTIONS)
-        except TimeoutError:
-            self.note("judgment_failed", reason="deadline")
-            return
-        if not answers:
-            return
-        hints = {key: answers[key][0] for key in attention.SELECTED if key in answers}
-        self.note("advice", words=state["newest"], hints=hints)
-        return ("Fallible second opinion on the latest words. Verify against the conversation. "
-                "report means update reporting only with task(action=report). revise suggests physical changes. "
-                "background suggests an aside. unclear means check who is addressed. " + json.dumps(hints))
 
     def answered(self, heard_at):
         self.heard = {at: text for at, text in self.heard.items() if at > heard_at}
@@ -161,14 +151,32 @@ class Brain:
 
     def update(self, heard_at, action, number, request, say):
         source = heard_at
-        instructions = [text for at, text in self.heard.items() if at <= heard_at] or [request]
-        if action == "start":
+        heard = {at: text for at, text in self.heard.items() if at <= heard_at}
+        instructions = list(heard.values()) or [request]
+        if action in ("start", "queue"):
+            # Luna and the monitor share one admission point. A later "go" can
+            # confirm an active errand, but only an explicit queue can add another.
+            active = self.active()
+            for existing in self.tasks:
+                if existing.heard_at == heard_at or heard_at in existing.sources:
+                    self.note("already_assigned", number=existing.number)
+                    return {"ok": True, "number": existing.number, "status": existing.status}
+            if active and action == "start":
+                self.note("start_declined", number=active[0].number, request=request)
+                return {"ok": False, "reason": "Work already assigned. Keep it, revise it, or queue a distinct errand.",
+                        "tasks": self.state()["tasks"]}
+            if action == "queue" and not any(task.number == number for task in active):
+                return {"ok": False, "reason": "The job to follow has ended. Check the result before starting."}
             task = Intention(len(self.tasks) + 1, request, heard_at, instructions)
+            task.sources.update(heard)
             self.tasks.append(task)
         else:
             task = next((item for item in self.active() if item.number == number), None)
             if not task:
                 return {"ok": False, "reason": "no such active task"}
+            if heard:
+                instructions = [text for at, text in heard.items() if at not in task.sources]
+                task.sources.update(heard)
             task.instructions.extend(instructions)
             if action == "report":
                 if self.monitor:
@@ -192,7 +200,7 @@ class Brain:
 
     def associate(self, task, action, at, words):
         """Link earlier words or add a missing instruction without restarting the job."""
-        if action == "amend":
+        if action == "amend" and at not in task.sources:
             task.instructions.append(words)
         self.monitor.assigned(at, action, task)
 
@@ -235,6 +243,8 @@ class Brain:
             for observer in self.observers:
                 observer.cancel()
             await asyncio.gather(*self.observers, *([self.worker] if self.worker else []), return_exceptions=True)
+            if self.jev_client:
+                await self.jev_client.aclose()
 
     def observe_body(self, around):
         if not around:
@@ -265,7 +275,7 @@ class Brain:
                 self.note("interrupted_result", names=[call.name for call in calls])
                 # A recovery is already the second chance. Keep ordinary results deliverable.
                 voice.news.extend(call for call in calls if call.name != "recovery")
-        if not self.pending or voice.busy():
+        if not self.pending or (self.pending[0][0] is None and voice.busy()):
             return
         task, text = self.pending.pop(0)
         if task is None:
@@ -274,6 +284,9 @@ class Brain:
         else:
             result = {"number": task.number, "goal": task.request, "instructions": task.instructions,
                       "status": task.status, "findings": text}
+            cues = [step["result"]["announced"] for step in task.evidence if isinstance(step.get("result"), dict) and "announced" in step["result"]]
+            if cues:
+                result["already_announced"] = cues
             self.note("task_result", **result)
             self.log.append(Message("developer", "Private task result: " + json.dumps(result)))
             voice.news.append(Call("", "task_result", {}, time.monotonic(), result=result))
@@ -337,6 +350,9 @@ class Brain:
             item["captions"] = [self.pictures[number][0]["text"] for number in item["pictures"]]
         if name == "navigate_to":
             task.since = time.monotonic()
+        if name == "wait" and result.get("ok") and arguments.get("cue") and self.voice:
+            self.voice.announce(arguments["cue"])
+            result["announced"] = arguments["cue"]
         item["result"] = result
         self.note("tool_result", name=name, result=result, number=task.number)
         self.log.append(Message("developer", f"Task {task.number} private progress: {json.dumps(item)}"))
@@ -344,4 +360,4 @@ class Brain:
     def complete(self, task, status, report):
         task.status, task.report = status, report
         self.note("finished", number=task.number, status=status, report=report)
-        self.pending.append((task, report))
+        self.pending.insert(0, (task, report))

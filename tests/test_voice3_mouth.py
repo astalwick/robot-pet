@@ -15,7 +15,7 @@ import numpy
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from voice3.mouth import SAMPLE_RATE, Mouth
+from voice3.mouth import ALARM, REPORT, SAMPLE_RATE, Mouth
 
 ONE = "one two three four"
 TWO = "five six seven eight"
@@ -88,6 +88,18 @@ class MouthTest(unittest.IsolatedAsyncioTestCase):
 
     async def all_said(self):
         await until(lambda: not self.mouth.lines)
+
+    async def test_alarm_pauses_the_current_sentence_and_resumes_its_audio(self):
+        story = self.mouth.say(ONE, 1)
+        await until(self.mouth.sounding)
+        await asyncio.sleep(.04)
+        report = self.mouth.say(TWO, 2, priority=REPORT)
+        self.assertIs(self.mouth.lines[0], story)
+        alarm = self.mouth.say(THREE, 3, priority=ALARM)
+        self.assertEqual(self.mouth.lines, [alarm, story, report])
+        await self.all_said()
+        self.assertEqual([line.said for line in (alarm, story, report)], [THREE, ONE, TWO])
+        self.assertEqual(self.asked_for.count(ONE), 1)
 
     @unittest.skip("its result depends on how fast the machine is")
     async def test_lines_play_in_order_with_nothing_lost_or_doubled_and_no_gap(self):

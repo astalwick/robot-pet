@@ -29,6 +29,7 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
+from brain import session
 from config.voice2 import (
     DEFAULT_CONFIG_PATH,
     Voice2Config,
@@ -160,6 +161,7 @@ class Timeline:
 class RobotVoice3Service:
     def __init__(self, config_path: str, telemetry_socket: str, command_socket: str,
                  motion_socket: str, nav_socket: str) -> None:
+        self.engine = "voice3"
         self.config_path = config_path
         self.telemetry_socket = telemetry_socket
         self.command_socket = command_socket
@@ -333,6 +335,7 @@ class RobotVoice3Service:
         conversation.search = functools.partial(model.search, client, self.config.openai_model, self.usage)
         conversation.summarise = functools.partial(model.summary, client, self.config.openai_model, self.usage)
         self.brief(conversation)
+        brain = session.connect(conversation, self.engine)
         self.conversation = conversation
         if self.config.record_conversations:
             self.recording.start(wake_audio, 0)
@@ -347,11 +350,13 @@ class RobotVoice3Service:
         if wake_audio:
             self.words_at = time.monotonic()
         if self.config.follow_speaker:
-            tasks.append(asyncio.create_task(gaze.follow_speaker(self.direction, lambda: self.words_at, lambda: bool(conversation.in_flight))))
+            tasks.append(asyncio.create_task(gaze.follow_speaker(self.direction, lambda: self.words_at, conversation.working)))
         idle = False
         try:
             if fresh:   # the ears are open by now: the person may be talking already, and this asks the robot where it is
                 self.log.append(await opening(self.timers))
+            if brain:
+                tasks.append(asyncio.create_task(brain.run()))
             tasks.append(asyncio.create_task(conversation.run()))
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
@@ -378,6 +383,8 @@ class RobotVoice3Service:
         _name, _voice_id, prose = lookup_personality(self.config.personality, self.personalities)
         conversation.prompt = f"{model.PROMPT}\n{prose}"
         conversation.max_steps, conversation.max_minutes = self.config.max_steps, self.config.max_minutes
+        if conversation.brain:
+            session.brief(conversation)
 
     def synthesize(self, text: str):
         _name, voice_id, _prose = lookup_personality(self.config.personality, self.personalities)
@@ -417,7 +424,9 @@ class RobotVoice3Service:
             now = time.monotonic()
             if conversation.gone():
                 return "goodbye"
-            if conversation.mouth.lines or conversation.running:
+            brain = conversation.brain
+            working = brain and (brain.pending or conversation.working())
+            if conversation.mouth.lines or conversation.running or working:
                 active_at = now
             elif (not conversation.busy() and now - self.half_heard_at > PERSON_QUIET_SECS
                     and 0 < self.config.session_idle_secs < now - active_at):
@@ -614,6 +623,7 @@ async def end(task: asyncio.Task) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Robot voice assistant service, Voice3.")
+    parser.add_argument("--engine", choices=("voice3", "plain", "monitor"), default="voice3")
     parser.add_argument("--config", default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--telemetry-socket", default=DEFAULT_PUBLISH_SOCKET)
     parser.add_argument("--command-socket", default=DEFAULT_VOICE_COMMAND_SOCKET)
@@ -628,6 +638,7 @@ async def run_service(args: argparse.Namespace) -> None:
         asyncio.get_running_loop().add_signal_handler(signum, stop_event.set)
     service = RobotVoice3Service(args.config, args.telemetry_socket, args.command_socket,
                                  args.motion_intent_socket, args.nav_socket)
+    service.engine = args.engine
     await service.run(stop_event)
 
 

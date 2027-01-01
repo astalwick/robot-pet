@@ -4,13 +4,8 @@ import time
 
 import httpx
 
-from brain import prompts
-
 MODEL = "jev-1.16.0"
 URL = "https://api.typesafe.ai/v1/systemone"
-
-QUESTIONS = prompts.questions(prompts.REVISED)
-SELECTED = ("commitment", "priority")
 
 
 async def judge(client, key, note, state, questions):

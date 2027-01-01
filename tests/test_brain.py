@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, Mock, patch
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "src"))
 
 from brain.mind import Brain
-from voice3.conversation import Call, Conversation
+from voice3.conversation import Call, Conversation, Reply
+from voice3.mouth import ALARM, Mouth
 
 FINISHED = ("call", "finish", {"status": "done", "report": "Blue on the left."}, "end")
 
@@ -40,6 +41,96 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await self.loop_task
 
+    async def test_confirmation_cannot_duplicate_rescued_trip(self):
+        started = self.brain.update(1, "start", None, "Go to the kitchen and back.", "")
+        self.brain.hearing("Okay, go.", False, 2)
+        duplicate = self.brain.update(2, "start", None, "Make the round trip to the kitchen.", "")
+        self.assertFalse(duplicate["ok"])
+        self.assertEqual(len(self.brain.tasks), 1)
+        self.assertEqual(duplicate["tasks"][0]["number"], started["number"])
+        self.brain.answered(2)
+        queued = self.brain.update(3, "queue", started["number"], "Inspect the hall.", "")
+        self.assertEqual(queued["number"], 2)
+
+    async def test_one_request_cannot_launch_twice_after_completion(self):
+        self.brain.update(1, "start", None, "Look left.", "")
+        self.brain.complete(self.brain.tasks[0], "done", "Blue.")
+        self.brain.update(1, "start", None, "Inspect the left side.", "")
+        self.assertEqual(len(self.brain.tasks), 1)
+
+    async def test_timer_speaks_without_waiting_for_model_or_losing_queued_story(self):
+        mouth = Mouth(Mock(), Mock())
+        voice = Conversation(asyncio.Queue(), mouth, self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        story = mouth.say("Then the fox came home.", 1)
+        voice.timers.append({"note": "Ten seconds left!", "rings_at": time.time() - 1})
+        voice.look_again()
+        self.assertIsNone(voice.asking)
+        self.assertEqual(mouth.lines[0].priority, ALARM)
+        self.assertEqual(mouth.lines[0].text, "Ten seconds left!")
+        self.assertIs(mouth.lines[1], story)
+        self.assertFalse(voice.timers)
+
+    async def test_result_overtakes_queued_chatter_and_lookup(self):
+        mouth = Mouth(Mock(), Mock())
+        voice = Conversation(asyncio.Queue(), mouth, self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        story = mouth.say("More story.", 1)
+        voice.log.append(Reply(1, lines=[story]))
+        self.assertIn("Already queued", voice.render()[-1]["content"])
+        lookup = Call("1", "search_web", {}, 1, result={"answer": "Tomorrow"})
+        voice.news.append(lookup)
+        self.brain.update(2, "start", None, "Hold the pose.", "")
+        self.brain.complete(self.brain.tasks[0], "done", "Twenty seconds are up.")
+        self.brain.deliver()
+        self.plan.put_nowait(("sentence", "Time's up."))
+        voice.look_again()
+        await voice.asking
+        self.assertEqual(voice.asked[1][0].name, "task_result")
+        self.assertEqual(voice.news, [lookup])
+        self.assertEqual(mouth.lines[0].text, "Time's up.")
+        self.assertIs(mouth.lines[1], story)
+
+    async def test_new_words_and_a_completed_job_get_one_reply(self):
+        mouth = Mouth(Mock(), Mock())
+        voice = Conversation(asyncio.Queue(), mouth, self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        self.brain.update(1, "start", None, "Find the cone.", "")
+        self.brain.complete(self.brain.tasks[0], "done", "Green cone.")
+        self.brain.deliver()
+        voice.hear("What's nine plus five?", time.monotonic(), False)
+        self.plan.put_nowait(("sentence", "Green cone. Fourteen."))
+        voice.look_again()
+        await voice.asking
+        voice.take(await voice.events.get())
+        self.assertTrue(self.brain.free.is_set())
+        self.assertIsNone(voice.unseen_at)
+        self.assertFalse(voice.news)
+        self.assertEqual([line.text for line in mouth.lines], ["Green cone. Fourteen."])
+
+    async def test_hold_cue_does_not_wait_for_worker_finish(self):
+        mouth = Mouth(Mock(), Mock())
+        voice = Conversation(asyncio.Queue(), mouth, self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        self.brain.update(1, "start", None, "Hold the pose.", "")
+        task = self.brain.tasks[0]
+        await self.brain.act(task, "wait", {"seconds": 20, "cue": "Time's up."})
+        self.assertEqual(mouth.lines[0].text, "Time's up.")
+        self.assertEqual(mouth.lines[0].priority, ALARM)
+        self.brain.complete(task, "done", "Hold complete.")
+        self.brain.deliver()
+        self.assertEqual(voice.news[0].result["already_announced"], ["Time's up."])
+
+    async def test_two_transcript_parts_can_only_add_the_instruction_once(self):
+        self.brain.monitor = Mock()
+        self.brain.update(1, "start", None, "Take the pose.", "")
+        self.brain.hearing("Hold for 20 seconds.", False, 2)
+        self.brain.hearing("I want to see it.", False, 3)
+        self.brain.update(3, "report", 1, "Tell me at the end.", "")
+        task = self.brain.tasks[0]
+        self.brain.associate(task, "amend", 2, "Hold for 20 seconds.")
+        self.assertEqual(task.instructions.count("Hold for 20 seconds."), 1)
+
     async def test_work_without_conversation(self):
         await self.start_job()
         self.plan.put_nowait(FINISHED)
@@ -63,19 +154,6 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.evidence[0]["finding"], "blue")
         self.assertEqual(task.request, "Go to the office")
 
-    async def test_advice_reaches_conversation_before_reply_and_cannot_release_work(self):
-        voice = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
-        self.brain.listen(voice)
-        self.brain.judge = AsyncMock(return_value={"commitment": ("report", .92), "reaction": ("still", .95)})
-        self.brain.hearing("Tell me at the end.", False, 2)
-        advice = await self.brain.advice(2)
-        self.assertIn('"commitment": "report"', advice)
-        self.assertNotIn("reaction", advice)
-        self.assertFalse(self.brain.free.is_set())
-        self.brain.answered(2)
-        self.assertTrue(self.brain.free.is_set())
-        self.assertIsNone(await self.brain.advice(2))
-
     async def test_no_decision_keeps_the_computed_step(self):
         await self.start_job()
         self.brain.hearing("How are you?", False, 2)
@@ -94,7 +172,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.brain.pending), 1)
 
     async def test_session_can_end_while_the_brain_remembers_and_notices(self):
-        first = Conversation(asyncio.Queue(), Mock(), self.brain.wheels, self.think, self.note, [], "")
+        first = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
         self.brain.listen(first)
         await self.start_job()
         job = self.brain.tasks[0]
@@ -103,7 +181,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await self.brain.worker
         self.brain.observe_body({"motor_battery": {"percent_estimate": 23}})
-        later = Conversation(asyncio.Queue(), Mock(), self.brain.wheels, self.think, self.note, [], "")
+        later = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
         self.brain.listen(later)
         self.assertEqual(self.brain.state()["physical"]["battery"], 23)
         self.assertEqual(self.brain.active()[0].status, "paused")
@@ -143,21 +221,13 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         voice.end()
 
     async def test_stop_during_work_also_retires_the_intention(self):
-        voice = Conversation(asyncio.Queue(), Mock(), self.brain.wheels, self.think, self.note, [], "")
+        voice = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
         self.brain.listen(voice)
         await self.start_job()
         voice.hear_partial("Stop!", True)
         self.brain.wheels.halt.assert_called_once()
         self.assertEqual(self.brain.active(), [])
         self.assertFalse(self.brain.pending)
-
-    async def test_judge_timeout_leaves_the_words_for_luna(self):
-        voice = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
-        self.brain.listen(voice)
-        self.brain.judge = AsyncMock(side_effect=TimeoutError)
-        voice.hear("Office instead.", 2, False)
-        self.assertIsNone(await self.brain.advice(2))
-        self.assertIn("Office instead.", voice.log[-1].text)
 
     async def test_reporting_followup_preserves_the_worker_and_exact_words(self):
         await self.start_job()

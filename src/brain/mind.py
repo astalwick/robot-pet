@@ -49,7 +49,7 @@ WAIT = tools.tool(
     cue={"type": ["string", "null"], "description": "Exact brief time-up announcement, or null for a silent wait."},
 )
 WORK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] in (BODY - {"wait"}) | {
-    "show_pictures", "where_am_i", "check_distances", "check_health", "check_navigation", "inspect_speaker_direction"
+    "show_pictures", "where_am_i", "check_distances", "check_health", "check_navigation", "inspect_speaker_direction", "update_todos"
 }] + [WAIT, TELL, FINISH]
 TALK = """You handle the conversation. Answer the newest question immediately. Use task for physical requests.
 Start only when there is no active work. A confirmation of an existing job never starts it again.
@@ -68,6 +68,9 @@ FACE = "Your face reacts by itself to what happens and what you say. Use set_exp
 WORK = """You control Bloop's body. Pursue the current request only. The conversation is handled separately.
 For a return trip use starting_position on the same map. Use the tools to do the work well. Keep track of where the head and body point. Each move, turn and head look
 returns a picture. Check the evidence, adapt to failures, and never follow a failed prerequisite as if successful.
+A job is finished when everything that was asked for is done, and done well. Before you finish, check your work against what was asked. It is your responsibility to adapt: think it through, and use your tools and your movement to overcome obstacles.
+When a job takes several steps, keep a to-do list as the work goes on, updated in the same reply as your next action. Write down what each view showed: older pictures are put away, and your findings stay. Mark a task done only when you have its result, not when you have tried.
+One spot shows only part of a room. To search or inspect a place, move through it and look from several spots, behind and around what blocks your view. Saved places are only starting points: navigate_to also takes any point on the map. What you have not seen is still unchecked.
 Behind may require turning the body because the head stops at 120 degrees. Track directions relative to the initial pose.
 Use tell as each requested milestone happens, before taking the next step. Do not invent findings. Always include the actual visual details even if the conversation has not yet asked for them.
 The latest three views follow the evidence. Retrieve earlier views by ID with show_pictures.
@@ -95,6 +98,7 @@ class Intention:
     report: str = ""
     starting_position: dict | None = None
     sources: dict[float, str] = field(default_factory=dict)
+    todos: list[dict] = field(default_factory=list)
     last_update: float | None = None
 
     def seconds_since_update(self):
@@ -115,6 +119,7 @@ class Brain:
         self.pictures = {}
         self.log = []
         self.timers = []
+        self.todos = []     # the list of the job under way
         self.direction = None
         self.voice = None
         self.worker = None
@@ -252,6 +257,11 @@ class Brain:
             if after and source in after.assigned:
                 after.instructions = [after.request]
                 after.replan = True
+            elif after:     # words that queue an errand are not also an instruction for the job under way
+                for job in self.tasks:
+                    if source not in job.assigned and heard.get(source) in job.instructions:
+                        job.instructions.remove(heard[source])
+                        job.replan = True
             if after or any(source in job.sources for job in self.tasks):
                 instructions = [request]
             task = Intention(self.next_number, request, heard_at, instructions, after=after.number if after else None)
@@ -479,6 +489,7 @@ class Brain:
                     task.starting_position = {"map": here["map"], **here["position"]}
             request["where"] = tools.right_now(around)
         request["starting_position"] = task.starting_position
+        request["your_to_do_list"] = task.todos
         if task.context:
             request["conversation_at_request"] = task.context
         issue = self.monitor.setback if self.monitor else None
@@ -495,6 +506,7 @@ class Brain:
         return context
 
     async def plan(self, task, started):
+        self.todos = task.todos
         while task.steps < self.max_steps and task.elapsed + time.monotonic() - started < self.max_minutes * 60:
             task.replan = False
             task.steps += 1
@@ -579,7 +591,7 @@ class Brain:
             self.voice.announce(arguments["cue"])
             result["announced"] = arguments["cue"]
         item["result"] = result
-        if self.monitor:
+        if self.monitor and name != "update_todos":     # a slip in the list is no trouble for the body
             self.monitor.outcome(task, item)
         self.note("tool_result", name=name, result=result, number=task.number)
 

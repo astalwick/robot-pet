@@ -152,6 +152,68 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.brain.answered(2)
         self.assertTrue(self.brain.free.is_set())
 
+    async def test_a_held_finish_is_planned_again_when_the_person_says_to_keep_going(self):
+        """Luna said "I'm continuing the search", and the finish decided before those words went through."""
+        self.judge.return_value = {"dispatch": ("change", .85)}
+        seen = []
+
+        async def think(context, choice):
+            seen.append(json.loads(context[1]["content"])["instructions"])
+            if len(seen) == 1:
+                self.voice.hear("There is no obstacle, keep going.", 2, False)
+                yield "call", "finish", {"status": "incomplete", "report": "Blocked."}
+            else:
+                yield "call", "finish", {"status": "done", "report": "Found it."}
+
+        self.brain.think = think
+        self.brain.update(1, "start", None, "Find the vacuum", "")
+        job = self.brain.job(1)
+        job.status = "working"
+        planning = asyncio.create_task(self.brain.plan(job, time.monotonic()))
+        while not self.brain.observers:
+            await asyncio.sleep(0)
+        await asyncio.gather(*self.brain.observers)
+        self.assertEqual(job.status, "working")
+        self.brain.answered(2)
+        await planning
+        self.assertEqual(seen, [["Find the vacuum"], ["Find the vacuum", "There is no obstacle, keep going."]])
+        self.assertEqual(job.report, "Found it.")
+
+    async def test_each_job_keeps_its_own_to_do_list_and_sees_it_at_every_step(self):
+        seen = []
+
+        async def think(context, choice):
+            seen.append(json.loads(context[1]["content"])["your_to_do_list"])
+            if len(seen) == 1:
+                yield "call", "update_todos", {"changes": [
+                    {"id": None, "task": "behind the sofa", "status": "pending", "finding": "Only the left side seen."}]}
+                yield "call", "update_todos", {"changes": [{"id": 9, "task": None, "status": "done", "finding": None}]}
+            else:
+                yield "call", "finish", {"status": "done", "report": "Looked."}
+
+        self.brain.think = think
+        for number, request in ((1, "Find the vacuum"), (2, "Look at the plants")):
+            self.brain.update(number, "start", None, request, "")
+            job = self.brain.job(number)
+            job.status = "working"
+            await self.brain.plan(job, time.monotonic())
+        kept = [{"id": 1, "task": "behind the sofa", "status": "pending", "findings": ["Only the left side seen."]}]
+        self.assertEqual(seen, [[], kept, []])
+        self.assertIsNone(self.monitor.setback)     # a wrong number on the list is not a blocked body
+
+    async def test_words_that_queue_an_errand_are_not_also_done_by_the_job_under_way(self):
+        self.judge.return_value = {"dispatch": ("change", .76)}
+        self.brain.update(1, "start", None, "Find the vacuum", "")
+        job = self.brain.job(1)
+        job.status = "working"
+        self.voice.hear("When you're done, go to the kitchen.", 2, False)
+        await asyncio.gather(*self.brain.observers)
+        self.assertEqual(len(job.instructions), 2)
+        self.brain.update(2, "queue", 1, "Go to the kitchen", "")
+        self.assertEqual(job.instructions, ["Find the vacuum"])
+        self.assertEqual(self.brain.job(2).instructions, ["Go to the kitchen"])
+        self.assertIs(self.monitor.open[2].job, self.brain.job(2))
+
     async def test_released_worker_acts_before_the_conversation_ends(self):
         self.brain.update(1, "start", None, "Inspect hall", "")
         job = self.brain.tasks[0]

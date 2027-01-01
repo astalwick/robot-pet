@@ -189,6 +189,11 @@ class Monitor:
             if job.status != "working" or job.request != goal:
                 return
             self.note("dispatch", number=job.number, action=action, confidence=confidence, partial=at is None)
+            if action == "change" and at and not any(at in task.sources for task in self.brain.tasks):
+                # Even if Luna only answers, the job must see these words before it acts or finishes.
+                job.instructions.append(text)
+                job.sources[at] = text
+                job.replan = True
             if action == "continue":
                 self.brain.attending.discard(at)
                 self.brain.settle()

@@ -1,12 +1,13 @@
 """Independent execution, playback, late decisions and lifecycle. No providers."""
 import asyncio
+import json
 import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from brain.mind import Brain
 from brain.monitor import Monitor
-from voice3.conversation import Call, Conversation, Reply
+from voice3.conversation import Call, Conversation, Message, Reply
 
 ANSWER = dict(owed=("open", .97), progress=("neglected", .95), work=("leave", 1), speech=("answer", .96))
 START = dict(ANSWER, work=("start", .98), speech=("quiet", 1))
@@ -193,7 +194,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(self.monitor.open), [job.at])
         self.assertEqual(job.job.request, "Office only")
         self.assertFalse(self.voice.news)
-        self.assertEqual(len(self.monitor.context), 4)
+        self.assertEqual(job.job.sources[job.at], "Inspect both rooms")
 
     async def judge_progress(self, state, questions):
         return WAIT if state["job"] else DONE
@@ -292,6 +293,92 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*self.brain.observers)
         self.assertFalse(self.brain.tasks)
         self.assertFalse(item.start_pending)
+
+    async def test_conversation_is_eight_messages_of_playback_and_tool_context(self):
+        for number in range(9):
+            self.voice.log.append(Message("user", f"Turn {number}"))
+        line = Mock(text="A red square.", over=True)
+        line.sounded.return_value = "A red"
+        call = Call("", "look", {"say": "A red square."}, 1)
+        self.voice.log.append(Reply(1, lines=[line], calls=[call], thoughts=[{"private": "unused"}]))
+        self.request()
+        await self.check()
+        context = self.judge.await_args.args[0]["context"]
+        self.assertEqual(len(context), 8)
+        self.assertEqual(context[0], {"person": "Turn 2"})
+        self.assertEqual(context[-1]["bloop"], "A red")
+        self.assertNotIn("square", str(context))
+        self.assertNotIn("private", str(context))
+        self.assertFalse(call.shown_running)
+
+    async def test_go_links_the_description_instead_of_starting_a_second_trip(self):
+        description = self.request("Go to the kitchen, look left and come back.")
+        self.brain.free.clear()
+        self.judge.return_value = START
+        await self.check()
+        self.assertTrue(description.start_pending)
+        go = self.request("Okay, go.")
+        self.brain.hearing(go.words, False, go.at)
+        self.brain.update(go.at, "start", None, "Kitchen round trip with left inspection", "")
+        self.brain.answered(go.at)
+        self.monitor.judge = self.link_trip
+        await self.check()
+        self.assertEqual(list(self.monitor.open), [go.at])
+        self.assertEqual(go.job.sources, {description.at: description.words, go.at: "Okay, go."})
+        self.assertEqual(go.job.instructions, ["Okay, go."])
+        self.brain.complete(go.job, "incomplete", "Blue box. Starting point unknown.")
+        await self.check()
+        self.assertEqual(len(self.brain.tasks), 1)
+        self.assertEqual(go.job.report, "Blue box. Starting point unknown.")
+
+    async def link_trip(self, state, questions):
+        if state["owner"]:
+            return WAIT
+        self.assertEqual(state["commitments"][0]["goal"], "Kitchen round trip with left inspection")
+        self.assertIn("link_1", questions["work"]["criteria"])
+        self.assertNotIn("start", questions["work"]["criteria"])
+        return dict(WAIT, work=("link_1", .97))
+
+    async def test_finished_job_visible_to_unrelated_request(self):
+        job = self.request("Look left.")
+        self.brain.update(job.at, "start", None, job.words, "")
+        self.brain.complete(job.job, "done", "Blue box.")
+        self.request("What's the time?")
+        self.judge.return_value = DONE
+        await self.check()
+        state, questions = self.judge.await_args.args
+        self.assertEqual(state["commitments"][0]["findings"], "Blue box.")
+        self.assertNotIn("amend_1", questions["work"]["criteria"])
+
+    async def inspect_boxes(self, context, choice):
+        instructions = json.loads(context[1]["content"])["instructions"]
+        if "Check the right box too." not in instructions:
+            self.request("Check the right box too.")
+            await self.check()
+            yield "call", "finish", {"status": "done", "report": "Left only."}
+        else:
+            yield "call", "finish", {"status": "done", "report": "Left blue, right red."}
+
+    async def add_box(self, state, questions):
+        if state["owner"]:
+            return WAIT
+        self.assertIn("amend_1", questions["work"]["criteria"])
+        return dict(WAIT, work=("amend_1", .96))
+
+    async def test_add_instruction_before_worker_finishes_without_losing_evidence(self):
+        item = self.request("Inspect the left box.")
+        self.brain.update(item.at, "start", None, item.words, "")
+        item.job.status = "working"
+        item.job.evidence.append({"finding": "Left blue."})
+        self.monitor.judge = self.add_box
+        self.brain.think = self.inspect_boxes
+        await self.brain.pursue(item.job)
+        self.assertEqual(item.job.report, "Left blue, right red.")
+        self.assertEqual(item.job.steps, 2)
+        self.assertEqual(item.job.instructions, [item.words, "Check the right box too."])
+        self.assertEqual(item.job.evidence, [{"finding": "Left blue."}])
+        self.assertEqual(len(self.brain.tasks), 1)
+        self.assertEqual(list(self.monitor.open), [item.at])
 
     async def test_cancel_while_checking_retires_job(self):
         self.gate = asyncio.Event()

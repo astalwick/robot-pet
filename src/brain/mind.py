@@ -61,6 +61,7 @@ class Intention:
     steps: int = 0
     since: float = field(default_factory=time.monotonic)
     report: str = ""
+    sources: dict[float, str] = field(default_factory=dict)
 
 
 class Brain:
@@ -188,6 +189,12 @@ class Brain:
         self.note("intention", number=task.number, action=action, request=task.request)
         return {"ok": True, "number": task.number, "status": task.status}
 
+    def associate(self, task, action, at, words):
+        """Link earlier words or add a missing instruction without restarting the job."""
+        if action == "amend":
+            task.instructions.append(words)
+        self.monitor.assigned(at, action, task)
+
     def suspend(self, status):
         if self.worker:
             self.worker.cancel()
@@ -231,6 +238,8 @@ class Brain:
     def observe_body(self, around):
         if not around:
             return
+        if self.monitor:
+            self.monitor.where = tools.right_now(around)
         battery = around.get("motor_battery", {})
         current = {"battery": battery.get("percent_estimate"), "block": around.get("drive_status", {}).get("safety_reason")}
         old, self.physical = self.physical, current
@@ -296,6 +305,11 @@ class Brain:
             if not self.free.is_set():
                 self.note("held", number=task.number)
                 await self.free.wait()
+            # An added instruction can arrive while Terra is thinking. Keep completed
+            # actions, but don't dispatch a plan (even finish) that never saw it.
+            if self.monitor and task.instructions != request["instructions"]:
+                self.note("plan_outdated", number=task.number)
+                continue
             if not calls:
                 break
             if len(calls) == 1 and calls[0][0] == "finish":

@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from voice3.conversation import Call
+from voice3.conversation import Call, Message
 
 if TYPE_CHECKING:
     from brain.mind import Intention
@@ -26,8 +26,8 @@ QUESTIONS = {
     },
     "work": {
         "type": "choice",
-        "instructions": "Does the request itself explicitly ask Bloop to use its body? Check request, not neighboring turns in context. Later words can cancel or change it. Only a job can use the camera, move the head, dance or drive. Eyes and expressions are decorative. Looking is physical even when stationary, even if the goal is to answer or tell a story. A claim of inability does not count as trying. No travel without permission.",
-        "criteria": {"start": "Outstanding direct request for physical action or inspection with no job",
+        "instructions": "Does the request itself explicitly ask Bloop to use its body? Read the conversation and all commitments. One job can cover several messages, including an earlier request confirmed later. Link work already accounted for, even if incomplete. Add an omitted follow-up only to the matching active job. Respect prerequisites like waiting for confirmation. Never reinstate a cancelled or replaced instruction. Only a job can use the camera, move the head, dance or drive. Eyes and expressions are decorative. Looking is physical even when stationary, even if the goal is to answer or tell a story. A claim of inability does not count as trying. No travel without permission.",
+        "criteria": {"start": "Distinct outstanding physical request unrelated to any existing or recent commitment",
                      "replan": "Working job is stuck and needs another approach",
                      "leave": "Neither. Includes conversation, timers, lookup, ambiguous, withdrawn, satisfied or progressing"},
     },
@@ -78,32 +78,36 @@ class Monitor:
         self.observe_only = observe_only
         self.note = brain.note
         self.open = {}
-        self.context = []
+        self.latest = None
+        self.where = ""
         self.hold = False
 
     def hear(self, at, words, quiet):
-        self.context = [*self.context[-3:], words]
+        self.latest = at
         self.open[at] = Request(at, words, quiet, due=time.monotonic() + 4)
         self.hold = False
 
     def clear(self):
         self.open.clear()
-        self.context = []
+        self.latest = None
         self.hold = False
 
     def assigned(self, at, action, task):
         # A follow-up updates the original job. Only one check owns its progress.
+        source = self.open.get(at)
+        if source:
+            task.sources.setdefault(at, source.words)
         old = next((item for item in self.open.values() if item.job is task), None)
         if old:
             if action in ("cancel", "pause"):
                 del self.open[old.at]
             else:
-                old.reconsider = False
+                old.start_pending = old.reconsider = False
                 old.speech = ""
                 old.checked = None
                 old.due = time.monotonic()
                 old.checks = 0
-                if action == "revise":
+                if action in ("revise", "amend"):
                     old.replanned = old.spoke = old.updated = False
             if at != old.at:
                 self.open.pop(at, None)
@@ -130,7 +134,12 @@ class Monitor:
 
     def snapshot(self, item):
         job = item.job
-        return dict(request=item.words, quiet=item.quiet, context=self.context,
+        active = self.brain.active()
+        finished = [task for task in self.brain.tasks if task not in active][-3:]
+        return dict(request=job.request if job else item.words, quiet=item.quiet, latest=self.latest,
+                    commitments=[(task.number, task.status, len(task.instructions), len(task.sources))
+                                 for task in active + finished],
+                    owner=job.number if job else None,
                     heard=[line.sounded() for line in item.lines if line.over and line.sounded()][-6:],
                     also_heard=[line.sounded() for line in item.elsewhere if line.over and line.sounded()],
                     interrupted=any(line.over and line.sounded() != line.text for line in item.lines),
@@ -141,7 +150,30 @@ class Monitor:
                     instructions=list(job.instructions) if job else [],
                     findings=job.report if job else "",
                     recent=copy.deepcopy(job.evidence[-4:]) if job else [],
-                    tools=[{call.name: {"arguments": call.arguments, "result": call.result}} for call in item.calls[-4:]])
+                    tools=[self.tool_record(call) for call in item.calls[-4:]])
+
+    @staticmethod
+    def tool_record(call):
+        # Only playback can establish that the tool's proposed "say" was heard.
+        arguments = {key: value for key, value in call.arguments.items() if key != "say"}
+        return {call.name: {"arguments": arguments, "result": call.result}}
+
+    def conversation(self):
+        # Read the same log as Luna. Keep tools with their reply and count only
+        # human/robot messages, so a burst of telemetry cannot hide the request.
+        messages = []
+        for entry in reversed(self.brain.log):
+            if isinstance(entry, Message):
+                if entry.role == "user":
+                    messages.append({"person": entry.text})
+            else:
+                heard = " ".join(filter(None, (line.sounded() for line in entry.lines)))
+                calls = [self.tool_record(call) for call in entry.calls]
+                if heard or calls:
+                    messages.append({"bloop": heard, "tools": calls})
+            if len(messages) == 8:
+                break
+        return messages[::-1]
 
     def tick(self):
         """Called on the existing body tick. No model call blocks this loop."""
@@ -180,7 +212,37 @@ class Monitor:
 
     async def check(self, item, state, now):
         try:
-            answers = await self.judge(dict(state, age=round(now - item.at, 2)), QUESTIONS)
+            voice = self.brain.voice
+            choices = QUESTIONS["work"]["criteria"].copy()
+            commitments = []
+            for number, *_ in state["commitments"]:
+                task = self.brain.tasks[number - 1]
+                commitments.append(dict(number=number, goal=task.request, status=task.status,
+                                        sources=[task.sources[at] for at in sorted(task.sources)],
+                                        instructions=list(task.instructions), findings=task.report,
+                                        recent=copy.deepcopy(task.evidence[-4:])))
+                if not item.job:
+                    choices[f"link_{number}"] = f"Job {number} already covers this request. Do not repeat it."
+                    if task.status in ("pending", "working") and item.at > task.heard_at:
+                        choices[f"amend_{number}"] = f"Add this explicit missing instruction to job {number} without replacing its goal"
+            if item.job:
+                del choices["start"]
+            elif any(task.heard_at > item.at for task in self.brain.tasks):
+                # An intervening assignment invalidates a generic start. Require a
+                # fresh decision that these really are two different errands.
+                del choices["start"]
+                choices["separate"] = "Start a DIFFERENT physical job, unrelated to what was already assigned"
+            questions = dict(QUESTIONS, work=dict(QUESTIONS["work"], criteria=choices))
+            context = dict(state, age=round(now - item.at, 2), context=self.conversation(),
+                           commitments=commitments, body=self.brain.physical, where=self.where,
+                           thinking=bool(voice.asking), speaking=bool(voice.mouth.lines),
+                           running=[self.tool_record(call) for call in voice.running], todos=copy.deepcopy(voice.todos))
+            del context["latest"]
+            if any(job["number"] == state["owner"] for job in commitments):
+                # The owner is already included in commitments.
+                for key in ("recent", "instructions", "findings"):
+                    del context[key]
+            answers = await self.judge(context, questions)
         finally:
             item.checking = False
         if self.open.get(item.at) is not item or state != self.snapshot(item) or self.hold:
@@ -210,8 +272,19 @@ class Monitor:
         if self.observe_only or voice.person_since or item.at in self.brain.attending:
             self.note("monitor_declined", request=item.words, reason="shadow" if self.observe_only else "conversation active")
             return
+        if work not in choices:
+            self.note("monitor_declined", request=item.words, reason="unavailable action")
+            return
+        if work.startswith(("link_", "amend_")):
+            if certainty < .85:
+                self.note("monitor_declined", request=item.words, reason="uncertain commitment")
+                return
+            action, number = work.split("_")
+            self.note("monitor_action", action=action, request=item.words, number=int(number))
+            self.brain.associate(self.brain.tasks[int(number) - 1], action, item.at, item.words)
+            return
         running = any(c in voice.running for c in item.calls)
-        if work == "start":
+        if work in ("start", "separate"):
             # An answer can require physical work. Don't ask Luna to explain a missing attempt.
             if job or running:
                 self.note("monitor_declined", request=item.words, reason="already assigned")
@@ -280,7 +353,8 @@ class Monitor:
                       "delay": "Give a brief update on the ongoing work without claiming completion.",
                       "explain": "Explain the obstacle and what remains, briefly and truthfully.",
                       "clarify": "Ask one short clarification about what is missing."}
-        result = {"request": item.words, "already_heard": item.checked["heard"] + item.checked["also_heard"],
+        result = {"request": item.checked["request"], "instructions": item.checked["instructions"],
+                  "already_heard": item.checked["heard"] + item.checked["also_heard"],
                   "evidence": item.checked["recent"], "findings": item.checked["findings"],
                   "results": item.checked["tools"], "now": directions[item.speech]}
         self.note("monitor_action", action=item.speech, request=item.words)

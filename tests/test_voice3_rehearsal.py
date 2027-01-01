@@ -115,6 +115,32 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.engine.brain.tasks), 1)
         self.assertEqual(self.engine.brain.tasks[0].evidence[0]["action"], "look")
 
+    async def match_confirmed_trip(self, client, key, note, state, questions):
+        # The original description becomes identifiable once Luna delegates the confirmation.
+        work = "leave"
+        if state["request"].startswith("Go to the kitchen") and "link_1" in questions["work"]["criteria"]:
+            work = "link_1"
+        return {"owed": ("open", 1), "work": (work, .98), "speech": ("quiet", 1), "progress": ("wait", 1)}
+
+    async def test_description_then_go_in_the_room(self):
+        self.rehearsal.variant = "monitor"
+        self.enterContext(mock.patch.dict(os.environ, JEV_API_KEY="unused"))
+        self.enterContext(mock.patch.object(voice_rehearsal_engine.attention, "judge", self.match_confirmed_trip))
+        self.start(said("Ready."), called("task", say="", action="start", request="Kitchen round trip", number=None),
+                   called("finish", status="incomplete", report="No starting position."), said("I need a starting point."))
+        description = "Go to the kitchen and back when I say go."
+        self.hear(description)
+        await self.until(self.lines_heard)
+        self.hear("Okay, go.")
+        await self.until(lambda: len(self.lines_heard()) == 2)
+        brain = self.engine.brain
+        await self.until(lambda: len(brain.tasks[0].sources) == 2)
+        self.assertEqual(len(brain.tasks), 1)
+        task = brain.tasks[0]
+        self.assertEqual([task.sources[at] for at in sorted(task.sources)], [description, "Okay, go."])
+        self.assertEqual(task.status, "incomplete")
+        self.assertEqual(task.instructions, ["Okay, go."])
+
     async def test_plain_runs_separate_conversation_and_work_models(self):
         self.rehearsal.variant = "plain"
         self.start(called("task", say="", action="start", request="Inspect", number=None),

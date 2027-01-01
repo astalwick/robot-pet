@@ -41,6 +41,58 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await self.loop_task
 
+    async def test_cancel_and_replace_in_one_turn(self):
+        self.brain.hearing("Go to the kitchen.", False, 1)
+        self.brain.update(1, "start", None, "Go to the kitchen.", "")
+        self.brain.answered(1)
+        self.brain.hearing("Forget the kitchen, inspect the hall.", False, 2)
+        self.brain.update(2, "cancel", 1, "", "")
+        result = self.brain.update(2, "start", None, "Inspect the hall.", "")
+        self.brain.answered(2)
+        self.assertEqual(result["number"], 2)
+        first, second = self.brain.tasks
+        self.assertEqual((first.status, second.status), ("cancelled", "pending"))
+        self.assertEqual(second.instructions, ["Inspect the hall."])
+
+    async def test_same_turn_queue_and_replay(self):
+        self.brain.hearing("Inspect the kitchen, then the hall.", False, 1)
+        for _ in range(2):
+            first = self.brain.update(1, "start", None, "Inspect the kitchen.", "")
+            second = self.brain.update(1, "queue", first["number"], "Inspect the hall.", "")
+            self.assertEqual((first["number"], second["number"]), (1, 2))
+        self.brain.answered(1)
+        self.assertEqual([job.request for job in self.brain.tasks],
+                         ["Inspect the kitchen.", "Inspect the hall."])
+        self.assertEqual(self.brain.tasks[1].instructions, ["Inspect the hall."])
+
+    async def test_paused_job_does_not_own_the_body(self):
+        self.brain.update(1, "start", None, "Check kitchen", "")
+        self.brain.update(2, "pause", 1, "", "")
+        result = self.brain.update(3, "start", None, "Inspect hall", "")
+        self.assertTrue(result["ok"])
+        self.assertFalse(self.brain.update(4, "resume", 1, "", "")["ok"])
+        self.assertEqual([job.status for job in self.brain.tasks], ["paused", "pending"])
+
+    async def test_cancel_running_job_and_replace_in_one_reply(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[]), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        await self.start_job()
+        self.brain.wheels.busy.return_value = True
+        self.brain.hearing("Cancel that and go to the hall", False, 2)
+        reply = Reply(2)
+        for action, number, request in [("cancel", 1, ""), ("start", None, "Inspect hall")]:
+            voice.start(reply, Call(action, "task", dict(action=action, number=number, request=request, say=""), 2))
+        self.assertEqual([call.result["number"] for call in reply.calls], [1, 2])
+        self.brain.wheels.halt.assert_called_once()
+        with self.assertRaises(asyncio.CancelledError):
+            await self.brain.worker
+        self.brain.answered(2)
+        self.plan.put_nowait(("call", "move", {"distance_meters": 1}))
+        self.plan.put_nowait(FINISHED)
+        await asyncio.wait_for(self.waiting.wait(), 2)
+        await self.brain.worker
+        self.assertGreater(self.act.await_args.args[1], self.brain.wheels.halt.call_args.args[0])
+
     async def test_confirmation_cannot_duplicate_rescued_trip(self):
         started = self.brain.update(1, "start", None, "Go to the kitchen and back.", "")
         self.brain.hearing("Okay, go.", False, 2)

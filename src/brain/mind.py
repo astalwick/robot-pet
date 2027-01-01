@@ -62,7 +62,7 @@ All task pictures follow the evidence in order. Call only independent tools toge
 You are handed the current request and all attempts, including those before revisions. Do not repeat completed work."""
 
 
-@dataclass
+@dataclass(eq=False)
 class Intention:
     number: int
     request: str
@@ -72,6 +72,10 @@ class Intention:
     evidence: list = field(default_factory=list)
     steps: int = 0
     since: float = field(default_factory=time.monotonic)
+    assigned: tuple = ()
+    after: int | None = None
+    replan: bool = False
+    dispatched_at: float = 0
     report: str = ""
     starting_position: dict | None = None
     sources: dict[float, str] = field(default_factory=dict)
@@ -111,6 +115,10 @@ class Brain:
 
     def active(self):
         return [task for task in self.tasks if task.status in ("pending", "working", "paused")]
+
+    def occupied(self):
+        return any(task.status == "working" or task.status == "pending" and not task.after
+                   for task in self.tasks)
 
     def state(self):
         return {"physical": self.physical, "tasks": [
@@ -154,30 +162,45 @@ class Brain:
         heard = {at: text for at, text in self.heard.items() if at <= heard_at}
         instructions = list(heard.values()) or [request]
         if action in ("start", "queue"):
-            # Luna and the monitor share one admission point. A later "go" can
-            # confirm an active errand, but only an explicit queue can add another.
-            active = self.active()
-            for existing in self.tasks:
-                if existing.heard_at == heard_at or heard_at in existing.sources:
-                    self.note("already_assigned", number=existing.number)
-                    return {"ok": True, "number": existing.number, "status": existing.status}
-            if active and action == "start":
-                self.note("start_declined", number=active[0].number, request=request)
+            after = None
+            if action == "queue":
+                after = next((job for job in self.tasks if job.number == number), None)
+                if not after:
+                    return {"ok": False, "reason": "Specify the job to follow."}
+            # The same words can start one errand and queue another. Later
+            # instructions (especially cancellation) don't claim a start.
+            for job in self.tasks:
+                if heard_at in job.assigned and job.after == (after.number if after else None):
+                    if after and job.request != request:
+                        return {"ok": False, "reason": "Already queued. Specify the last job to follow."}
+                    self.note("already_assigned", number=job.number)
+                    return {"ok": True, "number": job.number, "status": job.status}
+            if not after and self.occupied():
+                self.note("start_declined", request=request)
                 return {"ok": False, "reason": "Work already assigned. Keep it, revise it, or queue a distinct errand.",
                         "tasks": self.state()["tasks"]}
-            if action == "queue" and not any(task.number == number for task in active):
+            if after and after not in self.active():
                 return {"ok": False, "reason": "The job to follow has ended. Check the result before starting."}
-            task = Intention(len(self.tasks) + 1, request, heard_at, instructions)
+            if after and source in after.assigned:
+                after.instructions = [after.request]
+                after.replan = True
+            if after or any(source in job.sources for job in self.tasks):
+                instructions = [request]
+            task = Intention(len(self.tasks) + 1, request, heard_at, instructions, after=after.number if after else None)
+            task.assigned = tuple(heard) if source in heard and not after else (source,)
             task.sources.update(heard)
             self.tasks.append(task)
         else:
             task = next((item for item in self.active() if item.number == number), None)
             if not task:
                 return {"ok": False, "reason": "no such active task"}
+            if task.status == "paused" and action in ("resume", "revise") and self.occupied():
+                return {"ok": False, "reason": "Another job is using the body."}
             if heard:
                 instructions = [text for at, text in heard.items() if at not in task.sources]
                 task.sources.update(heard)
-            task.instructions.extend(instructions)
+            if action in ("report", "revise"):
+                task.instructions.extend(instructions)
             if action == "report":
                 if self.monitor:
                     self.monitor.assigned(source, action, task)
@@ -202,6 +225,7 @@ class Brain:
         """Link earlier words or add a missing instruction without restarting the job."""
         if action == "amend" and at not in task.sources:
             task.instructions.append(words)
+            task.replan = True
         self.monitor.assigned(at, action, task)
 
     def suspend(self, status):
@@ -232,6 +256,7 @@ class Brain:
                     task = next((task for task in self.tasks if task.status == "pending"), None)
                     if task:
                         task.status = "working"
+                        task.dispatched_at = time.monotonic()
                         self.worker = asyncio.create_task(self.pursue(task))
                 if self.monitor:
                     self.monitor.tick()
@@ -294,6 +319,7 @@ class Brain:
     async def pursue(self, task):
         """One planner follows a request across exchanges. A revision cancels this coroutine, preserving its evidence."""
         while task.steps < self.max_steps and time.monotonic() - task.since < self.max_minutes * 60:
+            task.replan = False
             task.steps += 1
             self.note("plan", number=task.number, step=task.steps)
             request = {"goal": task.request, "instructions": list(task.instructions), "evidence": task.evidence, "body": self.physical}
@@ -321,7 +347,7 @@ class Brain:
                 await self.free.wait()
             # An added instruction can arrive while Terra is thinking. Keep completed
             # actions, but don't dispatch a plan (even finish) that never saw it.
-            if self.monitor and task.instructions != request["instructions"]:
+            if task.replan:
                 self.note("plan_outdated", number=task.number)
                 continue
             if not calls:
@@ -338,7 +364,7 @@ class Brain:
         item = {"action": name, "arguments": arguments}
         task.evidence.append(item)
         try:
-            result = await tools.run(self, task.heard_at, name, arguments)
+            result = await tools.run(self, task.dispatched_at or task.heard_at, name, arguments)
         except asyncio.CancelledError:
             item["result"] = "interrupted"
             raise

@@ -110,7 +110,7 @@ class Monitor:
                 old.checks = 0
                 if action in ("revise", "amend"):
                     old.spoke = old.updated = False
-            if at != old.at:
+            if at != old.at and action not in ("cancel", "pause"):
                 self.open.pop(at, None)
         elif at in self.open and action not in ("cancel", "pause"):
             self.open[at].job = task
@@ -319,7 +319,7 @@ class Monitor:
             item.speech = speech
 
     def can_start(self):
-        return self.brain.free.is_set() and not self.brain.active() and not self.brain.voice.asking
+        return self.brain.free.is_set() and not self.brain.occupied() and not self.brain.voice.asking
 
     def start(self, item):
         item.start_pending = False

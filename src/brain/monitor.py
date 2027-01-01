@@ -13,29 +13,32 @@ if TYPE_CHECKING:
 QUESTIONS = {
     "owed": {
         "type": "choice",
-        "instructions": "What does Bloop still owe for THIS request? Ignore other conversations in the room. Use actual playback, not promises. Consider later corrections.",
-        "criteria": {"work": "Physical work", "answer": "An answer or findings", "both": "Both",
-                     "done": "Satisfied", "none": "Withdrawn, listening noise or addressed elsewhere", "unclear": "Unknown"},
+        "instructions": "Is THIS request still open? Consider later words in context, corrections, and actual playback in heard and also_heard. A promise or an excuse about missing capabilities doesn't fulfill a request.",
+        "criteria": {"open": "Still outstanding", "done": "Satisfied", "withdrawn": "Cancelled or put on hold",
+                     "superseded": "Replaced by another instruction", "none": "Aside, noise or no obligation"},
     },
     "progress": {
         "type": "choice",
-        "instructions": "Is the request being served? Eyes express but cannot inspect. The body can inspect with a camera. Trip acceptance does not establish arrival.",
-        "criteria": {"useful": "Advancing the objective", "wait": "Legitimate wait", "missing": "No capable action was taken, even if the assistant made excuses",
-                     "repeat": "Unproductive repetition", "blocked": "Real tool failure preventing progress", "unclear": "Unknown"},
-    },
-    "speech": {
-        "type": "choice",
-        "instructions": "What needs a separate speaking turn at the next opening? Respect requests for quiet and other people's talk. Never repeat what was heard. Give a material obstacle priority over waiting for a final report.",
-        "criteria": {"answer": "Answer a dropped question or deliver available missing findings",
-                     "explain": "Tell the person about a material obstacle", "clarify": "Ask for needed clarification",
-                     "quiet": "Leave quiet, already being answered, still working normally, or uncertain"},
+        "instructions": "How is fulfillment going now? Acceptance is not arrival. Eyes express but cannot inspect.",
+        "criteria": {"advancing": "Productive activity", "wait": "Legitimate wait or nothing due",
+                     "neglected": "Dropped without capable action", "stuck": "Blocked or repeating",
+                     "impossible": "Evidence shows it cannot be done"},
     },
     "work": {
         "type": "choice",
-        "instructions": "Is the physical capability Bloop needs engaged? Bloop CAN inspect with its camera even if it said otherwise. Only a job can use the camera. With no job, select start for a direct, unambiguous, outstanding physical instruction to Bloop. Do not infer permission from a question, fragment or aside. With an existing job consider only leave or replan.",
-        "criteria": {"start": "Clear instruction to Bloop requires physical work and job is absent",
-                     "replan": "An existing job failed or is repeating and needs reconsideration",
-                     "leave": "No explicit physical instruction to carry out, already underway, finished, withdrawn or ambiguous"},
+        "instructions": "Does the request itself explicitly ask Bloop to use its body? Check request, not neighboring turns in context. Later words can cancel or change it. Only a job can use the camera, move the head, dance or drive. Eyes and expressions are decorative. Looking is physical even when stationary, even if the goal is to answer or tell a story. A claim of inability does not count as trying. No travel without permission.",
+        "criteria": {"start": "Outstanding direct request for physical action or inspection with no job",
+                     "replan": "Working job is stuck and needs another approach",
+                     "leave": "Neither. Includes conversation, timers, lookup, ambiguous, withdrawn, satisfied or progressing"},
+    },
+    "speech": {
+        "type": "choice",
+        "instructions": "What should be said separately at the next opening? Use only evidence already available. Respect quiet, other people's talk and what was heard. If an inspection is missing let the body inspect first, never give an excuse. Do not preempt a pending result.",
+        "criteria": {"quiet": "No intervention, already heard, needs work, waiting normally or uncertain",
+                     "answer": "Recover an undelivered result or a dropped question answerable now without tools",
+                     "clarify": "Need a specific missing instruction before proceeding",
+                     "delay": "Person has waited unusually long without visible progress on ongoing work",
+                     "explain": "A real obstacle or tool failure needs explaining now"},
     },
 }
 
@@ -54,7 +57,9 @@ class Request:
     due: float = 0
     checks: int = 0
     spoke: bool = False
-    tried: bool = False
+    updated: bool = False
+    start_pending: bool = False
+    replanned: bool = False
     reconsider: bool = False
     speech: str = ""
 
@@ -74,11 +79,9 @@ class Monitor:
         self.note = brain.note
         self.open = {}
         self.context = []
-        self.latest = None
         self.hold = False
 
     def hear(self, at, words, quiet):
-        self.latest = at
         self.context = [*self.context[-3:], words]
         self.open[at] = Request(at, words, quiet, due=time.monotonic() + 4)
         self.hold = False
@@ -86,7 +89,6 @@ class Monitor:
     def clear(self):
         self.open.clear()
         self.context = []
-        self.latest = None
         self.hold = False
 
     def assigned(self, at, action, task):
@@ -102,7 +104,7 @@ class Monitor:
                 old.due = time.monotonic()
                 old.checks = 0
                 if action == "revise":
-                    old.tried = old.spoke = False
+                    old.replanned = old.spoke = old.updated = False
             if at != old.at:
                 self.open.pop(at, None)
         elif at in self.open and action not in ("cancel", "pause"):
@@ -152,10 +154,16 @@ class Monitor:
                 continue
             state = self.snapshot(item)
             if item.checked is not None and state != item.checked:
+                if item.start_pending or item.reconsider or item.speech:
+                    self.note("monitor_stale", request=item.words, reason="evidence changed")
+                item.start_pending = item.reconsider = False
                 item.speech = ""
-                item.reconsider = False
                 item.checks = 0
                 item.due = now
+            if item.start_pending:
+                if self.can_start():
+                    self.start(item)
+                continue
             if now < item.due or state["pending_speech"]:
                 continue
             if item.at in self.brain.attending and now < item.at + 4:
@@ -178,7 +186,8 @@ class Monitor:
         if self.open.get(item.at) is not item or state != self.snapshot(item) or self.hold:
             self.note("monitor_stale", request=item.words)
             return
-        if not QUESTIONS.keys() <= answers.keys() or self.brain.voice.person_since:
+        if not QUESTIONS.keys() <= answers.keys():
+            self.note("monitor_declined", request=item.words, reason="missing judgment")
             return
         owed = answers["owed"][0]
         progress = answers["progress"][0]
@@ -187,31 +196,63 @@ class Monitor:
         self.note("monitor_check", request=item.words, work=work, speech=speech, owed=owed,
                   progress=progress, open_requests=len(self.open), age=round(now - item.at, 2))
         job = item.job
-        item.reconsider = False
+        voice = self.brain.voice
+        if progress in ("wait", "advancing"):
+            item.due = now + 30
         item.speech = ""
-        if owed in ("done", "none"):
-            if not job or job not in self.brain.active():
+        item.reconsider = False
+        if owed != "open":
+            if work != "leave" or speech != "quiet":
+                self.note("monitor_declined", request=item.words, reason=owed)
+            if job not in self.brain.active():
                 self.open.pop(item.at)
             return
-        if self.observe_only or item.at in self.brain.attending:
+        if self.observe_only or voice.person_since or item.at in self.brain.attending:
+            self.note("monitor_declined", request=item.words, reason="shadow" if self.observe_only else "conversation active")
             return
-        if any(c in self.brain.voice.running for c in item.calls) and progress != "blocked":
+        running = any(c in voice.running for c in item.calls)
+        if work == "start":
+            # An answer can require physical work. Don't ask Luna to explain a missing attempt.
+            if job or running:
+                self.note("monitor_declined", request=item.words, reason="already assigned")
+            elif certainty < .85:
+                self.note("monitor_declined", request=item.words, reason="uncertain start")
+            elif self.can_start():
+                self.start(item)
+            else:
+                item.start_pending = True
+                self.note("monitor_deferred", request=item.words, reason="waiting for free worker or conversation")
             return
-        if work == "start" and certainty >= .85 and owed in ("work", "both") and progress == "missing":
-            if (not job and not item.tried and self.brain.free.is_set() and not self.brain.active()
-                    and item.at == self.latest and not self.brain.voice.asking):
-                item.tried = True
-                voice = self.brain.voice
-                if voice.answering == item.at:
-                    voice.answering = voice.waiting_since = None
-                    voice.settle()
-                self.note("monitor_action", action="start", request=item.words)
-                self.brain.update(item.at, "start", None, item.words, "")
+        if work == "replan":
+            if job and job.status == "working" and not item.replanned:
+                item.reconsider = True
+                self.note("monitor_deferred", request=item.words, reason="next planning boundary")
+            else:
+                self.note("monitor_declined", request=item.words, reason="no working job or already reconsidered")
+
+        busy = running or job in self.brain.active()
+        if speech == "quiet":
             return
-        if job and job.status == "working" and not item.tried and work == "replan" and progress in ("blocked", "repeat"):
-            item.reconsider = True
-        if not item.spoke and speech != "quiet" and (owed != "unclear" or speech == "clarify"):
+        if item.spoke or (speech == "delay" and item.updated):
+            self.note("monitor_declined", request=item.words, reason="already intervened in speech")
+        elif speech == "answer" and busy:
+            self.note("monitor_declined", request=item.words, reason="result still pending")
+        elif speech == "delay" and not busy:
+            self.note("monitor_declined", request=item.words, reason="nothing running")
+        else:
             item.speech = speech
+
+    def can_start(self):
+        return self.brain.free.is_set() and not self.brain.active() and not self.brain.voice.asking
+
+    def start(self, item):
+        item.start_pending = False
+        voice = self.brain.voice
+        if voice.answering == item.at:
+            voice.answering = voice.waiting_since = None
+            voice.settle()
+        self.note("monitor_action", action="start", request=item.words)
+        self.brain.update(item.at, "start", None, item.words, "")
 
     def next_result(self):
         """Choose one result only when conversation has an opening. Never race the ordinary queue."""
@@ -236,27 +277,25 @@ class Monitor:
 
     def recovery(self, item):
         directions = {"answer": "Give just the missing answer using the evidence.",
+                      "delay": "Give a brief update on the ongoing work without claiming completion.",
                       "explain": "Explain the obstacle and what remains, briefly and truthfully.",
                       "clarify": "Ask one short clarification about what is missing."}
-        result = {"request": item.words, "already_heard": item.checked["heard"],
+        result = {"request": item.words, "already_heard": item.checked["heard"] + item.checked["also_heard"],
                   "evidence": item.checked["recent"], "findings": item.checked["findings"],
                   "results": item.checked["tools"], "now": directions[item.speech]}
         self.note("monitor_action", action=item.speech, request=item.words)
-        item.spoke = True
+        if item.speech == "delay":
+            item.updated = True
+        else:
+            item.spoke = True
         item.speech = ""
         return Call("", "recovery", {}, item.at, result=result)
 
-    def reconsider(self, job, calls):
+    def reconsider(self, job):
         item = next((item for item in self.open.values() if item.job is job), None)
         if not item or not item.reconsider or self.hold or item.checked != self.snapshot(item):
             return False
         item.reconsider = False
-        if not job.evidence:
-            return False
-        last = job.evidence[-1]
-        if not any(name == last.get("action") and args == last.get("arguments") for name, args in calls):
-            return False
-        item.tried = True
+        item.replanned = True
         self.note("monitor_action", action="replan", number=job.number)
-        job.evidence.append({"reconsider": "This would repeat the failed approach. Change strategy using the evidence, or finish incomplete. Preserve the destination."})
         return True

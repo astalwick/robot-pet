@@ -103,7 +103,7 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
     async def test_monitor_recovers_an_eyes_only_response_in_the_room(self):
         self.rehearsal.variant = "monitor"
         self.enterContext(mock.patch.dict(os.environ, JEV_API_KEY="unused"))
-        verdict = {"owed": ("both", .98), "progress": ("missing", .99),
+        verdict = {"owed": ("open", .98), "progress": ("neglected", .99),
                    "work": ("start", .98), "speech": ("quiet", .99)}
         self.enterContext(mock.patch.object(voice_rehearsal_engine.attention, "judge", return_value=verdict))
         self.start(called("move_eyes", left=1, up=0), called("look"),

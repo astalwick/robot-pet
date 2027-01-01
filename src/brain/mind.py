@@ -270,10 +270,15 @@ class Brain:
 
     async def pursue(self, task):
         """One planner follows a request across exchanges. A revision cancels this coroutine, preserving its evidence."""
+        reconsider = False
         while task.steps < self.max_steps and time.monotonic() - task.since < self.max_minutes * 60:
             task.steps += 1
             self.note("plan", number=task.number, step=task.steps)
             request = {"goal": task.request, "instructions": list(task.instructions), "evidence": task.evidence, "body": self.physical}
+            if reconsider or (self.monitor and self.monitor.reconsider(task)):
+                request["reconsider"] = ("Review the previous attempts. What has changed to make another try useful? "
+                                         "If nothing has, change approach or finish incomplete. Preserve the goal.")
+                reconsider = False
             if around := await tools.snapshot():
                 request["where"] = tools.right_now(around)
             context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
@@ -291,13 +296,14 @@ class Brain:
             if not self.free.is_set():
                 self.note("held", number=task.number)
                 await self.free.wait()
-            if self.monitor and self.monitor.reconsider(task, calls):
-                continue
             if not calls:
                 break
             if len(calls) == 1 and calls[0][0] == "finish":
                 self.complete(task, **calls[0][1])
                 return
+            if self.monitor and self.monitor.reconsider(task):
+                reconsider = True
+                continue
             await asyncio.gather(*(self.act(task, name, arguments) for name, arguments in calls if name != "finish"))
         self.complete(task, "incomplete", "I couldn't finish that job.")
 

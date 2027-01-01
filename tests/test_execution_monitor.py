@@ -8,9 +8,9 @@ from brain.mind import Brain
 from brain.monitor import Monitor
 from voice3.conversation import Call, Conversation, Reply
 
-ANSWER = dict(owed=("answer", .97), progress=("missing", .95), work=("leave", 1), speech=("answer", .96))
-START = dict(ANSWER, owed=("both", .93), work=("start", .98), speech=("quiet", 1))
-FAIL = dict(START, progress=("blocked", .99), work=("replan", .97), speech=("explain", .99))
+ANSWER = dict(owed=("open", .97), progress=("neglected", .95), work=("leave", 1), speech=("answer", .96))
+START = dict(ANSWER, work=("start", .98), speech=("quiet", 1))
+FAIL = dict(START, progress=("stuck", .99), work=("replan", .97), speech=("explain", .99))
 WAIT = dict(START, progress=("wait", .97), work=("leave", 1))
 DONE = dict(WAIT, owed=("done", .99))
 
@@ -91,7 +91,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.voice.news)
         self.assertFalse(item.reconsider)
 
-    async def test_failed_goal_wakes_speaker_and_rejects_only_unchanged_attempt(self):
+    async def test_failed_goal_wakes_speaker_and_reconsiders_once(self):
         item = self.request("Go to the kitchen.")
         self.brain.update(item.at, "start", None, item.words, "")
         item.job.status = "working"
@@ -100,8 +100,8 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.judge.return_value = FAIL
         await self.check()
         self.assertEqual(self.monitor.next_result().result["request"], item.words)
-        self.assertTrue(self.monitor.reconsider(item.job, [("navigate_to", {"place":"kitchen"})]))
-        self.assertFalse(self.monitor.reconsider(item.job, [("navigate_to", {"place":"kitchen"})]))
+        self.assertTrue(self.monitor.reconsider(item.job))
+        self.assertFalse(self.monitor.reconsider(item.job))
 
     async def test_changed_evidence_invalidates_retry_and_announcement(self):
         item = self.request("Go home.")
@@ -111,7 +111,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.monitor.tick()
         await asyncio.gather(*self.brain.observers)
         item.job.evidence.append({"action":"navigate_to", "arguments":{}, "result":{"ok":True}})
-        self.assertFalse(self.monitor.reconsider(item.job, [("navigate_to", {})]))
+        self.assertFalse(self.monitor.reconsider(item.job))
         self.judge.return_value = WAIT
         await self.check()
         self.assertFalse(self.voice.news)
@@ -213,13 +213,85 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await self.check()
         self.assertFalse(self.monitor.open)
 
-    async def test_later_cancellation_never_restarts_the_previous_request(self):
-        self.judge.return_value = START
+    async def test_withdrawn_request_overrides_start(self):
+        self.judge.return_value = dict(START, owed=("withdrawn", .99))
         self.request("Inspect the hall.")
         latest = self.request("Forget it.")
         self.monitor.open.pop(latest.at)
         await self.check()
         self.assertFalse(self.brain.tasks)
+        self.assertFalse(self.monitor.open)
+
+    async def test_unrelated_question_does_not_prevent_inspection(self):
+        self.judge.return_value = dict(START, progress=("wait", .9), speech=("explain", .9))
+        item = self.request("Look to the left and tell me the colour.")
+        self.monitor.hear(item.at + 1, "What is nine times seven?", False)
+        self.brain.free.clear()
+        await self.check()
+        self.assertTrue(item.start_pending)
+        self.assertIsNone(self.monitor.next_result())
+        self.brain.free.set()
+        self.monitor.tick()
+        self.assertEqual(item.job.request, item.words)
+        self.assertEqual(item.job.instructions, [item.words])
+
+    async def test_new_words_invalidate_deferred_start(self):
+        self.judge.return_value = START
+        self.brain.free.clear()
+        item = self.request("Go to the hall.")
+        await self.check()
+        self.brain.free.set()
+        self.monitor.hear(item.at + 1, "Actually, never mind.", False)
+        self.judge.return_value = dict(WAIT, owed=("withdrawn", 1))
+        await self.check()
+        self.assertFalse(self.brain.tasks)
+
+    async def test_pending_finding_cannot_be_replaced_by_a_guess(self):
+        item = self.request("Look up and tell me what you see.")
+        self.brain.update(item.at, "start", None, item.words, "")
+        await self.check()
+        self.assertIsNone(self.monitor.next_result())
+        self.judge.return_value = dict(WAIT, speech=("delay", .9))
+        item.due = 0
+        await self.check()
+        self.assertIn("ongoing work", self.monitor.next_result().result["now"])
+
+        item.job.status = "done"
+        item.job.report = "A blue lamp."
+        self.judge.return_value = ANSWER
+        await self.check()
+        self.assertEqual(self.monitor.next_result().result["findings"], "A blue lamp.")
+
+    async def propose_trip(self, context, choice):
+        if "reconsider" in context[1]["content"]:
+            yield "call", "finish", {"status": "incomplete", "report": "Route blocked."}
+        else:
+            await self.check()
+            yield "call", "navigate_to", {"place": "kitchen"}
+
+    async def test_worker_rethinks_after_intervening_look(self):
+        item = self.request("Go to the kitchen.")
+        self.brain.update(item.at, "start", None, item.words, "")
+        item.job.status = "working"
+        item.job.evidence.extend([{"action": "navigate_to", "result": {"ok": False}}, {"action": "look"}])
+        self.judge.return_value = FAIL
+        self.brain.think = self.propose_trip
+        self.brain.act = AsyncMock()
+        await self.brain.pursue(item.job)
+        self.brain.act.assert_not_awaited()
+        self.assertEqual(item.job.steps, 2)
+        self.assertEqual(item.job.report, "Route blocked.")
+
+    async def test_cancellation_invalidates_an_inflight_start(self):
+        self.gate = asyncio.Event()
+        self.monitor.judge = self.delayed
+        item = self.request("Inspect the hall.")
+        self.monitor.tick()
+        self.monitor.hear(item.at + 1, "Forget it.", False)
+        self.gate.set()
+        await asyncio.gather(*self.brain.observers)
+        self.assertFalse(self.brain.tasks)
+        self.assertFalse(item.start_pending)
 
     async def test_cancel_while_checking_retires_job(self):
         self.gate = asyncio.Event()

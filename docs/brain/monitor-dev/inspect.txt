@@ -1,0 +1,5 @@
+move takes 2
+say And without driving anywhere, have a look to your left. What colour is it on that side?
+wait 2
+say What's twelve times twelve?
+wait 22

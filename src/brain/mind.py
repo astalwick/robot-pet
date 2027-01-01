@@ -17,7 +17,7 @@ from voice3.conversation import Call, Message
 ASSIGN = tools.tool(
     "task", "Give the body physical work, or change an existing task. Use report to attach a reporting instruction without restarting physical work.",
     say=tools.SAY,
-    action={"type": "string", "enum": ["start", "queue", "report", "revise", "cancel", "pause", "resume"]},
+    action={"type": "string", "enum": ["start", "queue", "queue_always", "report", "revise", "cancel", "pause", "resume"]},
     number={"type": ["integer", "null"], "description": "null to start, otherwise the existing task number. For queue give the job to follow."},
     request={"type": "string", "description": "Full current goal including sequence, constraints and reporting instructions. Empty for cancel/pause."},
 )
@@ -43,7 +43,8 @@ WORK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] in (BODY - {"wait"}) 
 }] + [WAIT, FINISH]
 TALK = """You handle the conversation. Answer the newest question immediately. Use task for physical requests.
 Start only when there is no active work. A confirmation of an existing job never starts it again.
-Use queue only for a distinct new errand after an active task. Use its number. Keep existing jobs for follow-ups.
+Use queue for a distinct errand requiring the first to succeed, queue_always if explicitly independent even on failure.
+Give the preceding job number, or null for a job just started in this reply. Keep existing jobs for follow-ups.
 Set a timer for each requested cue, including intermediate warnings. Its note will be spoken verbatim.
 You alone speak. The body supplies private findings. Give the final report only when the task_result arrives,
 honoring all reporting instructions. Speak only the missing part if interrupted. Do not volunteer a report twice. A timed cue is spoken automatically. Report only remaining findings.
@@ -71,7 +72,8 @@ class Intention:
     status: str = "pending"
     evidence: list = field(default_factory=list)
     steps: int = 0
-    since: float = field(default_factory=time.monotonic)
+    elapsed: float = 0
+    requires_success: bool = True
     assigned: tuple = ()
     after: int | None = None
     replan: bool = False
@@ -116,9 +118,30 @@ class Brain:
     def active(self):
         return [task for task in self.tasks if task.status in ("pending", "working", "paused")]
 
+    def job(self, number):
+        return next((job for job in self.tasks if job.number == number), None)
+
+    def ready(self, task):
+        if task.status != "pending":
+            return False
+        prior = self.job(task.after)
+        return not prior or prior.status == "done" or prior.status == "incomplete" and not task.requires_success
+
     def occupied(self):
-        return any(task.status == "working" or task.status == "pending" and not task.after
-                   for task in self.tasks)
+        return any(task.status == "working" or self.ready(task) for task in self.tasks)
+
+    def next_job(self):
+        for task in self.tasks:
+            if self.ready(task):
+                return task
+            if task.status != "pending" or not task.after:
+                continue
+            prior = self.job(task.after)
+            if prior.status == "cancelled":
+                task.status = "cancelled"
+            elif prior.status == "incomplete":
+                self.complete(task, "incomplete", f"Skipped {task.request} because job {prior.number} failed.")
+        return None
 
     def state(self):
         return {"physical": self.physical, "tasks": [
@@ -161,10 +184,11 @@ class Brain:
         source = heard_at
         heard = {at: text for at, text in self.heard.items() if at <= heard_at}
         instructions = list(heard.values()) or [request]
-        if action in ("start", "queue"):
+        if action in ("start", "queue", "queue_always"):
             after = None
-            if action == "queue":
-                after = next((job for job in self.tasks if job.number == number), None)
+            if action != "start":
+                after = self.job(number) if number else next(
+                    (job for job in self.tasks if source in job.assigned and not job.after), None)
                 if not after:
                     return {"ok": False, "reason": "Specify the job to follow."}
             # The same words can start one errand and queue another. Later
@@ -187,6 +211,7 @@ class Brain:
             if after or any(source in job.sources for job in self.tasks):
                 instructions = [request]
             task = Intention(len(self.tasks) + 1, request, heard_at, instructions, after=after.number if after else None)
+            task.requires_success = action != "queue_always"
             task.assigned = tuple(heard) if source in heard and not after else (source,)
             task.sources.update(heard)
             self.tasks.append(task)
@@ -253,7 +278,7 @@ class Brain:
                         self.worker.result()
                     self.worker = None
                 if not self.worker:
-                    task = next((task for task in self.tasks if task.status == "pending"), None)
+                    task = self.next_job()
                     if task:
                         task.status = "working"
                         task.dispatched_at = time.monotonic()
@@ -318,7 +343,14 @@ class Brain:
 
     async def pursue(self, task):
         """One planner follows a request across exchanges. A revision cancels this coroutine, preserving its evidence."""
-        while task.steps < self.max_steps and time.monotonic() - task.since < self.max_minutes * 60:
+        started = time.monotonic()
+        try:
+            await self.plan(task, started)
+        finally:
+            task.elapsed += time.monotonic() - started
+
+    async def plan(self, task, started):
+        while task.steps < self.max_steps and task.elapsed + time.monotonic() - started < self.max_minutes * 60:
             task.replan = False
             task.steps += 1
             self.note("plan", number=task.number, step=task.steps)
@@ -334,14 +366,23 @@ class Brain:
             photos = [number for item in task.evidence for number in item.get("pictures", [])]
             for number in photos:
                 context.append({"role": "user", "content": self.pictures[number]})
-            calls = []
-            try:
-                async for piece in self.think(context, "required"):
-                    if piece[0] == "call":
-                        calls.append(piece[1:3])
-            except Exception as error:
-                self.note("fault", error=str(error))
-                break
+            for attempt in range(2):
+                calls = []
+                try:
+                    async for piece in self.think(context, "required"):
+                        if piece[0] == "call":
+                            calls.append(piece[1:3])
+                    break
+                except Exception as error:
+                    self.note("fault", error=str(error))
+                    if attempt:
+                        last = next((step["action"] for step in reversed(task.evidence)
+                                     if isinstance(step.get("result"), dict) and step["result"].get("ok")), None)
+                        reason = "Planning failed twice."
+                        if last:
+                            reason += f" Last accepted action: {last}."
+                        self.complete(task, "incomplete", reason)
+                        return
             if not self.free.is_set():
                 self.note("held", number=task.number)
                 await self.free.wait()
@@ -355,7 +396,12 @@ class Brain:
             if len(calls) == 1 and calls[0][0] == "finish":
                 self.complete(task, **calls[0][1])
                 return
-            await asyncio.gather(*(self.act(task, name, arguments) for name, arguments in calls if name != "finish"))
+            before = time.monotonic()
+            try:
+                await asyncio.gather(*(self.act(task, name, arguments) for name, arguments in calls if name != "finish"))
+            finally:
+                if any(name == "navigate_to" for name, _ in calls):
+                    task.elapsed -= time.monotonic() - before
         self.complete(task, "incomplete", "I couldn't finish that job.")
 
     async def act(self, task, name, arguments):
@@ -374,8 +420,6 @@ class Brain:
         if views:
             item["pictures"] = [next(number for number, view in self.pictures.items() if view is views)]
             item["captions"] = [self.pictures[number][0]["text"] for number in item["pictures"]]
-        if name == "navigate_to":
-            task.since = time.monotonic()
         if name == "wait" and result.get("ok") and arguments.get("cue") and self.voice:
             self.voice.announce(arguments["cue"])
             result["announced"] = arguments["cue"]
@@ -386,4 +430,4 @@ class Brain:
     def complete(self, task, status, report):
         task.status, task.report = status, report
         self.note("finished", number=task.number, status=status, report=report)
-        self.pending.insert(0, (task, report))
+        self.pending.append((task, report))

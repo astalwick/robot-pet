@@ -660,7 +660,7 @@ class Conversation:
     def working(self) -> bool:
         """Keep speaker tracking from taking over the head during a job."""
         if self.brain:
-            return any(task.status in ("pending", "working") for task in self.brain.tasks)
+            return self.brain.occupied()
         return bool(self.in_flight)
 
     def busy(self) -> bool:

@@ -183,6 +183,78 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.brain.associate(task, "amend", 2, "Hold for 20 seconds.")
         self.assertEqual(task.instructions.count("Hold for 20 seconds."), 1)
 
+    async def test_paused_chain_yields_body_then_propagates_failure(self):
+        brain = self.brain
+        brain.update(1, "start", None, "Drive", "")
+        brain.update(1, "queue", None, "Inspect", "")
+        brain.update(2, "queue", 2, "Return", "")
+        brain.update(3, "pause", 1, "", "")
+        self.assertFalse(brain.occupied())
+        brain.update(4, "start", None, "Look", "")
+        self.assertEqual(brain.next_job().number, 4)
+        brain.complete(brain.tasks[3], "done", "Looked")
+        brain.update(5, "resume", 1, "", "")
+        self.assertEqual(brain.next_job().number, 1)
+        brain.complete(brain.tasks[0], "incomplete", "Blocked")
+        self.assertIsNone(brain.next_job())
+        self.assertEqual([task.status for task in brain.tasks], ["incomplete"] * 3 + ["done"])
+        self.assertEqual([job.number for job, _ in brain.pending], [4, 1, 2, 3])
+
+    async def test_independent_errand_after_failed_trip(self):
+        self.brain.update(1, "start", None, "Drive", "")
+        self.brain.update(2, "queue_always", 1, "Look left", "")
+        self.brain.complete(self.brain.tasks[0], "incomplete", "Blocked")
+        self.assertEqual(self.brain.next_job().request, "Look left")
+
+    async def interrupted_stream(self, context, choice):
+        self.thinking.set()
+        yield "call", "move", {"distance_meters": 1}
+        if self.failures:
+            self.failures -= 1
+            raise TimeoutError()
+
+    async def test_partial_plans_are_never_executed(self):
+        self.failures = 2
+        self.brain.think = self.interrupted_stream
+        await self.start_job()
+        await self.brain.worker
+        self.assertEqual(self.failures, 0)
+        self.act.assert_not_awaited()
+        self.assertEqual(self.brain.tasks[0].status, "incomplete")
+
+    async def retry_stream(self, context, choice):
+        if self.failures:
+            async for piece in self.interrupted_stream(context, choice):
+                yield piece
+        yield FINISHED
+
+    async def test_failed_plan_retries_without_replaying_partial_calls(self):
+        self.failures = 1
+        self.brain.think = self.retry_stream
+        await self.start_job()
+        await self.brain.worker
+        self.act.assert_not_awaited()
+        self.assertEqual(self.brain.tasks[0].status, "done")
+
+    async def test_queue_time_and_navigation_do_not_consume_planning_budget(self):
+        clock = self.enterContext(patch("brain.mind.time"))
+        clock.monotonic.return_value = 10
+        self.brain.max_minutes = 1
+        self.brain.update(1, "start", None, "Drive", "")
+        task = self.brain.tasks[0]
+        clock.monotonic.return_value = 1000
+        self.plan.put_nowait(("call", "navigate_to", {"place": "hall"}))
+        self.plan.put_nowait(FINISHED)
+        self.act.side_effect = self.long_trip
+        self.clock = clock
+        await self.brain.pursue(task)
+        self.assertEqual(task.status, "done")
+        self.assertEqual(task.elapsed, 0)
+
+    async def long_trip(self, *args):
+        self.clock.monotonic.return_value += 100
+        return {"ok": True}
+
     async def test_work_without_conversation(self):
         await self.start_job()
         self.plan.put_nowait(FINISHED)

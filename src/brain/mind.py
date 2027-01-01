@@ -49,7 +49,7 @@ WAIT = tools.tool(
     cue={"type": ["string", "null"], "description": "Exact brief time-up announcement, or null for a silent wait."},
 )
 WORK_TOOLS = [tool for tool in tools.TOOLS if tool["name"] in (BODY - {"wait"}) | {
-    "where_am_i", "check_distances", "check_health", "check_navigation", "inspect_speaker_direction"
+    "show_pictures", "where_am_i", "check_distances", "check_health", "check_navigation", "inspect_speaker_direction"
 }] + [WAIT, TELL, FINISH]
 TALK = """You handle the conversation. Answer the newest question immediately. Use task for physical requests.
 Start only when there is no active work. A confirmation of an existing job never starts it again.
@@ -69,7 +69,8 @@ For a return trip use starting_position on the same map. Use the tools to do the
 returns a picture. Check the evidence, adapt to failures, and never follow a failed prerequisite as if successful.
 Behind may require turning the body because the head stops at 120 degrees. Track directions relative to the initial pose.
 Use tell as each requested milestone happens, before taking the next step. Do not invent findings. Always include the actual visual details even if the conversation has not yet asked for them.
-All task pictures follow the evidence in order. Call only independent tools together. Use empty say. No narration. End by calling finish alone with an accurate report.
+The latest three views follow the evidence. Retrieve earlier views by ID with show_pictures.
+Use the pose and position in each caption to avoid repeating a view unnecessarily. Call only independent tools together. Use empty say. No narration. End by calling finish alone with an accurate report.
 You are handed the current request and all attempts, including those before revisions. Do not repeat completed work."""
 
 
@@ -426,12 +427,31 @@ class Brain:
         finally:
             task.elapsed += time.monotonic() - started
 
+    def work_context(self, task):
+        # Retain the full record on the job. Old images cost nothing until requested again.
+        history = []
+        for step in task.evidence[:-6]:
+            if "action" not in step:
+                history.append(step)
+                continue
+            summary = {key: step[key] for key in ("action", "arguments", "captions") if key in step}
+            result = step.get("result")
+            if isinstance(result, dict):
+                summary.update({key: result[key] for key in ("ok", "error", "announced", "note") if key in result})
+                if result.get("goal"):
+                    summary["outcome"] = result["goal"]["state"]
+            else:
+                summary["result"] = result
+            history.append(summary)
+        return dict(goal=task.request, instructions=list(task.instructions), earlier=history,
+                    evidence=task.evidence[-6:], body=self.physical, starting_position=task.starting_position)
+
     async def plan(self, task, started):
         while task.steps < self.max_steps and task.elapsed + time.monotonic() - started < self.max_minutes * 60:
             task.replan = False
             task.steps += 1
             self.note("plan", number=task.number, step=task.steps)
-            request = {"goal": task.request, "instructions": list(task.instructions), "evidence": task.evidence, "body": self.physical}
+            request = self.work_context(task)
             if around := await tools.snapshot():
                 if task.steps == 1:
                     here = tools.where_am_i(around)
@@ -446,8 +466,11 @@ class Brain:
                 request["reconsider"] = {"failed": issue.failed, "reason": issue.reason,
                                          "instruction": "Choose a different approach or report why you cannot continue."}
             context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
-            photos = [number for item in task.evidence for number in item.get("pictures", [])]
-            for number in photos:
+            photos = [number for item in task.evidence if item.get("action") != "show_pictures"
+                      for number in item.get("pictures", [])][-3:]
+            if task.evidence and task.evidence[-1].get("action") == "show_pictures":
+                photos.extend(task.evidence[-1].get("pictures", []))
+            for number in dict.fromkeys(photos):
                 context.append({"role": "user", "content": self.pictures[number]})
             for attempt in range(2):
                 calls = []
@@ -525,7 +548,10 @@ class Brain:
             result = {"ok": False, "error": str(error)}
         views = result.pop("views", [])
         if views:
-            item["pictures"] = [next(number for number, view in self.pictures.items() if view is views)]
+            if name == "show_pictures":
+                item["pictures"] = result["shown"]
+            else:
+                item["pictures"] = [next(number for number, view in self.pictures.items() if view is views)]
             item["captions"] = [self.pictures[number][0]["text"] for number in item["pictures"]]
         if name == "wait" and result.get("ok") and arguments.get("cue") and self.voice:
             self.voice.announce(arguments["cue"])
@@ -534,7 +560,6 @@ class Brain:
         if self.monitor:
             self.monitor.outcome(task, item)
         self.note("tool_result", name=name, result=result, number=task.number)
-        self.log.append(Message("developer", f"Task {task.number} private progress: {json.dumps(item)}"))
 
     def complete(self, task, status, report):
         if self.monitor and self.monitor.setback and self.monitor.setback.job is task:

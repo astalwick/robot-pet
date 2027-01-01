@@ -179,6 +179,32 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.judge.assert_awaited_once()
         self.assertEqual(len(self.brain.pending), 1)
 
+    async def retrieve_earlier_view(self, context, choice):
+        self.plans.append(context)
+        if len(self.plans) == 1:
+            yield "call", "show_pictures", {"picture_ids": [2]}
+        else:
+            yield "call", "finish", {"status": "done", "report": "The bag is blue."}
+
+    async def test_twenty_views_are_retrievable_without_resending_them(self):
+        self.plans = []
+        self.brain.think = self.retrieve_earlier_view
+        self.brain.update(1, "start", None, "Find bag", "")
+        job = self.brain.job(1)
+        job.starting_position = {"x": 2.0}
+        for number in range(1, 21):
+            self.brain.pictures[number] = [{"text": f"View {number}"}]
+            job.evidence.append({"action": "look", "pictures": [number], "captions": [f"View {number}"],
+                                 "result": {"ok": True, "detail": "full sensor data"}})
+        await self.brain.pursue(job)
+        self.assertEqual([entry["content"][0]["text"] for entry in self.plans[0][2:]], ["View 18", "View 19", "View 20"])
+        self.assertEqual(self.plans[0][1]["content"].count("full sensor data"), 6)
+        self.assertIn("View 2", [entry["content"][0]["text"] for entry in self.plans[1][2:]])
+        self.assertEqual(json.loads(self.plans[1][1]["content"])["starting_position"], {"x": 2.0})
+        self.assertEqual(len(self.brain.pictures), 20)
+        self.assertEqual(job.evidence[-1]["pictures"], [2])
+        self.assertNotIn("private progress", str(self.voice.log))
+
     async def test_question_reopened_without_repeating_tools(self):
         item = self.request()
         item.calls.append(Call("a", "move_eyes", {}, item.at, result={"ok": True}))

@@ -1,9 +1,13 @@
 """Independent execution, playback, late decisions and lifecycle. No providers."""
 import asyncio
 import json
+import os
+import sys
 import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "src"))
 
 from brain.mind import Brain
 from brain.monitor import Monitor
@@ -54,6 +58,61 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         item.due = 0
         await self.check()
         self.assertIsNotNone(self.monitor.next_result())
+
+    async def test_low_confidence_start_clarifies_even_when_speech_is_quiet(self):
+        self.judge.return_value = dict(START, work=("start", .84))
+        self.request("Look over there.")
+        await self.check()
+        self.assertFalse(self.brain.tasks)
+        self.assertIn("clarification", self.monitor.next_result().result["now"])
+
+    async def test_successful_look_resolves_camera_failure(self):
+        self.brain.update(1, "start", None, "Inspect", "")
+        job = self.brain.job(1)
+        self.monitor.outcome(job, {"action": "look", "result": {"ok": False, "error": "camera offline"}})
+        self.monitor.outcome(job, {"action": "look", "result": {"ok": True}})
+        self.assertIsNone(self.monitor.setback)
+
+    async def test_new_failure_replaces_old_reason_and_advice(self):
+        job = self.blocked_trip()
+        self.monitor.setback.rejected = [("move", {})]
+        self.monitor.outcome(job, {"action": "look", "result": {"ok": False, "error": "camera offline"}})
+        self.assertEqual(self.monitor.setback.reason, "camera offline")
+        self.assertFalse(self.monitor.setback.rejected)
+
+    async def test_two_provider_failures_pass_the_exact_plan_to_the_worker(self):
+        job = self.blocked_trip()
+        self.actions = [("look", {}), ("finish", {"status": "done", "report": "Here."})]
+        self.judge.return_value = {}
+        with patch("brain.monitor.RECHECK", .01), patch("brain.mind.tools.run", AsyncMock(return_value={"ok": True})) as run:
+            await asyncio.wait_for(self.brain.pursue(job), .5)
+        self.assertEqual(self.judge.await_count, 2)
+        self.assertEqual(run.await_args.args[2], "look")
+        self.assertEqual(job.status, "done")
+        self.assertIn("jev_fallback", [call.args[0] for call in self.brain.note.call_args_list])
+
+    async def test_next_setback_update_knows_when_the_last_one_played(self):
+        self.blocked_trip()
+        self.judge.return_value = {"response": ("explain", .9)}
+        await self.check()
+        issue = self.monitor.setback
+        issue.due = 0
+        await self.check()
+        self.judge.assert_awaited_once()
+        call = self.monitor.next_result()
+        line = Mock(over=True, text="I'm blocked.")
+        line.sounded.return_value = line.text
+        self.brain.delivering.append(([call], [line]))
+        self.brain.deliver()
+        await self.check()
+        self.assertLess(self.judge.await_args.args[0]["seconds_since_update"], 1)
+
+    async def test_approved_change_clears_reconsideration(self):
+        job = self.blocked_trip()
+        self.monitor.setback.rejected = [("move", {})]
+        self.judge.return_value = {"response": ("continue", .6)}
+        self.assertTrue(await self.monitor.approve(job, [("look", {})], time.monotonic() + 10))
+        self.assertFalse(self.monitor.setback.rejected)
 
     async def test_uncertain_start_can_ask_instead(self):
         self.judge.return_value = dict(START, work=("start", .58), speech=("clarify", .98))

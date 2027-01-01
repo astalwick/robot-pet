@@ -94,6 +94,11 @@ class Intention:
     report: str = ""
     starting_position: dict | None = None
     sources: dict[float, str] = field(default_factory=dict)
+    last_update: float | None = None
+
+    def seconds_since_update(self):
+        if self.last_update is not None:
+            return round(time.monotonic() - self.last_update, 1)
 
 
 class Brain:
@@ -396,6 +401,11 @@ class Brain:
             if not all(line.over for line in lines):
                 continue
             self.delivering.remove((calls, lines))
+            if any(line.sounded() for line in lines):
+                for call in calls:
+                    if call.name in ("task_result", "recovery") and call.result:
+                        if job := self.job(call.result.get("number")):
+                            job.last_update = time.monotonic()
             if any(line.sounded() != line.text for line in lines):
                 self.note("interrupted_result", names=[call.name for call in calls])
                 # A recovery is already the second chance. Keep ordinary results deliverable.

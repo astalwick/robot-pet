@@ -123,9 +123,11 @@ def choose(answers, *, assigned, running, busy):
     if not assigned and match != "separate" and confidence >= .85:
         return match
     if not assigned and work == "start":
-        if not running and match == "separate" and min(certainty, confidence) >= .85:
-            return "start"
-        return "quiet"
+        if running:
+            return "quiet"
+        if match != "separate" or min(certainty, confidence) < .85:
+            return "clarify"
+        return "start"
     if speech == "delay" and not busy or speech == "answer" and busy:
         return "quiet"
     return speech
@@ -301,24 +303,30 @@ class Monitor:
         result = step["result"]
         goal = result.get("goal") or {}
         failed = result.get("ok") is False or goal.get("state") == "failed"
-        if not failed and step["action"] in ("navigate_to", "move", "drive", "turn"):
-            self.resolved()
-            return
-        stalled = (step["action"] == "check_distances" and self.brain.physical.get("block")
-                   and len(job.evidence) >= 2 and job.evidence[-2].get("action") == "check_distances")
+        issue = self.setback
+        action = step["action"]
+        stalled = (action == "check_distances" and self.brain.physical.get("block")
+                   and len(job.evidence) >= 2 and job.evidence[-2].get("action") == action)
         if not failed and not stalled:
+            recovered = issue and issue.failed and issue.failed["action"] == action
+            if recovered or action in ("navigate_to", "move", "drive", "turn"):
+                self.resolved()
             return
         now = time.monotonic()
-        if not self.setback or self.setback.job is not job:
-            reason = goal.get("reason") or result.get("error") or self.brain.physical.get("block") or "action failed"
+        reason = goal.get("reason") or result.get("error") or self.brain.physical.get("block") or f"{action} failed"
+        if not issue or issue.job is not job or issue.failed and issue.reason != reason:
+            self.resolved()
             self.setback = Setback(job, reason, now, now)
+        self.setback.reason = reason
         issue = self.setback
         issue.failed = step
         issue.due = now
 
     async def assess(self, issue, proposed=None):
         job = issue.job
-        state = dict(reason=issue.reason, seconds=round(time.monotonic() - issue.since, 1),
+        voice = self.brain.voice
+        pending = bool(issue.speech or voice.asking or voice.mouth.lines)
+        state = dict(update_pending=pending, seconds_since_update=job.seconds_since_update(),reason=issue.reason, seconds=round(time.monotonic() - issue.since, 1),
                      goal=job.request, body=self.brain.physical, attempts=job.evidence[-4:],
                      context=self.conversation(), previous=issue.decision, failed=issue.failed,
                      proposed=proposed, rejected=issue.rejected)
@@ -328,12 +336,12 @@ class Monitor:
         if not proposed and (job.proposed or issue.due != float("inf")):
             return
         issue.due = time.monotonic() + RECHECK
-        choice, confidence = answer.get("response", ("wait" if proposed else "quiet", 0))
+        choice, confidence = answer.get("response", ("unavailable", 0))
         self.note("setback", number=job.number, reason=issue.reason, proposed=proposed, decision=choice, confidence=confidence)
         issue.decision = choice
         if choice == "quiet":
             issue.speech = ""
-        elif choice == "explain":
+        elif choice == "explain" and not (pending or voice.asking or voice.mouth.lines):
             issue.speech = "Explain this setback briefly and what remains. Don't claim the job has ended."
         elif choice == "help":
             self.brain.update(time.monotonic(), "pause", job.number, "", "")
@@ -342,6 +350,7 @@ class Monitor:
 
     async def approve(self, job, calls, deadline):
         """Keep Terra's exact proposal while waiting. Only replan on an explicit decision."""
+        failures = 0
         while self.setback and self.setback.job is job:
             if job.replan or time.monotonic() >= deadline:
                 return False
@@ -354,7 +363,11 @@ class Monitor:
             if choice == "replan":
                 issue.rejected = calls
                 return False
-            if choice in ("continue", "explain"):
+            failures = failures + 1 if choice == "unavailable" else 0
+            if failures == 2:
+                self.note("jev_fallback", number=job.number)
+            if failures == 2 or choice in ("continue", "explain"):
+                issue.rejected = []
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -372,7 +385,8 @@ class Monitor:
             return
         now = time.monotonic()
         issue = self.setback
-        if issue and not issue.job.proposed and issue.job.status == "working" and now >= issue.due:
+        if (issue and issue.job.status == "working" and now >= issue.due
+                and not (issue.job.proposed or issue.speech or voice.asking or voice.mouth.lines)):
             issue.due = float("inf")
             self.brain.observe(self.assess(issue))
         for item in list(self.open.values()):
@@ -408,6 +422,7 @@ class Monitor:
                        todos=copy.deepcopy(voice.todos))
         del context["latest"], context["commitments"]
         if item.job:
+            context["seconds_since_update"] = item.job.seconds_since_update()
             return await self.judge(context, QUESTIONS)
 
         # Only this utterance can authorize a new job. Later words can explain
@@ -514,7 +529,7 @@ class Monitor:
             return
         issue = self.setback
         if issue and issue.speech and not voice.waiting_since:
-            result = dict(request=issue.job.request, obstacle=issue.reason, evidence=issue.job.evidence[-3:], now=issue.speech)
+            result = dict(number=issue.job.number, request=issue.job.request, obstacle=issue.reason, evidence=issue.job.evidence[-3:], now=issue.speech)
             issue.speech = ""
             self.note("monitor_action", action="explain", number=issue.job.number)
             return Call("", "recovery", {}, time.monotonic(), result=result)
@@ -546,6 +561,8 @@ class Monitor:
                   "already_heard": item.checked["heard"] + item.checked["also_heard"],
                   "evidence": item.checked["recent"], "findings": item.checked["findings"],
                   "results": item.checked["tools"], "now": directions[item.speech]}
+        if item.job:
+            result["number"] = item.job.number
         self.note("monitor_action", action=item.speech, request=item.words)
         item.speech = ""
         return Call("", "recovery", {}, item.at, result=result)

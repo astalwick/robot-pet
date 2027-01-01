@@ -1,5 +1,6 @@
 """Judge the outcome of work independently of the model doing it."""
 
+import asyncio
 import copy
 import time
 from dataclasses import dataclass, field
@@ -24,13 +25,6 @@ QUESTIONS = {
                      "neglected": "Dropped without capable action", "stuck": "Blocked or repeating",
                      "impossible": "Evidence shows it cannot be done"},
     },
-    "work": {
-        "type": "choice",
-        "instructions": "Does the request itself explicitly ask Bloop to use its body? Read the conversation and all commitments. One job can cover several messages, including an earlier request confirmed later. Link work already accounted for, even if incomplete. Add an omitted follow-up only to the matching active job. Respect prerequisites like waiting for confirmation. Never reinstate a cancelled or replaced instruction. Only a job can use the camera, move the head, dance or drive. Eyes and expressions are decorative. Looking is physical even when stationary, even if the goal is to answer or tell a story. A claim of inability does not count as trying. No travel without permission.",
-        "criteria": {"start": "Distinct outstanding physical request unrelated to any existing or recent commitment",
-                     "replan": "Working job is stuck and needs another approach",
-                     "leave": "Neither. Includes conversation, timers, lookup, ambiguous, withdrawn, satisfied or progressing"},
-    },
     "speech": {
         "type": "choice",
         "instructions": "What should be said separately at the next opening? Use only evidence already available. Respect quiet, other people's talk and what was heard. If an inspection is missing let the body inspect first, never give an excuse. Do not preempt a pending result.",
@@ -39,6 +33,15 @@ QUESTIONS = {
                      "clarify": "Need a specific missing instruction before proceeding",
                      "delay": "Person has waited unusually long without visible progress on ongoing work",
                      "explain": "A real obstacle or tool failure needs explaining now"},
+    },
+}
+
+INTENT = {
+    "work": {
+        "type": "choice",
+        "instructions": "Does the request itself explicitly ask Bloop to use its body? Only a job can use the camera, move the head, dance or drive. Eyes and expressions are decorative. Looking is physical even when stationary, even if the goal is to answer or tell a story. A claim of inability does not count as trying. No travel without permission.",
+        "criteria": {"start": "Outstanding direct request for physical action or inspection with no job",
+                     "leave": "Conversation, timers, lookup, incomplete fragment, ambiguous or awaiting permission"},
     },
 }
 
@@ -59,8 +62,6 @@ class Request:
     spoke: bool = False
     updated: bool = False
     start_pending: bool = False
-    replanned: bool = False
-    reconsider: bool = False
     speech: str = ""
 
     def owns(self, call):
@@ -102,13 +103,13 @@ class Monitor:
             if action in ("cancel", "pause"):
                 del self.open[old.at]
             else:
-                old.start_pending = old.reconsider = False
+                old.start_pending = False
                 old.speech = ""
                 old.checked = None
                 old.due = time.monotonic()
                 old.checks = 0
                 if action in ("revise", "amend"):
-                    old.replanned = old.spoke = old.updated = False
+                    old.spoke = old.updated = False
             if at != old.at:
                 self.open.pop(at, None)
         elif at in self.open and action not in ("cancel", "pause"):
@@ -186,9 +187,9 @@ class Monitor:
                 continue
             state = self.snapshot(item)
             if item.checked is not None and state != item.checked:
-                if item.start_pending or item.reconsider or item.speech:
+                if item.start_pending or item.speech:
                     self.note("monitor_stale", request=item.words, reason="evidence changed")
-                item.start_pending = item.reconsider = False
+                item.start_pending = False
                 item.speech = ""
                 item.checks = 0
                 item.due = now
@@ -210,59 +211,65 @@ class Monitor:
             item.due = now + (4 if item.checks == 1 else 30)
             self.brain.observe(self.check(item, state, now))
 
-    async def check(self, item, state, now):
-        try:
-            voice = self.brain.voice
-            choices = QUESTIONS["work"]["criteria"].copy()
-            commitments = []
+    async def decisions(self, item, state, now):
+        voice = self.brain.voice
+        context = dict(state, age=round(now - item.at, 2), context=self.conversation(),
+                       body=self.brain.physical, where=self.where, thinking=bool(voice.asking),
+                       speaking=bool(voice.mouth.lines), running=[self.tool_record(call) for call in voice.running],
+                       todos=copy.deepcopy(voice.todos))
+        del context["latest"], context["commitments"]
+        if item.job:
+            return await self.judge(context, QUESTIONS)
+
+        # Only this utterance can authorize a new job. Later words can explain
+        # how it relates to other work, but cannot turn a fragment into a command.
+        intent = dict(request=item.words, quiet=item.quiet, heard=state["heard"], tools=state["tools"])
+        checks = [self.judge(context, QUESTIONS), self.judge(intent, INTENT)]
+        if state["commitments"]:
+            choices = {"separate": "Independent of all these jobs"}
+            jobs = []
             for number, *_ in state["commitments"]:
                 task = self.brain.tasks[number - 1]
-                commitments.append(dict(number=number, goal=task.request, status=task.status,
-                                        sources=[task.sources[at] for at in sorted(task.sources)],
-                                        instructions=list(task.instructions), findings=task.report,
-                                        recent=copy.deepcopy(task.evidence[-4:])))
-                if not item.job:
-                    choices[f"link_{number}"] = f"Job {number} already covers this request. Do not repeat it."
-                    if task.status in ("pending", "working") and item.at > task.heard_at:
-                        choices[f"amend_{number}"] = f"Add this explicit missing instruction to job {number} without replacing its goal"
-            if item.job:
-                del choices["start"]
-            elif any(task.heard_at > item.at for task in self.brain.tasks):
-                # An intervening assignment invalidates a generic start. Require a
-                # fresh decision that these really are two different errands.
-                del choices["start"]
-                choices["separate"] = "Start a DIFFERENT physical job, unrelated to what was already assigned"
-            questions = dict(QUESTIONS, work=dict(QUESTIONS["work"], criteria=choices))
-            context = dict(state, age=round(now - item.at, 2), context=self.conversation(),
-                           commitments=commitments, body=self.brain.physical, where=self.where,
-                           thinking=bool(voice.asking), speaking=bool(voice.mouth.lines),
-                           running=[self.tool_record(call) for call in voice.running], todos=copy.deepcopy(voice.todos))
-            del context["latest"]
-            if any(job["number"] == state["owner"] for job in commitments):
-                # The owner is already included in commitments.
-                for key in ("recent", "instructions", "findings"):
-                    del context[key]
-            answers = await self.judge(context, questions)
+                jobs.append(dict(number=number, goal=task.request, status=task.status,
+                                 sources=[task.sources[at] for at in sorted(task.sources)],
+                                 instructions=list(task.instructions), findings=task.report,
+                                 recent=copy.deepcopy(task.evidence[-4:])))
+                choices[f"link_{number}"] = f"Job {number} already covers this request, even if incomplete"
+                if task.status in ("pending", "working") and item.at > task.heard_at:
+                    choices[f"amend_{number}"] = f"Add a missing instruction to job {number} without replacing its goal"
+            match = {"type": "choice", "criteria": choices,
+                     "instructions": "How does THIS request relate to the jobs? A later confirmation may have started the job. Link work already assigned. Amend only for an explicit extra instruction in this request."}
+            checks.append(self.judge(dict(context, commitments=jobs), {"match": match}))
+        answers = {}
+        for result in await asyncio.gather(*checks):
+            answers.update(result)
+        if state["commitments"] and answers.get("match", ("",))[0] not in choices:
+            answers.pop("match", None)
+        return answers
+
+    async def check(self, item, state, now):
+        try:
+            answers = await self.decisions(item, state, now)
         finally:
             item.checking = False
         if self.open.get(item.at) is not item or state != self.snapshot(item) or self.hold:
             self.note("monitor_stale", request=item.words)
             return
-        if not QUESTIONS.keys() <= answers.keys():
+        if not QUESTIONS.keys() <= answers.keys() or (not item.job and "work" not in answers):
             self.note("monitor_declined", request=item.words, reason="missing judgment")
             return
         owed = answers["owed"][0]
         progress = answers["progress"][0]
-        work, certainty = answers["work"]
-        speech = answers["speech"][0]
-        self.note("monitor_check", request=item.words, work=work, speech=speech, owed=owed,
+        work, certainty = answers.get("work", ("leave", 0))
+        match, confidence = answers.get("match", ("separate", 0))
+        speech, speech_confidence = answers["speech"]
+        self.note("monitor_check", request=item.words, work=work, match=match, speech=speech, owed=owed,
                   progress=progress, open_requests=len(self.open), age=round(now - item.at, 2))
         job = item.job
         voice = self.brain.voice
         if progress in ("wait", "advancing"):
             item.due = now + 30
         item.speech = ""
-        item.reconsider = False
         if owed != "open":
             if work != "leave" or speech != "quiet":
                 self.note("monitor_declined", request=item.words, reason=owed)
@@ -272,21 +279,22 @@ class Monitor:
         if self.observe_only or voice.person_since or item.at in self.brain.attending:
             self.note("monitor_declined", request=item.words, reason="shadow" if self.observe_only else "conversation active")
             return
-        if work not in choices:
-            self.note("monitor_declined", request=item.words, reason="unavailable action")
-            return
-        if work.startswith(("link_", "amend_")):
-            if certainty < .85:
-                self.note("monitor_declined", request=item.words, reason="uncertain commitment")
+        if not job and state["commitments"]:
+            if match != "separate":
+                if confidence < .85:
+                    self.note("monitor_declined", request=item.words, reason="uncertain commitment")
+                    return
+                action, number = match.split("_")
+                self.note("monitor_action", action=action, request=item.words, number=int(number))
+                self.brain.associate(self.brain.tasks[int(number) - 1], action, item.at, item.words)
                 return
-            action, number = work.split("_")
-            self.note("monitor_action", action=action, request=item.words, number=int(number))
-            self.brain.associate(self.brain.tasks[int(number) - 1], action, item.at, item.words)
-            return
+            if work == "start" and confidence < .85:
+                self.note("monitor_declined", request=item.words, reason="uncertain separate job")
+                return
         running = any(c in voice.running for c in item.calls)
-        if work in ("start", "separate"):
+        if work == "start" and not job:
             # An answer can require physical work. Don't ask Luna to explain a missing attempt.
-            if job or running:
+            if running:
                 self.note("monitor_declined", request=item.words, reason="already assigned")
             elif certainty < .85:
                 self.note("monitor_declined", request=item.words, reason="uncertain start")
@@ -296,17 +304,12 @@ class Monitor:
                 item.start_pending = True
                 self.note("monitor_deferred", request=item.words, reason="waiting for free worker or conversation")
             return
-        if work == "replan":
-            if job and job.status == "working" and not item.replanned:
-                item.reconsider = True
-                self.note("monitor_deferred", request=item.words, reason="next planning boundary")
-            else:
-                self.note("monitor_declined", request=item.words, reason="no working job or already reconsidered")
-
         busy = running or job in self.brain.active()
         if speech == "quiet":
             return
-        if item.spoke or (speech == "delay" and item.updated):
+        if speech_confidence < .85:
+            self.note("monitor_declined", request=item.words, reason="uncertain speech")
+        elif item.spoke or (speech == "delay" and item.updated):
             self.note("monitor_declined", request=item.words, reason="already intervened in speech")
         elif speech == "answer" and busy:
             self.note("monitor_declined", request=item.words, reason="result still pending")
@@ -364,12 +367,3 @@ class Monitor:
             item.spoke = True
         item.speech = ""
         return Call("", "recovery", {}, item.at, result=result)
-
-    def reconsider(self, job):
-        item = next((item for item in self.open.values() if item.job is job), None)
-        if not item or not item.reconsider or self.hold or item.checked != self.snapshot(item):
-            return False
-        item.reconsider = False
-        item.replanned = True
-        self.note("monitor_action", action="replan", number=job.number)
-        return True

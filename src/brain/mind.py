@@ -42,7 +42,7 @@ Questions about work need answers from the available evidence. Keep doing unrela
 stories, timers, personal lists and web searches yourself. A finished search deserves its answer promptly.
 If asked to do work and tell a story, start the task and tell the story in full in the same reply."""
 WORK = """You control Bloop's body. Pursue the current request only. The conversation is handled separately.
-Use the tools to do the work well. Keep track of where the head and body point. Each move, turn and head look
+For a return trip use starting_position on the same map. Use the tools to do the work well. Keep track of where the head and body point. Each move, turn and head look
 returns a picture. Check the evidence, adapt to failures, and never follow a failed prerequisite as if successful.
 Behind may require turning the body because the head stops at 120 degrees. Track directions relative to the initial pose.
 Do not invent findings. Always include the actual visual details even if the conversation has not yet asked for them.
@@ -61,6 +61,7 @@ class Intention:
     steps: int = 0
     since: float = field(default_factory=time.monotonic)
     report: str = ""
+    starting_position: dict | None = None
     sources: dict[float, str] = field(default_factory=dict)
 
 
@@ -279,17 +280,17 @@ class Brain:
 
     async def pursue(self, task):
         """One planner follows a request across exchanges. A revision cancels this coroutine, preserving its evidence."""
-        reconsider = False
         while task.steps < self.max_steps and time.monotonic() - task.since < self.max_minutes * 60:
             task.steps += 1
             self.note("plan", number=task.number, step=task.steps)
             request = {"goal": task.request, "instructions": list(task.instructions), "evidence": task.evidence, "body": self.physical}
-            if reconsider or (self.monitor and self.monitor.reconsider(task)):
-                request["reconsider"] = ("Review the previous attempts. What has changed to make another try useful? "
-                                         "If nothing has, change approach or finish incomplete. Preserve the goal.")
-                reconsider = False
             if around := await tools.snapshot():
+                if task.steps == 1:
+                    here = tools.where_am_i(around)
+                    if here.get("localized") and here["position"]:
+                        task.starting_position = {"map": here["map"], **here["position"]}
                 request["where"] = tools.right_now(around)
+            request["starting_position"] = task.starting_position
             context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
             photos = [number for item in task.evidence for number in item.get("pictures", [])]
             for number in photos:
@@ -315,9 +316,6 @@ class Brain:
             if len(calls) == 1 and calls[0][0] == "finish":
                 self.complete(task, **calls[0][1])
                 return
-            if self.monitor and self.monitor.reconsider(task):
-                reconsider = True
-                continue
             await asyncio.gather(*(self.act(task, name, arguments) for name, arguments in calls if name != "finish"))
         self.complete(task, "incomplete", "I couldn't finish that job.")
 

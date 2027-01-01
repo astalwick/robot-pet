@@ -140,7 +140,8 @@ class FakeRobot:
         if message["cmd"] == "navigate_to" and self.refusal:
             reply = self.refusal
         elif message["cmd"] == "navigate_to":
-            self.goal = {"target": message["place"], "state": "held", "remaining_m": None}
+            self.goal = {"target": message["place"], "state": "held", "remaining_m": None,
+                         "x": message.get("x"), "y": message.get("y")}
             reply = {"ok": True, "accepted": True, "goal": self.goal}
             asyncio.get_running_loop().call_later(LEAVE_SECS, self.leave, self.goal)
         elif message["cmd"] in ("nav_cancel", "nav_stop"):

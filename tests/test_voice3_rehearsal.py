@@ -117,10 +117,9 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
 
     async def match_confirmed_trip(self, client, key, note, state, questions):
         # The original description becomes identifiable once Luna delegates the confirmation.
-        work = "leave"
-        if state["request"].startswith("Go to the kitchen") and "link_1" in questions["work"]["criteria"]:
-            work = "link_1"
-        return {"owed": ("open", 1), "work": (work, .98), "speech": ("quiet", 1), "progress": ("wait", 1)}
+        if "match" in questions:
+            return {"match": ("link_1", .98)}
+        return {"owed": ("open", 1), "work": ("leave", .98), "speech": ("quiet", 1), "progress": ("wait", 1)}
 
     async def test_description_then_go_in_the_room(self):
         self.rehearsal.variant = "monitor"

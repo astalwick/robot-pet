@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from test_voice2_sim import RealRobot
 from voice2_sim import FakeRobot
-from voice3 import wheels
+from voice3 import tools, wheels
 from voice3.wheels import Wheels
 
 NOT_STARTED = {"ok": False, "error": "not_started"}
@@ -89,6 +89,14 @@ class WheelsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await move)["error"], "safety_blocked")
         self.assertEqual(await turn, NOT_STARTED)
         self.assertEqual(self.ran(), ["move"])
+
+    async def test_coordinate_trip_in_rehearsal_telemetry(self):
+        trip = self.start(1.0, "navigate_to", place=None, x=1.2, y=-3.4, yaw=None)
+        await self.until(lambda: self.robot.goal and self.robot.goal["state"] == "navigating")
+        line = tools.trip_line({"sources": {"nav": {"stale": False}}, "nav": {"goal": self.robot.goal}})
+        self.robot.goal = {**self.robot.goal, "state": "arrived"}
+        self.assertTrue((await trip)["ok"])
+        self.assertIn("x 1.20, y -3.40", line)
 
     async def test_after_is_not_started_when_the_trip_before_it_failed(self):
         trip = self.start(1.0, "navigate_to", place="kitchen")

@@ -11,7 +11,7 @@ from voice3.conversation import Call, Conversation, Message, Reply
 
 ANSWER = dict(owed=("open", .97), progress=("neglected", .95), work=("leave", 1), speech=("answer", .96))
 START = dict(ANSWER, work=("start", .98), speech=("quiet", 1))
-FAIL = dict(START, progress=("stuck", .99), work=("replan", .97), speech=("explain", .99))
+FAIL = dict(ANSWER, progress=("stuck", .99), speech=("explain", .99))
 WAIT = dict(START, progress=("wait", .97), work=("leave", 1))
 DONE = dict(WAIT, owed=("done", .99))
 
@@ -90,9 +90,8 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
             clock.monotonic.return_value = item.at + 30
             await self.check()
         self.assertFalse(self.voice.news)
-        self.assertFalse(item.reconsider)
 
-    async def test_failed_goal_wakes_speaker_and_reconsiders_once(self):
+    async def test_failed_goal_wakes_speaker(self):
         item = self.request("Go to the kitchen.")
         self.brain.update(item.at, "start", None, item.words, "")
         item.job.status = "working"
@@ -101,10 +100,9 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.judge.return_value = FAIL
         await self.check()
         self.assertEqual(self.monitor.next_result().result["request"], item.words)
-        self.assertTrue(self.monitor.reconsider(item.job))
-        self.assertFalse(self.monitor.reconsider(item.job))
+        self.assertIsNone(self.monitor.next_result())
 
-    async def test_changed_evidence_invalidates_retry_and_announcement(self):
+    async def test_changed_evidence_invalidates_announcement(self):
         item = self.request("Go home.")
         self.brain.update(item.at, "start", None, item.words, "")
         item.job.status = "working"
@@ -112,7 +110,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.monitor.tick()
         await asyncio.gather(*self.brain.observers)
         item.job.evidence.append({"action":"navigate_to", "arguments":{}, "result":{"ok":True}})
-        self.assertFalse(self.monitor.reconsider(item.job))
+        self.assertIsNone(self.monitor.next_result())
         self.judge.return_value = WAIT
         await self.check()
         self.assertFalse(self.voice.news)
@@ -197,7 +195,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(job.job.sources[job.at], "Inspect both rooms")
 
     async def judge_progress(self, state, questions):
-        return WAIT if state["job"] else DONE
+        return WAIT if state.get("job") else DONE
 
     async def test_answer_in_a_different_reply_invalidates_planned_recovery(self):
         item = self.request("What colour was it?")
@@ -263,25 +261,43 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await self.check()
         self.assertEqual(self.monitor.next_result().result["findings"], "A blue lamp.")
 
-    async def propose_trip(self, context, choice):
-        if "reconsider" in context[1]["content"]:
-            yield "call", "finish", {"status": "incomplete", "report": "Route blocked."}
-        else:
-            await self.check()
-            yield "call", "navigate_to", {"place": "kitchen"}
+    async def test_uncertain_speech_stays_quiet(self):
+        self.request("Four minutes for tea.")
+        self.judge.return_value = dict(ANSWER, speech=("answer", .57))
+        await self.check()
+        self.assertIsNone(self.monitor.next_result())
 
-    async def test_worker_rethinks_after_intervening_look(self):
-        item = self.request("Go to the kitchen.")
+    async def test_fragment_cannot_borrow_later_instruction_for_intent(self):
+        self.request("So you-")
+        self.monitor.hear(time.monotonic(), "Drive home.", False)
+        self.voice.log.append(Message("user", "Drive home."))
+        self.judge.return_value = WAIT
+        await self.check()
+        speech, intent = self.judge.await_args_list
+        self.assertIn("Drive home.", str(speech))
+        self.assertNotIn("Drive home.", str(intent))
+        self.assertEqual(intent.args[0]["request"], "So you-")
+
+    async def trip_steps(self, context, choice):
+        self.plans.append(json.loads(context[1]["content"]))
+        if len(self.plans) == 1:
+            yield "call", "navigate_to", {"place": "kitchen"}
+        else:
+            yield "call", "finish", {"status": "done", "report": "Here."}
+
+    async def test_worker_remembers_position_after_moving(self):
+        self.plans = []
+        item = self.request("Go to the kitchen and back.")
         self.brain.update(item.at, "start", None, item.words, "")
-        item.job.status = "working"
-        item.job.evidence.extend([{"action": "navigate_to", "result": {"ok": False}}, {"action": "look"}])
-        self.judge.return_value = FAIL
-        self.brain.think = self.propose_trip
+        self.brain.think = self.trip_steps
         self.brain.act = AsyncMock()
-        await self.brain.pursue(item.job)
-        self.brain.act.assert_not_awaited()
-        self.assertEqual(item.job.steps, 2)
-        self.assertEqual(item.job.report, "Route blocked.")
+        positions = [{"sources": {"nav": {"stale": False}},
+                      "nav": {"map": "home", "localized": True, "pose": {"x": x, "y": 1, "yaw": 0}}}
+                     for x in (2, 7)]
+        with patch("brain.mind.tools.snapshot", AsyncMock(side_effect=positions)):
+            await self.brain.pursue(item.job)
+        self.assertEqual(self.plans[1]["starting_position"], {"map": "home", "x": 2, "y": 1, "heading_degrees": 0})
+        self.assertIn("x 7", self.plans[1]["where"])
 
     async def test_cancellation_invalidates_an_inflight_start(self):
         self.gate = asyncio.Event()
@@ -303,7 +319,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.voice.log.append(Reply(1, lines=[line], calls=[call], thoughts=[{"private": "unused"}]))
         self.request()
         await self.check()
-        context = self.judge.await_args.args[0]["context"]
+        context = self.judge.await_args_list[0].args[0]["context"]
         self.assertEqual(len(context), 8)
         self.assertEqual(context[0], {"person": "Turn 2"})
         self.assertEqual(context[-1]["bloop"], "A red")
@@ -332,23 +348,26 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(go.job.report, "Blue box. Starting point unknown.")
 
     async def link_trip(self, state, questions):
-        if state["owner"]:
+        if "match" not in questions:
             return WAIT
         self.assertEqual(state["commitments"][0]["goal"], "Kitchen round trip with left inspection")
-        self.assertIn("link_1", questions["work"]["criteria"])
-        self.assertNotIn("start", questions["work"]["criteria"])
-        return dict(WAIT, work=("link_1", .97))
+        self.assertIn("link_1", questions["match"]["criteria"])
+        self.assertNotIn("start", questions["match"]["criteria"])
+        return dict(WAIT, match=("link_1", .97))
 
-    async def test_finished_job_visible_to_unrelated_request(self):
+    async def test_finished_job_only_shown_for_matching(self):
         job = self.request("Look left.")
         self.brain.update(job.at, "start", None, job.words, "")
         self.brain.complete(job.job, "done", "Blue box.")
         self.request("What's the time?")
         self.judge.return_value = DONE
         await self.check()
+        for call in self.judge.await_args_list:
+            if "speech" in call.args[1]:
+                self.assertNotIn("commitments", call.args[0])
         state, questions = self.judge.await_args.args
         self.assertEqual(state["commitments"][0]["findings"], "Blue box.")
-        self.assertNotIn("amend_1", questions["work"]["criteria"])
+        self.assertNotIn("amend_1", questions["match"]["criteria"])
 
     async def inspect_boxes(self, context, choice):
         instructions = json.loads(context[1]["content"])["instructions"]
@@ -360,10 +379,10 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
             yield "call", "finish", {"status": "done", "report": "Left blue, right red."}
 
     async def add_box(self, state, questions):
-        if state["owner"]:
+        if "match" not in questions:
             return WAIT
-        self.assertIn("amend_1", questions["work"]["criteria"])
-        return dict(WAIT, work=("amend_1", .96))
+        self.assertIn("amend_1", questions["match"]["criteria"])
+        return dict(WAIT, match=("amend_1", .96))
 
     async def test_add_instruction_before_worker_finishes_without_losing_evidence(self):
         item = self.request("Inspect the left box.")

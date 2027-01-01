@@ -340,6 +340,12 @@ class Conversation:
                 self.leaving_at = now + LEAVING_SECS
             return
         for timer in [timer for timer in self.timers if timer["rings_at"] <= time.time()]:
+            if self.brain and timer.get("kind") == "task":
+                if not self.connected:
+                    continue
+                self.timers.remove(timer)
+                self.brain.update(timer["source"], "start", None, timer["note"], "", scheduled=True)
+                continue
             self.timers.remove(timer)
             if self.brain:
                 self.announce(timer["note"])
@@ -408,12 +414,14 @@ class Conversation:
         if self.brain and self.asked[1]:
             if self.asked[1][0].name == "recovery":
                 tool_choice = "none"
-            if self.asked[0]:
+            if (self.asked[1][0].result or {}).get("report_type") == "milestone":
+                model_input.append({"role": "developer", "content": "Report the milestone briefly. Work continues. Answer any new question too."})
+            elif self.asked[0]:
                 model_input.append({"role": "developer", "content": "Report the finished job briefly first, then answer the latest words in this same reply."})
             elif self.asked[1][0].name == "task_result":
                 model_input.append({"role": "developer", "content": "Only report what remains of this job. Other answers in the playback queue continue automatically. If nothing remains, call say_nothing."})
             results = [{call.name: call.result} for call in self.asked[1]]
-            model_input.append({"role": "developer", "content": "Address these completed results now unless already answered or cancelled: " + json.dumps(results)})
+            model_input.append({"role": "developer", "content": "Address only the unheard part of these results unless already answered or cancelled: " + json.dumps(results)})
         letters = [value for item in model_input if item.get("type") != "reasoning" for value in item.values() if isinstance(value, str)]
         self.long = sum(map(len, letters)) > LONG_LOG
         self.checking = bool(check) and tool_choice == "auto"
@@ -545,6 +553,11 @@ class Conversation:
                     self.brain.suspend("paused")
                     self.wheels.halt(time.monotonic())
                 self.ending, self.leaving_at = call, time.monotonic() + LEAVING_SECS
+            return
+        if self.brain and call.name == "schedule_task":
+            self.timers.append(dict(kind="task", source=time.monotonic(), note=call.arguments["request"],
+                                    rings_at=time.time() + call.arguments["seconds"]))
+            call.result = {"ok": True}
             return
         if self.brain and call.name == "task":
             call.result = self.brain.update(call.heard_at, **call.arguments)

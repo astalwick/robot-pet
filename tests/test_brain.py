@@ -160,6 +160,53 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(voice.news)
         self.assertEqual([line.text for line in mouth.lines], ["Green cone. Fourteen."])
 
+    async def test_milestone_does_not_wait_for_talker_and_precedes_finish(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[]), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        await self.start_job()
+        self.plan.put_nowait(("call", "tell", {"finding": "At the door."}))
+        self.plan.put_nowait(("call", "look", {}))
+        self.plan.put_nowait(FINISHED)
+        await self.brain.worker
+        self.act.assert_awaited_once()
+        self.assertEqual(self.act.await_args.args[2], "look")
+        self.brain.deliver()
+        self.assertEqual(voice.news.pop().result["report_type"], "milestone")
+        self.brain.deliver()
+        self.assertEqual(voice.news.pop().result["report_type"], "final")
+
+    async def test_due_work_waits_for_hearing_and_never_uses_current_words(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[]), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        voice.start(Reply(1), Call("1", "schedule_task", {"seconds": 0, "request": "Check stove"}, 1))
+        voice.connected = False
+        voice.look_again()
+        self.assertFalse(self.brain.tasks)
+        self.brain.hearing("How is Sam?", False, 2)
+        voice.take(("ready",))
+        voice.look_again()
+        voice.look_again()
+        self.assertFalse(voice.timers)
+        self.assertEqual([job.instructions for job in self.brain.tasks], [["Check stove"]])
+
+    async def test_stop_preserves_reminders_but_drops_scheduled_motion(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[]), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        voice.start(Reply(1), Call("1", "schedule_task", {"seconds": 10, "request": "Drive"}, 1))
+        voice.timers.append({"note": "Tea", "rings_at": time.time() + 2})
+        voice.stop()
+        self.assertEqual([timer["note"] for timer in voice.timers], ["Tea"])
+
+    async def test_due_job_cannot_displace_an_active_trip(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[]), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        self.brain.update(1, "start", None, "Drive", "")
+        voice.start(Reply(2), Call("2", "schedule_task", {"seconds": 0, "request": "Look"}, 2))
+        voice.look_again()
+        self.assertEqual([task.status for task in self.brain.tasks], ["pending", "paused"])
+        self.brain.complete(self.brain.job(1), "done", "Arrived")
+        self.assertIsNone(self.brain.next_job())
+
     async def test_hold_cue_does_not_wait_for_worker_finish(self):
         mouth = Mouth(Mock(), Mock())
         voice = Conversation(asyncio.Queue(), mouth, self.brain.wheels, self.think, self.note, [], "")

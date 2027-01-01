@@ -287,7 +287,8 @@ class WakeAndSessionTest(ServiceTest):
         await self.awake()
         first = self.service.conversation
         brain = first.brain
-        brain.update(1, "start", None, "Inspect the kitchen", "")
+        await until(lambda: first.connected)
+        self.assertTrue(brain.update(1, "start", None, "Inspect the kitchen", "")["ok"])
         brain.update(2, "pause", 1, "", "")
         self.hear("commit", "Bye.")
         await self.asleep()

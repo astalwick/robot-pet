@@ -113,7 +113,8 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch("websockets.connect", connect), mock.patch("voice3.ears.time") as clock:
             clock.monotonic = lambda: self.now
             await ears.listen(mic(), events, "key", 0.6, **settings)
-        return [events.get_nowait() for _ in range(events.qsize())]
+        heard = [events.get_nowait() for _ in range(events.qsize())]
+        return heard[1:] if heard[:1] == [("ready",)] else heard
 
     async def test_speech_goes_up_with_its_pre_roll_and_a_silent_tail_and_nothing_else_does(self):
         audio = tone(100, 1.0) + tone(3000, 0.5) + tone(100, 8.0)
@@ -229,7 +230,7 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
         second = FakeScribe([(1.0, committed("Turn left.", 0.5, 0.9))])
         audio = tone(0, 0.5) + tone(3000, 1.0) + tone(0, 2.0) + tone(3000, 1.0) + tone(0, 3.0)
         events = await self.listen(audio, first, second)
-        self.assertEqual([event[:2] for event in events], [("partial", "What"), ("commit", "Turn left.")])
+        self.assertEqual([event[:2] for event in events], [("partial", "What"), ("deaf",), ("ready",), ("commit", "Turn left.")])
 
     async def test_frames_a_failed_upload_could_not_send_go_to_the_next_connection(self):
         broken = FakeScribe()
@@ -243,7 +244,7 @@ class EarsTest(unittest.IsolatedAsyncioTestCase):
         socket = FakeScribe()
         events = await self.listen(tone(3000, 1.0) + tone(0, 3.0), OSError("no network"), socket)
         self.assertEqual(bytes(socket.uploaded[:SECOND]), tone(3000, 1.0))
-        self.assertEqual(events, [("deaf",)])
+        self.assertEqual(events, [("deaf",), ("ready",)])
 
     async def test_a_connection_that_goes_silent_mid_words_is_replaced(self):
         silent = FakeScribe([(0.6, partial("What"))])

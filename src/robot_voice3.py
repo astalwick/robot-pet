@@ -161,6 +161,7 @@ class Timeline:
 class RobotVoice3Service:
     def __init__(self, config_path: str, telemetry_socket: str, command_socket: str,
                  motion_socket: str, nav_socket: str) -> None:
+        self.brain = self.brain_task = None
         self.engine = "voice3"
         self.config_path = config_path
         self.telemetry_socket = telemetry_socket
@@ -219,11 +220,15 @@ class RobotVoice3Service:
                 if config.wake_word_enabled and not voice:
                     voice = asyncio.create_task(self.keep_listening())
                 await asyncio.wait([stopping, watching], timeout=POLL_SECS, return_when=asyncio.FIRST_COMPLETED)
+                if self.brain_task and self.brain_task.done():
+                    self.brain_task.result()
                 if watching.done():
                     watching.result()   # it only ends by failing
         finally:
             if voice:
                 await end(voice)
+            if self.brain_task and not self.brain_task.done():
+                await end(self.brain_task)
             await end(watching)
             await end(following)
             stopping.cancel()
@@ -317,9 +322,12 @@ class RobotVoice3Service:
         client = AsyncOpenAI()
         events = asyncio.Queue()
         if time.monotonic() - self.session_ended_at > REMEMBER_SECS:
-            self.log = []
-            self.todos = []
-            self.pictures = {}
+            self.log.clear()
+            self.todos.clear()
+            if self.brain:
+                self.brain.expire_chat()
+            else:
+                self.pictures.clear()
         fresh = not self.log
         if not fresh:
             self.log.append(Message("developer", WOKEN_BY_TIMER if self.timer_went_off() else WOKEN_AGAIN))
@@ -335,7 +343,12 @@ class RobotVoice3Service:
         conversation.search = functools.partial(model.search, client, self.config.openai_model, self.usage)
         conversation.summarise = functools.partial(model.summary, client, self.config.openai_model, self.usage)
         self.brief(conversation)
-        brain = session.connect(conversation, self.engine)
+        if self.engine != "voice3":
+            if not self.brain:
+                self.brain = session.create(self.engine, self.note)
+                self.brain_task = asyncio.create_task(self.brain.run())
+            conversation.connected = False
+            session.attach(self.brain, conversation)
         self.conversation = conversation
         if self.config.record_conversations:
             self.recording.start(wake_audio, 0)
@@ -355,8 +368,6 @@ class RobotVoice3Service:
         try:
             if fresh:   # the ears are open by now: the person may be talking already, and this asks the robot where it is
                 self.log.append(await opening(self.timers))
-            if brain:
-                tasks.append(asyncio.create_task(brain.run()))
             tasks.append(asyncio.create_task(conversation.run()))
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
@@ -368,6 +379,8 @@ class RobotVoice3Service:
                 task.cancel()
             if not idle:
                 wheels.halt(time.monotonic())
+            if self.brain:
+                self.brain.detach()
             self.error = conversation.error or mouth.error
             self.conversation = None
             self.session_ended_at = time.monotonic()

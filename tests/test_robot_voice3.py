@@ -192,6 +192,7 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def listen(self, frames, events, api_key, vad_silence_threshold_secs, usage, wake_audio, mic_board_gain):
         self.mic_board_gain = mic_board_gain
+        events.put_nowait(("ready",))
         self.sessions.append((events, wake_audio))
         async for _frame in frames:
             pass
@@ -279,6 +280,29 @@ class WakeAndSessionTest(ServiceTest):
         await until(lambda: self.heard() == ["Tea is ready!"])
         self.assertFalse(self.model_inputs)
         self.assertFalse(self.service.timers)
+
+    async def test_split_brain_survives_two_wakes_and_chat_expiry(self):
+        self.service.engine = "plain"
+        self.scripts = [GOODBYE, [sentence("Paused in the kitchen.")]]
+        await self.awake()
+        first = self.service.conversation
+        brain = first.brain
+        brain.update(1, "start", None, "Inspect the kitchen", "")
+        brain.update(2, "pause", 1, "", "")
+        self.hear("commit", "Bye.")
+        await self.asleep()
+        self.service.session_ended_at -= 700
+        await self.awake()
+        second = self.service.conversation
+        self.assertIs(second.brain, brain)
+        self.assertIsNot(second.mouth, first.mouth)
+        self.assertIsNot(second.wheels, first.wheels)
+        self.assertIs(brain.wheels, second.wheels)
+        self.assertIsNone(brain.worker)
+        self.hear("commit", "Where were we?")
+        await until(lambda: len(self.model_inputs) == 2)
+        self.assertIn("Inspect the kitchen", str(self.model_inputs[-1]))
+        self.assertIn("paused", str(self.model_inputs[-1]))
 
     async def test_split_session_delivers_a_worker_result_on_the_robot_service(self):
         self.service.engine = "plain"

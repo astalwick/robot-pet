@@ -295,6 +295,47 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.brain.physical["battery"], 7)
         self.assertEqual(len(self.brain.pending), 1)
 
+    async def test_hearing_loss_pauses_once_and_stop_cancels(self):
+        voice = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
+        self.brain.listen(voice)
+        await self.start_job()
+        voice.take(("deaf",))
+        voice.take(("deaf",))
+        self.brain.wheels.halt.assert_called_once()
+        self.assertEqual(self.brain.tasks[0].status, "paused")
+        self.brain.deliver()
+        self.assertFalse(voice.unseen_at)
+        voice.take(("ready",))
+        voice.take(("ready",))
+        self.brain.deliver()
+        self.assertTrue(voice.unseen_at)
+        self.assertFalse(self.brain.pending)
+        self.assertFalse(self.brain.occupied())
+        voice.stop()
+        self.assertFalse(self.brain.active())
+
+    async def test_old_chat_expires_but_report_and_paused_evidence_survive(self):
+        brain = self.brain
+        voice = Conversation(asyncio.Queue(), Mock(lines=[]), brain.wheels, self.think, self.note, [], "")
+        brain.listen(voice)
+        for i in range(1, 6):
+            brain.update(i, "start", None, "Look", "")
+            brain.complete(brain.job(i), "done", "Blue")
+            brain.deliver()
+            if i < 5:
+                voice.news.clear()
+        brain.update(6, "start", None, "Find ball", "")
+        brain.job(6).evidence.append({"pictures": [2]})
+        brain.pictures.update({1: [], 2: []})
+        brain.detach()
+        brain.expire_chat()
+        self.assertIsNone(brain.job(1))
+        self.assertEqual(list(brain.pictures), [2])
+        later = Conversation(asyncio.Queue(), Mock(lines=[]), Mock(), self.think, self.note, [], "")
+        brain.listen(later)
+        self.assertEqual([call.result["number"] for call in later.news], [5])
+        self.assertEqual(brain.update(7, "start", None, "Look left", "")["number"], 7)
+
     async def test_session_can_end_while_the_brain_remembers_and_notices(self):
         first = Conversation(asyncio.Queue(), Mock(lines=[], paused=False), self.brain.wheels, self.think, self.note, [], "")
         self.brain.listen(first)

@@ -96,6 +96,7 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
         "min_silence_duration_ms": str(MIN_SILENCE_DURATION_MS),
     })
     link = None
+    connected = None
     opening = asyncio.create_task(connect(url, api_key, events))
     retry_at = 0.0
     retry_secs = RECONNECT_BASE_SECS
@@ -132,12 +133,16 @@ async def listen(frames, events: asyncio.Queue, api_key: str, vad_silence_thresh
                 if link:
                     retry_secs = RECONNECT_BASE_SECS
                 else:
-                    events.put_nowait(("deaf",))   # nobody can be heard saying stop
                     retry_at = time.monotonic() + retry_secs
                     retry_secs = min(retry_secs * 2, RECONNECT_MAX_SECS)
             if link and (link.receiver.done() or link.partial and time.monotonic() - link.replied_at > SILENT_SCRIBE_SECS):
+                events.put_nowait(("deaf",))
+                connected = False
                 await close(link)
                 link = None
+            if not opening and connected != bool(link):
+                connected = bool(link)
+                events.put_nowait(("ready" if connected else "deaf",))
             if not link and not opening and time.monotonic() >= retry_at:
                 opening = asyncio.create_task(connect(url, api_key, events))
 

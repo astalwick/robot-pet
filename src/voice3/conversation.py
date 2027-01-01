@@ -132,6 +132,7 @@ async def opening(timers: list[dict]) -> Message:
 class Conversation:
     def __init__(self, events: asyncio.Queue, mouth, wheels, think, note, log: list, prompt: str) -> None:
         self.brain = None
+        self.connected = True
         self.events = events
         self.mouth = mouth
         self.wheels = wheels
@@ -189,8 +190,17 @@ class Conversation:
             case ("commit", text, heard_at, quiet):
                 self.note("commit", text=text, quiet=quiet)
                 self.hear(text, heard_at, quiet)
+            case ("ready",):
+                self.connected = True
             case ("deaf",):
-                if self.running or (self.brain and self.brain.worker):    # a robot that could not hear "stop" does not go on driving
+                if self.brain:
+                    if self.connected and self.brain.occupied():
+                        self.wheels.halt(time.monotonic())
+                        self.brain.suspend("paused")
+                        self.brain.pending.append((None, "Tell the person once that work paused because hearing cut out. Wait for explicit resume."))
+                    self.connected = False
+                    self.person_since = self.waiting_since = None
+                elif self.running:
                     self.stop(DEAF)
             case ("tool_ended", call, result):
                 if call in self.running:    # a stop may have ended it first

@@ -91,6 +91,8 @@ class Brain:
         self.jev_client = None
         self.monitor = None
         self.tasks = []
+        self.next_number = 1
+        self.unsaid = []
         self.pictures = {}
         self.log = []
         self.timers = []
@@ -111,9 +113,23 @@ class Brain:
     def listen(self, voice):
         self.voice = voice
         voice.brain = self
+        voice.news.extend(self.unsaid)
+        self.unsaid.clear()
         voice.log, voice.pictures, voice.timers = self.log, self.pictures, self.timers
         self.direction = voice.direction
         self.max_steps, self.max_minutes = voice.max_steps, voice.max_minutes
+
+    def expire_chat(self):
+        keep = {task.number for task in self.active()}
+        keep.update(task.after for task in self.active())
+        keep.update(task.number for task, _ in self.pending if task)
+        keep.update(call.result["number"] for call in self.unsaid)
+        pictures = {number for job in self.tasks if job.number in keep
+                    for step in job.evidence for number in step.get("pictures", [])}
+        for number in self.pictures.keys() - pictures:
+            del self.pictures[number]
+        recent = [job for job in self.tasks if job.number not in keep][-3:]
+        self.tasks = [job for job in self.tasks if job.number in keep or job in recent]
 
     def active(self):
         return [task for task in self.tasks if task.status in ("pending", "working", "paused")]
@@ -184,6 +200,8 @@ class Brain:
         source = heard_at
         heard = {at: text for at, text in self.heard.items() if at <= heard_at}
         instructions = list(heard.values()) or [request]
+        if self.voice and not self.voice.connected and action not in ("cancel", "pause", "report"):
+            return {"ok": False, "reason": "Hearing disconnected. Wait for confirmation after reconnecting."}
         if action in ("start", "queue", "queue_always"):
             after = None
             if action != "start":
@@ -210,11 +228,12 @@ class Brain:
                 after.replan = True
             if after or any(source in job.sources for job in self.tasks):
                 instructions = [request]
-            task = Intention(len(self.tasks) + 1, request, heard_at, instructions, after=after.number if after else None)
+            task = Intention(self.next_number, request, heard_at, instructions, after=after.number if after else None)
             task.requires_success = action != "queue_always"
             task.assigned = tuple(heard) if source in heard and not after else (source,)
             task.sources.update(heard)
             self.tasks.append(task)
+            self.next_number += 1
         else:
             task = next((item for item in self.active() if item.number == number), None)
             if not task:
@@ -256,19 +275,33 @@ class Brain:
     def suspend(self, status):
         if self.worker:
             self.worker.cancel()
-        for task in self.active():
+        for task in reversed(self.active()):
+            if status == "paused" and task.after and self.job(task.after) in self.active():
+                continue
             task.status = status
         if self.monitor:
             self.monitor.clear()
         self.attending.clear()
-        self.pending.clear()
+        if status == "cancelled":
+            self.pending.clear()
+            self.delivering.clear()
         self.heard.clear()
-        self.delivering.clear()
         self.free.set()
 
     def detach(self):
         self.suspend("paused")
-        self.voice = None
+        if self.voice:
+            calls = list(self.voice.news)
+            if self.voice.asking:
+                calls.extend(self.voice.asked[1])
+            for results, lines in self.delivering:
+                if any(not line.over or line.sounded() != line.text for line in lines):
+                    calls.extend(results)
+            self.unsaid = [call for call in calls if call.name == "task_result"]
+            self.delivering.clear()
+        for observer in self.observers:
+            observer.cancel()
+        self.voice = self.direction = self.wheels = self.think = None
 
     async def run(self):
         try:
@@ -277,7 +310,7 @@ class Brain:
                     if not self.worker.cancelled():
                         self.worker.result()
                     self.worker = None
-                if not self.worker:
+                if not self.worker and self.think and (not self.voice or self.voice.connected):
                     task = self.next_job()
                     if task:
                         task.status = "working"
@@ -307,7 +340,8 @@ class Brain:
         if old and old != current:
             change = {"before": old, "now": current}
             self.note("observation", **change)
-            self.log.append(Message("developer", "Body changed: " + json.dumps(change)))
+            if self.voice:
+                self.log.append(Message("developer", "Body changed: " + json.dumps(change)))
             charge = current["battery"]
             if charge is not None and charge <= 10 and (old["battery"] or 0) > 10:
                 self.note("attention", effect="tell person")
@@ -315,7 +349,7 @@ class Brain:
 
     def deliver(self):
         voice = self.voice
-        if not voice or voice.ending:
+        if not voice or voice.ending or not voice.connected:
             return
         for calls, lines in list(self.delivering):
             if not all(line.over for line in lines):

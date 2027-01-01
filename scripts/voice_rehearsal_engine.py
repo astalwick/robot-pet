@@ -79,7 +79,9 @@ class Engine:
         if rehearsal.real_search:
             self.conversation.search = functools.partial(model.search, client, config.openai_model, self.usage)
         variant = getattr(rehearsal, "variant", "voice3")
-        self.brain = session.connect(self.conversation, variant)
+        self.brain = session.create(variant, rehearsal.note)
+        if self.brain:
+            session.attach(self.brain, self.conversation)
         rehearsal.note("engine", variant=variant, brain=bool(self.brain), jev=bool(self.brain and self.brain.monitor))
         hearing = ears.listen(rehearsal.room.mic_frames(self.mic_off), events, key, config.vad_silence_threshold_secs,
                               self.usage, mic_board_gain=config.mic_board_gain)

@@ -179,7 +179,7 @@ class Monitor:
     def tick(self):
         """Called on the existing body tick. No model call blocks this loop."""
         voice = self.brain.voice
-        if not voice or voice.ending or voice.person_since or self.hold:
+        if not voice or not voice.connected or voice.ending or voice.person_since or self.hold:
             return
         now = time.monotonic()
         for item in list(self.open.values()):
@@ -229,7 +229,7 @@ class Monitor:
             choices = {"separate": "Independent of all these jobs"}
             jobs = []
             for number, *_ in state["commitments"]:
-                task = self.brain.tasks[number - 1]
+                task = self.brain.job(number)
                 jobs.append(dict(number=number, goal=task.request, status=task.status,
                                  sources=[task.sources[at] for at in sorted(task.sources)],
                                  instructions=list(task.instructions), findings=task.report,
@@ -286,7 +286,7 @@ class Monitor:
                     return
                 action, number = match.split("_")
                 self.note("monitor_action", action=action, request=item.words, number=int(number))
-                self.brain.associate(self.brain.tasks[int(number) - 1], action, item.at, item.words)
+                self.brain.associate(self.brain.job(int(number)), action, item.at, item.words)
                 return
             if work == "start" and confidence < .85:
                 self.note("monitor_declined", request=item.words, reason="uncertain separate job")

@@ -9,10 +9,10 @@ from brain.mind import Brain
 from brain.monitor import Monitor
 from voice3.conversation import Call, Conversation, Message, Reply
 
-ANSWER = dict(owed=("open", .97), progress=("neglected", .95), work=("leave", 1), speech=("answer", .96))
+ANSWER = dict(owed=("open", .97), work=("leave", 1), speech=("answer", .96))
 START = dict(ANSWER, work=("start", .98), speech=("quiet", 1))
-FAIL = dict(ANSWER, progress=("stuck", .99), speech=("explain", .99))
-WAIT = dict(START, progress=("wait", .97), work=("leave", 1))
+FAIL = dict(ANSWER, speech=("explain", .99))
+WAIT = dict(START, work=("leave", 1))
 DONE = dict(WAIT, owed=("done", .99))
 
 
@@ -97,22 +97,20 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.brain.update(1, "start", None, "Inspect hall", "")
         job = self.brain.tasks[0]
         job.status = "working"
-        self.judge.return_value = {"dispatch": ("continue", .99)}
+        self.judge.return_value = {"dispatch": ("continue", .51)}
         self.voice.hear_partial("Sam, dinner is ready", False)
         with patch("brain.mind.tools.run", AsyncMock(return_value={"ok": True})) as run:
             await asyncio.wait_for(self.brain.act(job, "look", {}), 1)
             run.assert_awaited_once()
         self.assertTrue(self.voice.person_since)
 
-    async def test_shadow_and_missing_dispatch_leave_the_hold_alone(self):
+    async def test_missing_dispatch_leaves_the_hold_alone(self):
         self.brain.update(1, "start", None, "Find bag", "")
         self.brain.tasks[0].status = "working"
-        for shadow, answer in [(True, {"dispatch": ("continue", 1)}), (False, {})]:
-            self.monitor.observe_only = shadow
-            self.judge.return_value = answer
-            self.voice.hear_partial("Where's Sam?", False)
-            await asyncio.gather(*self.brain.observers)
-            self.assertFalse(self.brain.free.is_set())
+        self.judge.return_value = {}
+        self.voice.hear_partial("Where's Sam?", False)
+        await asyncio.gather(*self.brain.observers)
+        self.assertFalse(self.brain.free.is_set())
 
     async def test_recurrent_block_is_a_new_decision_without_any_transcript(self):
         self.brain.update(1, "start", None, "Drive", "")
@@ -153,25 +151,110 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*self.brain.observers)
         self.assertIsNone(self.monitor.next_result())
 
-    async def alternate_route(self, context, choice):
-        self.assertIn("reconsider", context[1]["content"])
-        yield "call", "turn", {"degrees": 90}
+    async def propose(self, context, choice):
+        self.inputs.append(json.loads(context[1]["content"]))
+        yield "call", *self.actions.pop(0)
 
-    async def test_replanning_changes_the_dispatched_action(self):
+    def blocked_trip(self):
         self.brain.update(1, "start", None, "Find the door", "")
         job = self.brain.job(1)
         job.status = "working"
         failure = {"action": "move", "arguments": {"distance_meters": 1}, "result": {"ok": False}}
         job.evidence.append(failure)
-        self.judge.return_value = {"response": ("replan", .98)}
         self.monitor.outcome(job, failure)
-        await self.check()
-        self.brain.think = self.alternate_route
-        self.brain.max_steps = 1
+        self.inputs = []
+        self.brain.think = self.propose
+        return job
+
+    async def test_replan_is_about_a_specific_proposal_and_can_happen_twice(self):
+        job = self.blocked_trip()
+        self.actions = [("move", {"distance_meters": 1}), ("turn", {"degrees": 90}),
+                        ("move", {"distance_meters": 1}), ("finish", {"status": "done", "report": "Here."})]
+        self.judge.side_effect = [{"response": (choice, .51)} for choice in ("replan", "replan", "continue")]
         with patch("brain.mind.tools.run", AsyncMock(return_value={"ok": True})) as run:
             await self.brain.pursue(job)
-        self.assertEqual(run.await_args.args[2], "turn")
-        self.assertIsNone(self.monitor.setback)
+        run.assert_awaited_once()
+        self.assertEqual(run.await_args.args[2], "move")
+        self.assertEqual(job.status, "done")
+        self.assertIn("turn", str(self.inputs[2]["reconsider"]))
+        self.assertEqual([call.args[0]["proposed"][0][0] for call in self.judge.await_args_list], ["move", "turn", "move"])
+        self.assertFalse(self.judge.await_args.args[0]["failed"]["result"]["ok"])
+
+    async def test_updates_can_follow_changed_evidence_on_the_same_job(self):
+        job = self.blocked_trip()
+        self.judge.return_value = {"response": ("explain", .53)}
+        await self.check()
+        self.assertEqual(self.monitor.next_result().name, "recovery")
+        self.assertIsNone(self.monitor.next_result())
+        self.voice.log.append(Message("user", "I moved the box."))
+        job.evidence.append(dict(job.evidence[0], result={"ok": False, "error": "wheel stuck"}))
+        self.monitor.outcome(job, job.evidence[-1])
+        await self.check()
+        self.assertEqual(self.monitor.next_result().result["evidence"][-1]["result"]["error"], "wheel stuck")
+
+    async def test_another_update_is_allowed_after_a_new_finding(self):
+        item = self.request("Inspect upstairs.")
+        self.brain.update(item.at, "start", None, item.words, "")
+        self.judge.return_value = dict(WAIT, speech=("delay", .54))
+        await self.check()
+        self.assertIsNotNone(self.monitor.next_result())
+        item.job.evidence.append({"finding": "The landing is clear."})
+        await self.check()
+        self.assertIsNotNone(self.monitor.next_result())
+
+    async def test_uncertain_match_does_not_link_or_amend(self):
+        self.brain.update(1, "start", None, "Inspect", "")
+        for match in ("link_1", "amend_1"):
+            self.judge.return_value = dict(WAIT, match=(match, .7))
+            item = self.request("Look over there.")
+            await self.check()
+            self.assertIsNone(item.job)
+            self.assertNotIn(item.at, self.brain.job(1).sources)
+        self.assertEqual(self.brain.job(1).instructions, ["Inspect"])
+
+    async def test_clearance_releases_held_proposal_before_another_poll(self):
+        job = self.blocked_trip()
+        self.actions = [("turn", {"degrees": 90}), ("finish", {"status": "done", "report": "Turned."})]
+        self.judge.return_value = {"response": ("wait", .93)}
+        with patch("brain.mind.tools.run", AsyncMock(return_value={"ok": True})) as run:
+            self.brain.worker = asyncio.create_task(self.brain.pursue(job))
+            await asyncio.sleep(0)
+            self.assertEqual(self.monitor.setback.decision, "wait")
+            run.assert_not_awaited()
+            self.monitor.resolved()
+            await asyncio.wait_for(self.brain.worker, 1)
+            run.assert_awaited_once()
+        self.judge.assert_awaited_once()
+        self.assertEqual(job.status, "done")
+
+    async def test_help_pauses_without_sending_the_proposal(self):
+        job = self.blocked_trip()
+        self.actions = [("move", {"distance_meters": 1})]
+        self.judge.return_value = {"response": ("help", .53)}
+        with patch("brain.mind.tools.run", AsyncMock()) as run:
+            self.brain.worker = asyncio.create_task(self.brain.pursue(job))
+            await asyncio.gather(self.brain.worker, return_exceptions=True)
+            run.assert_not_awaited()
+        self.assertEqual(job.status, "paused")
+        self.assertIn("help", self.brain.pending[0][1])
+
+    async def test_setback_poll_cannot_discard_an_unseen_plan(self):
+        job = self.blocked_trip()
+        self.judge.return_value = {"response": ("replan", .99)}
+        await self.check()
+        self.assertNotIn("replan", self.judge.await_args.args[1]["response"]["criteria"])
+        self.assertFalse(job.replan)
+
+    async def test_wait_and_missing_judgment_keep_the_same_proposal(self):
+        job = self.blocked_trip()
+        self.actions = [("move", {"distance_meters": 1}), ("finish", {"status": "done", "report": "Here."})]
+        self.judge.side_effect = [{"response": ("wait", .6)}, {}, {"response": ("continue", .53)}]
+        with patch("brain.monitor.RECHECK", .01, create=True), patch("brain.mind.tools.run", AsyncMock(return_value={"ok": True})) as run:
+            await asyncio.wait_for(self.brain.pursue(job), 1)
+        self.assertEqual(self.judge.await_count, 3)
+        self.assertEqual(job.steps, 2)
+        run.assert_awaited_once()
+        self.assertEqual(job.status, "done")
 
     async def test_body_notice_before_speech(self):
         self.judge.return_value = {"notice": ("tell", .95)}
@@ -238,6 +321,13 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.last_dispatch, "Actually look left")
         self.assertFalse(self.brain.free.is_set())
 
+    async def test_clarify_can_precede_a_confident_start(self):
+        self.judge.return_value = dict(START, speech=("clarify", .52))
+        self.request("Take a look at that one.")
+        await self.check()
+        self.assertFalse(self.brain.tasks)
+        self.assertIn("clarification", self.monitor.next_result().result["now"])
+
     async def test_question_reopened_without_repeating_tools(self):
         item = self.request()
         item.calls.append(Call("a", "move_eyes", {}, item.at, result={"ok": True}))
@@ -247,7 +337,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await self.voice.asking
         self.voice.take(await self.voice.events.get())
         self.voice.mouth.say.assert_called_once_with("Sixty-three.", item.at)
-        self.assertTrue(item.spoke)
+        self.assertIsNone(self.monitor.next_result())
 
     async def test_interrupted_recovery_is_not_requeued(self):
         line = Mock(over=True, text="Sixty-three.")
@@ -265,12 +355,8 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await self.check()
         self.assertEqual(len(self.brain.tasks), 1)
 
-    async def test_shadow_and_uncertain_start_never_move(self):
-        self.monitor.observe_only = True
-        self.judge.return_value = START
+    async def test_uncertain_start_never_moves(self):
         item = self.request("Inspect.")
-        await self.check()
-        self.monitor.observe_only = False
         self.judge.return_value = dict(START, work=("start", .55))
         item.due = 0
         await self.check()
@@ -418,7 +504,7 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.monitor.open)
 
     async def test_unrelated_question_does_not_prevent_inspection(self):
-        self.judge.return_value = dict(START, progress=("wait", .9), speech=("explain", .9))
+        self.judge.return_value = dict(START, speech=("explain", .9))
         item = self.request("Look to the left and tell me the colour.")
         self.monitor.hear(item.at + 1, "What is nine times seven?", False)
         self.brain.free.clear()
@@ -457,11 +543,11 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         await self.check()
         self.assertEqual(self.monitor.next_result().result["findings"], "A blue lamp.")
 
-    async def test_uncertain_speech_stays_quiet(self):
+    async def test_speech_follows_the_choice_even_below_the_physical_threshold(self):
         self.request("Four minutes for tea.")
         self.judge.return_value = dict(ANSWER, speech=("answer", .57))
         await self.check()
-        self.assertIsNone(self.monitor.next_result())
+        self.assertEqual(self.monitor.next_result().name, "recovery")
 
     async def test_fragment_cannot_borrow_later_instruction_for_intent(self):
         self.request("So you-")

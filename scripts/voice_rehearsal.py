@@ -511,7 +511,7 @@ def timeline(rehearsal):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scene", type=Path, nargs="?")
-    parser.add_argument("--engine", choices=("voice3", "plain", "monitor", "shadow"), default="voice3")
+    parser.add_argument("--engine", choices=("voice3", "plain", "monitor"), default="voice3")
     parser.add_argument("--spent", action="store_true", help="show what this branch has spent, and stop")
     parser.add_argument("--real-voice", action="store_true", help="the robot speaks with Flash, to be listened to")
     parser.add_argument("--real-search", action="store_true", help="searches go to the web")

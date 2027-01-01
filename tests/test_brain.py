@@ -220,6 +220,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         brain.detach()
         later = Conversation(asyncio.Queue(), Mock(lines=[]), Mock(), self.think, self.note, [], "")
         brain.listen(later)
+        brain.deliver()
         self.assertEqual(len(later.news), 1)
         self.assertEqual(later.news[0].result["already_heard"], ["Blue bag—"])
 
@@ -396,6 +397,7 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(brain.pictures), [2])
         later = Conversation(asyncio.Queue(), Mock(lines=[]), Mock(), self.think, self.note, [], "")
         brain.listen(later)
+        brain.deliver()
         self.assertEqual([call.result["number"] for call in later.news], [5])
         self.assertEqual(brain.update(7, "start", None, "Look left", "")["number"], 7)
 

@@ -105,7 +105,6 @@ class Brain:
         self.monitor = None
         self.tasks = []
         self.next_number = 1
-        self.unsaid = []
         self.pictures = {}
         self.log = []
         self.timers = []
@@ -126,8 +125,6 @@ class Brain:
     def listen(self, voice):
         self.voice = voice
         voice.brain = self
-        voice.news.extend(self.unsaid)
-        self.unsaid.clear()
         voice.log, voice.pictures, voice.timers = self.log, self.pictures, self.timers
         self.direction = voice.direction
         self.max_steps, self.max_minutes = voice.max_steps, voice.max_minutes
@@ -136,7 +133,6 @@ class Brain:
         keep = {task.number for task in self.active()}
         keep.update(task.after for task in self.active())
         keep.update(task.number for task, _ in self.pending if task)
-        keep.update(call.result["number"] for call in self.unsaid)
         pictures = {number for job in self.tasks if job.number in keep
                     for step in job.evidence for number in step.get("pictures", [])}
         for number in self.pictures.keys() - pictures:
@@ -321,16 +317,18 @@ class Brain:
         for observer in self.observers:
             observer.cancel()
         if self.voice:
-            calls = list(self.voice.news)
-            if self.voice.asking:
-                calls.extend(self.voice.asked[1])
+            calls = []
             for results, lines in self.delivering:
                 if any(not line.over or line.sounded() != line.text for line in lines):
                     for result in results:
                         if result.name == "task_result":
                             result.result["already_heard"] = [line.sounded() for line in lines if line.sounded()]
                             calls.append(result)
-            self.unsaid = [call for call in calls if call.name == "task_result"]
+            if self.voice.asking:
+                calls.extend(self.voice.asked[1])
+            calls.extend(self.voice.news)
+            self.pending[:0] = [(self.job(call.result["number"]), call.result)
+                                for call in calls if call.name == "task_result"]
             self.delivering.clear()
         self.voice = self.direction = self.wheels = self.think = None
 
@@ -461,9 +459,9 @@ class Brain:
         request["starting_position"] = task.starting_position
         if task.context:
             request["conversation_at_request"] = task.context
-        issue = self.monitor.setback if self.monitor and not self.monitor.observe_only else None
-        if issue and issue.job is task and issue.replanned:
-            request["reconsider"] = {"failed": issue.failed, "reason": issue.reason,
+        issue = self.monitor.setback if self.monitor else None
+        if issue and issue.job is task and issue.rejected:
+            request["reconsider"] = {"failed": issue.failed, "reason": issue.reason, "rejected": issue.rejected,
                                      "instruction": "Choose a different approach or report why you cannot continue."}
         context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
         photos = [number for item in task.evidence if item.get("action") != "show_pictures"
@@ -513,21 +511,16 @@ class Brain:
             if len(calls) == 1 and calls[0][0] == "finish":
                 self.complete(task, **calls[0][1])
                 return
-            issue = self.monitor.setback if self.monitor and not self.monitor.observe_only else None
-            if issue and issue.job is task and issue.failed:
-                failed = (issue.failed["action"], issue.failed["arguments"])
-                if failed in calls and issue.replanned:
-                    await self.monitor.assess(issue)
-                    if issue is self.monitor.setback and task.status == "working":
-                        self.complete(task, "incomplete", f"No different approach found after {issue.reason}.")
-                        return
-                    continue
-                if failed in calls and issue.decision == "wait":
-                    issue.changed.clear()
-                    try:
-                        await asyncio.wait_for(issue.changed.wait(), 4)
-                    except TimeoutError:
-                        pass
+            if self.monitor and self.monitor.setback:
+                task.proposed = calls
+                try:
+                    deadline = started + self.max_minutes * 60 - task.elapsed
+                    approved = await self.monitor.approve(task, calls, deadline)
+                finally:
+                    task.proposed = []
+                if task.status != "working":
+                    return
+                if not approved:
                     continue
             before = time.monotonic()
             try:

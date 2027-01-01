@@ -18,13 +18,6 @@ QUESTIONS = {
         "criteria": {"open": "Still outstanding", "done": "Satisfied", "withdrawn": "Cancelled or put on hold",
                      "superseded": "Replaced by another instruction", "none": "Aside, noise or no obligation"},
     },
-    "progress": {
-        "type": "choice",
-        "instructions": "How is fulfillment going now? Acceptance is not arrival. Eyes express but cannot inspect.",
-        "criteria": {"advancing": "Productive activity", "wait": "Legitimate wait or nothing due",
-                     "neglected": "Dropped without capable action", "stuck": "Blocked or repeating",
-                     "impossible": "Evidence shows it cannot be done"},
-    },
     "speech": {
         "type": "choice",
         "instructions": "What should be said separately at the next opening? Use only evidence already available. Respect quiet, other people's talk and what was heard. If an inspection is missing let the body inspect first, never give an excuse. Do not preempt a pending result.",
@@ -36,14 +29,25 @@ QUESTIONS = {
     },
 }
 
+RECHECK = 4
+
 SETBACK = {"response": {
     "type": "choice",
-    "instructions": "What would help with this setback now? Consider progress, attempts, elapsed time and what the person already heard. Only ask for help if the person must intervene.",
-    "criteria": {"continue": "Useful work is progressing",
-                 "wait": "The condition may resolve shortly. Delay repeating the same action",
+    "instructions": "What would help now? Judge the proposed step against failed attempts, current conditions and what the person already heard. Avoid repeating updates. Ask for help only if the person must intervene.",
+    "criteria": {"continue": "Proceed with the proposed step, including a justified retry",
+                 "wait": "The condition may resolve shortly. Keep this exact proposal for another check",
                  "replan": "Try a materially different approach instead of repeating an unsuccessful action",
-                 "explain": "Tell the person about the current setback while useful work continues",
+                 "explain": "Explain the setback while allowing this step",
                  "help": "Pause the job and ask the person for specific help"},
+}}
+
+# During a long step we can still explain a problem or ask for help. Only a
+# completed proposal can be rejected or held for later.
+STATUS = {"response": {
+    "type": "choice",
+    "instructions": "Is there anything new the person needs to hear about this setback? Consider what has already played.",
+    "criteria": {"quiet": "No update needed", "explain": "Give a useful update while work continues",
+                 "help": "Pause work and request necessary help"},
 }}
 
 POWER = {"notice": {
@@ -61,10 +65,9 @@ class Setback:
     due: float
     failed: dict | None = None
     decision: str = ""
-    replanned: bool = False
+    rejected: list = field(default_factory=list)
     speech: str = ""
-    told: bool = False
-    changed: asyncio.Event = field(default_factory=asyncio.Event)
+    cleared: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 DISPATCH = {"dispatch": {
@@ -101,8 +104,6 @@ class Request:
     checks: int = 0
     failures: int = 0
     context: list = field(default_factory=list)
-    spoke: bool = False
-    updated: bool = False
     start_pending: bool = False
     speech: str = ""
 
@@ -112,21 +113,20 @@ class Request:
         return call.heard_at == self.at
 
 
-def choose(answers, *, assigned, running, busy, spoke, updated):
+def choose(answers, *, assigned, running, busy):
     """Pick one intervention. A doubtful physical request may still need clarification."""
     work, certainty = answers.get("work", ("leave", 0))
     match, confidence = answers.get("match", ("separate", 1))
-    speech, confidence_speech = answers["speech"]
+    speech = answers["speech"][0]
+    if speech == "clarify":
+        return speech
     if not assigned and match != "separate" and confidence >= .85:
         return match
     if not assigned and work == "start":
         if not running and match == "separate" and min(certainty, confidence) >= .85:
             return "start"
-        if speech != "clarify":
-            return "quiet"
-    if confidence_speech < .85 or spoke:
         return "quiet"
-    if speech == "delay" and (updated or not busy) or speech == "answer" and busy:
+    if speech == "delay" and not busy or speech == "answer" and busy:
         return "quiet"
     return speech
 
@@ -134,10 +134,9 @@ def choose(answers, *, assigned, running, busy, spoke, updated):
 class Monitor:
     """One open question per request, including requests the speaker never delegated."""
 
-    def __init__(self, brain, judge, observe_only=False):
+    def __init__(self, brain, judge):
         self.brain = brain
         self.judge = judge
-        self.observe_only = observe_only
         self.note = brain.note
         self.open = {}
         self.latest = None
@@ -187,7 +186,7 @@ class Monitor:
             if job.status != "working" or job.request != goal:
                 return
             self.note("dispatch", number=job.number, action=action, confidence=confidence, partial=at is None)
-            if action == "continue" and confidence >= .85 and not self.observe_only:
+            if action == "continue":
                 self.brain.attending.discard(at)
                 self.brain.settle()
 
@@ -208,8 +207,6 @@ class Monitor:
                 old.checked = None
                 old.due = time.monotonic()
                 old.checks = 0
-                if action in ("revise", "amend"):
-                    old.spoke = old.updated = False
             if at != old.at and action not in ("cancel", "pause"):
                 self.open.pop(at, None)
         elif at in self.open and action not in ("cancel", "pause"):
@@ -282,13 +279,13 @@ class Monitor:
 
     async def power(self, change):
         answer = await self.judge(dict(change=change, context=self.conversation()), POWER)
-        if not self.observe_only and answer.get("notice", ("tell",))[0] == "quiet":
+        if answer.get("notice", ("tell",))[0] == "quiet":
             return
         self.brain.pending.append((None, "Mention the low battery briefly: " + str(change["now"])))
 
     def resolved(self):
         if self.setback:
-            self.setback.changed.set()
+            self.setback.cleared.set()
             self.setback = None
 
     def block(self, reason):
@@ -316,36 +313,57 @@ class Monitor:
             reason = goal.get("reason") or result.get("error") or self.brain.physical.get("block") or "action failed"
             self.setback = Setback(job, reason, now, now)
         issue = self.setback
-        if not issue.failed:
-            issue.failed = step
-            issue.due = now
+        issue.failed = step
+        issue.due = now
 
-    async def assess(self, issue):
+    async def assess(self, issue, proposed=None):
         job = issue.job
         state = dict(reason=issue.reason, seconds=round(time.monotonic() - issue.since, 1),
                      goal=job.request, body=self.brain.physical, attempts=job.evidence[-4:],
-                     context=self.conversation(), previous=issue.decision, replanned=issue.replanned)
-        answer = await self.judge(state, SETBACK)
+                     context=self.conversation(), previous=issue.decision, failed=issue.failed,
+                     proposed=proposed, rejected=issue.rejected)
+        answer = await self.judge(state, SETBACK if proposed else STATUS)
         if issue is not self.setback or job.status != "working":
             return
-        issue.due = time.monotonic() + 4
-        choice, confidence = answer.get("response", ("continue", 0))
-        self.note("setback", number=job.number, reason=issue.reason, decision=choice, confidence=confidence)
-        if self.observe_only:
+        if not proposed and (job.proposed or issue.due != float("inf")):
             return
-        if confidence < .85:
-            issue.decision = ""
-            return
+        issue.due = time.monotonic() + RECHECK
+        choice, confidence = answer.get("response", ("wait" if proposed else "quiet", 0))
+        self.note("setback", number=job.number, reason=issue.reason, proposed=proposed, decision=choice, confidence=confidence)
         issue.decision = choice
-        issue.changed.set()
-        if choice == "replan" and not issue.replanned and issue.failed:
-            issue.replanned = True
-            job.replan = True
-        elif choice == "explain" and not issue.told:
+        if choice == "quiet":
+            issue.speech = ""
+        elif choice == "explain":
             issue.speech = "Explain this setback briefly and what remains. Don't claim the job has ended."
         elif choice == "help":
             self.brain.update(time.monotonic(), "pause", job.number, "", "")
             self.brain.pending.append((None, f"Job {job.number} paused because of {issue.reason}. Ask for the specific help needed to continue."))
+        return choice
+
+    async def approve(self, job, calls, deadline):
+        """Keep Terra's exact proposal while waiting. Only replan on an explicit decision."""
+        while self.setback and self.setback.job is job:
+            if job.replan or time.monotonic() >= deadline:
+                return False
+            issue = self.setback
+            choice = await self.assess(issue, calls)
+            if job.status != "working" or job.replan:
+                return False
+            if issue is not self.setback:
+                continue
+            if choice == "replan":
+                issue.rejected = calls
+                return False
+            if choice in ("continue", "explain"):
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            try:
+                await asyncio.wait_for(issue.cleared.wait(), min(RECHECK, remaining))
+            except TimeoutError:
+                pass
+        return not job.replan
 
     def tick(self):
         """Called on the existing body tick. No model call blocks this loop."""
@@ -354,11 +372,11 @@ class Monitor:
             return
         now = time.monotonic()
         issue = self.setback
-        if issue and issue.job.status == "working" and now >= issue.due:
+        if issue and not issue.job.proposed and issue.job.status == "working" and now >= issue.due:
             issue.due = float("inf")
             self.brain.observe(self.assess(issue))
         for item in list(self.open.values()):
-            if issue and item.job is issue.job and not self.observe_only:
+            if issue and item.job is issue.job:
                 continue
             if item.checking or voice.person_since and not item.job:
                 continue
@@ -427,7 +445,7 @@ class Monitor:
             self.note("monitor_stale", request=item.words)
             return
         required = set(QUESTIONS)
-        if not item.job:
+        if not item.job and answers.get("speech", ("",))[0] != "clarify":
             required.add("work")
             if state["commitments"] and answers.get("work", ("",))[0] == "start":
                 required.add("match")
@@ -440,16 +458,13 @@ class Monitor:
         item.checks += 1
         item.due = now + (4 if item.checks == 1 else 30)
         owed = answers["owed"][0]
-        progress = answers["progress"][0]
         work = answers.get("work", ("leave",))[0]
         match = answers.get("match", ("separate",))[0]
         speech = answers["speech"][0]
         self.note("monitor_check", request=item.words, work=work, match=match, speech=speech, owed=owed,
-                  progress=progress, open_requests=len(self.open), age=round(now - item.at, 2))
+                  open_requests=len(self.open), age=round(now - item.at, 2))
         job = item.job
         voice = self.brain.voice
-        if progress in ("wait", "advancing"):
-            item.due = now + 30
         item.speech = ""
         if owed != "open":
             if work != "leave" or speech != "quiet":
@@ -458,11 +473,9 @@ class Monitor:
                 self.open.pop(item.at)
             return
         running = any(call in voice.running for call in item.calls)
-        action = choose(answers, assigned=bool(job), running=running, busy=running or job in self.brain.active(),
-                        spoke=item.spoke, updated=item.updated)
-        if self.observe_only or voice.person_since or item.at in self.brain.attending:
-            self.note("monitor_declined", request=item.words, action=action,
-                      reason="shadow" if self.observe_only else "conversation active")
+        action = choose(answers, assigned=bool(job), running=running, busy=running or job in self.brain.active())
+        if voice.person_since or item.at in self.brain.attending:
+            self.note("monitor_declined", request=item.words, action=action, reason="conversation active")
             return
         if action.startswith(("link_", "amend_")):
             operation, number = action.split("_")
@@ -503,8 +516,7 @@ class Monitor:
         if issue and issue.speech and not voice.waiting_since:
             result = dict(request=issue.job.request, obstacle=issue.reason, evidence=issue.job.evidence[-3:], now=issue.speech)
             issue.speech = ""
-            issue.told = True
-            self.note("monitor_action", action=issue.decision, number=issue.job.number)
+            self.note("monitor_action", action="explain", number=issue.job.number)
             return Call("", "recovery", {}, time.monotonic(), result=result)
         for item in self.open.values():
             if issue and item.job is issue.job:
@@ -515,10 +527,11 @@ class Monitor:
                 continue
             if item.job and any(task is item.job for task, _ in self.brain.pending):
                 continue
+            if item.speech == "clarify":
+                return self.recovery(item)
             for call in voice.news:
                 if item.owns(call):
                     self.note("monitor_action", action="promote", request=item.words)
-                    item.spoke = True
                     item.speech = ""
                     voice.news.remove(call)
                     return call
@@ -534,9 +547,5 @@ class Monitor:
                   "evidence": item.checked["recent"], "findings": item.checked["findings"],
                   "results": item.checked["tools"], "now": directions[item.speech]}
         self.note("monitor_action", action=item.speech, request=item.words)
-        if item.speech == "delay":
-            item.updated = True
-        else:
-            item.spoke = True
         item.speech = ""
         return Call("", "recovery", {}, item.at, result=result)

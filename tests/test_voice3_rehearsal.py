@@ -103,7 +103,7 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
     async def test_monitor_recovers_an_eyes_only_response_in_the_room(self):
         self.rehearsal.variant = "monitor"
         self.enterContext(mock.patch.dict(os.environ, JEV_API_KEY="unused"))
-        verdict = {"owed": ("open", .98), "progress": ("neglected", .99),
+        verdict = {"owed": ("open", .98),
                    "work": ("start", .98), "speech": ("quiet", .99)}
         self.enterContext(mock.patch.object(voice_rehearsal_engine.session.attention, "judge", return_value=verdict))
         self.start(called("move_eyes", left=1, up=0), called("look"),
@@ -118,7 +118,7 @@ class RehearsalTest(unittest.IsolatedAsyncioTestCase):
         # The original description becomes identifiable once Luna delegates the confirmation.
         if "match" in questions:
             return {"match": ("link_1", .98)}
-        return {"owed": ("open", 1), "work": ("leave", .98), "speech": ("quiet", 1), "progress": ("wait", 1)}
+        return {"owed": ("open", 1), "work": ("leave", .98), "speech": ("quiet", 1)}
 
     async def test_description_then_go_in_the_room(self):
         self.rehearsal.variant = "monitor"

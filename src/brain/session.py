@@ -12,11 +12,11 @@ def create(variant, note):
     if variant == "voice3":
         return None
     brain = mind.Brain(None, None, note)
-    if variant in ("monitor", "shadow"):
+    if variant == "monitor":
         key = os.environ["JEV_API_KEY"]
         brain.jev_client = httpx.AsyncClient()
         judge = functools.partial(attention.judge, brain.jev_client, key, note)
-        brain.monitor = monitor.Monitor(brain, judge, variant == "shadow")
+        brain.monitor = monitor.Monitor(brain, judge)
     return brain
 
 

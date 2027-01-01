@@ -228,6 +228,10 @@ class Monitor:
                 continue
             item.lines.extend(reply.lines)
             item.calls.extend(reply.calls)
+            # An accepted schedule now owns this work. Only its deadline may start it.
+            if not item.job and any(call.name == "schedule_task" and call.result.get("ok") for call in reply.calls):
+                self.open.pop(item.at, None)
+                continue
             item.due = time.monotonic()
             if any(call.arguments.get("reason") == "asked_to_wait" for call in reply.calls):
                 self.hold = True
@@ -292,7 +296,7 @@ class Monitor:
             self.resolved()
             return
         job = next((job for job in self.brain.tasks if job.status == "working"), None)
-        if job and not self.setback:
+        if job and (not self.setback or self.setback.job is not job):
             now = time.monotonic()
             self.setback = Setback(job, reason, now, now + 2)
 
@@ -303,8 +307,9 @@ class Monitor:
         if not failed and step["action"] in ("navigate_to", "move", "drive", "turn"):
             self.resolved()
             return
-        if not failed and not (step["action"] == "check_distances" and self.brain.physical.get("block")
-                               and len(job.evidence) >= 2 and job.evidence[-2].get("action") == "check_distances"):
+        stalled = (step["action"] == "check_distances" and self.brain.physical.get("block")
+                   and len(job.evidence) >= 2 and job.evidence[-2].get("action") == "check_distances")
+        if not failed and not stalled:
             return
         now = time.monotonic()
         if not self.setback or self.setback.job is not job:
@@ -326,7 +331,10 @@ class Monitor:
         issue.due = time.monotonic() + 4
         choice, confidence = answer.get("response", ("continue", 0))
         self.note("setback", number=job.number, reason=issue.reason, decision=choice, confidence=confidence)
-        if self.observe_only or confidence < .85:
+        if self.observe_only:
+            return
+        if confidence < .85:
+            issue.decision = ""
             return
         issue.decision = choice
         issue.changed.set()
@@ -337,8 +345,7 @@ class Monitor:
             issue.speech = "Explain this setback briefly and what remains. Don't claim the job has ended."
         elif choice == "help":
             self.brain.update(time.monotonic(), "pause", job.number, "", "")
-            issue.speech = "The job is paused. Ask for the specific help needed to continue."
-            self.setback = issue
+            self.brain.pending.append((None, f"Job {job.number} paused because of {issue.reason}. Ask for the specific help needed to continue."))
 
     def tick(self):
         """Called on the existing body tick. No model call blocks this loop."""

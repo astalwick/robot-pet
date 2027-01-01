@@ -303,7 +303,7 @@ class Brain:
         if self.worker:
             self.worker.cancel()
         for task in reversed(self.active()):
-            if status == "paused" and task.after and self.job(task.after) in self.active():
+            if status == "paused" and task.after and self.job(task.after).status in ("pending", "paused", "working"):
                 continue
             task.status = status
         if self.monitor:
@@ -318,17 +318,20 @@ class Brain:
 
     def detach(self):
         self.suspend("paused")
+        for observer in self.observers:
+            observer.cancel()
         if self.voice:
             calls = list(self.voice.news)
             if self.voice.asking:
                 calls.extend(self.voice.asked[1])
             for results, lines in self.delivering:
                 if any(not line.over or line.sounded() != line.text for line in lines):
-                    calls.extend(results)
+                    for result in results:
+                        if result.name == "task_result":
+                            result.result["already_heard"] = [line.sounded() for line in lines if line.sounded()]
+                            calls.append(result)
             self.unsaid = [call for call in calls if call.name == "task_result"]
             self.delivering.clear()
-        for observer in self.observers:
-            observer.cancel()
         self.voice = self.direction = self.wheels = self.think = None
 
     async def run(self):
@@ -351,8 +354,6 @@ class Brain:
                 await asyncio.sleep(0.2)
         finally:
             self.detach()
-            for observer in self.observers:
-                observer.cancel()
             await asyncio.gather(*self.observers, *([self.worker] if self.worker else []), return_exceptions=True)
             if self.jev_client:
                 await self.jev_client.aclose()
@@ -409,9 +410,15 @@ class Brain:
                 for call in calls:
                     if call.name == "task_result" and call.result:
                         self.log.append(Message("developer", f"Reported job {call.result['number']}: {call.result['findings']}"))
-        if not self.pending or (self.pending[0][0] is None and voice.busy()):
+        if not self.pending:
             return
-        task, result = self.pending.pop(0)
+        if voice.busy() or self.monitor and self.monitor.hold:
+            index = next((i for i, (task, _) in enumerate(self.pending) if task), None)
+            if index is None:
+                return
+        else:
+            index = 0
+        task, result = self.pending.pop(index)
         if task is None:
             self.log.append(Message("developer", result))
             voice.unseen_at = time.monotonic()
@@ -427,7 +434,7 @@ class Brain:
         finally:
             task.elapsed += time.monotonic() - started
 
-    def work_context(self, task):
+    async def work_context(self, task):
         # Retain the full record on the job. Old images cost nothing until requested again.
         history = []
         for step in task.evidence[:-6]:
@@ -443,35 +450,36 @@ class Brain:
             else:
                 summary["result"] = result
             history.append(summary)
-        return dict(goal=task.request, instructions=list(task.instructions), earlier=history,
-                    evidence=task.evidence[-6:], body=self.physical, starting_position=task.starting_position)
+        request = dict(goal=task.request, instructions=list(task.instructions), earlier=history,
+                       evidence=task.evidence[-6:], body=self.physical)
+        if around := await tools.snapshot():
+            if task.steps == 1:
+                here = tools.where_am_i(around)
+                if here.get("localized") and here["position"]:
+                    task.starting_position = {"map": here["map"], **here["position"]}
+            request["where"] = tools.right_now(around)
+        request["starting_position"] = task.starting_position
+        if task.context:
+            request["conversation_at_request"] = task.context
+        issue = self.monitor.setback if self.monitor and not self.monitor.observe_only else None
+        if issue and issue.job is task and issue.replanned:
+            request["reconsider"] = {"failed": issue.failed, "reason": issue.reason,
+                                     "instruction": "Choose a different approach or report why you cannot continue."}
+        context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
+        photos = [number for item in task.evidence if item.get("action") != "show_pictures"
+                  for number in item.get("pictures", [])][-3:]
+        if task.evidence and task.evidence[-1].get("action") == "show_pictures":
+            photos.extend(task.evidence[-1].get("pictures", []))
+        for number in dict.fromkeys(photos):
+            context.append({"role": "user", "content": self.pictures[number]})
+        return context
 
     async def plan(self, task, started):
         while task.steps < self.max_steps and task.elapsed + time.monotonic() - started < self.max_minutes * 60:
             task.replan = False
             task.steps += 1
             self.note("plan", number=task.number, step=task.steps)
-            request = self.work_context(task)
-            if around := await tools.snapshot():
-                if task.steps == 1:
-                    here = tools.where_am_i(around)
-                    if here.get("localized") and here["position"]:
-                        task.starting_position = {"map": here["map"], **here["position"]}
-                request["where"] = tools.right_now(around)
-            request["starting_position"] = task.starting_position
-            if task.context:
-                request["conversation_at_request"] = task.context
-            issue = self.monitor.setback if self.monitor and not self.monitor.observe_only else None
-            if issue and issue.job is task and issue.replanned:
-                request["reconsider"] = {"failed": issue.failed, "reason": issue.reason,
-                                         "instruction": "Choose a different approach or report why you cannot continue."}
-            context = [{"role": "developer", "content": WORK}, {"role": "user", "content": json.dumps(request)}]
-            photos = [number for item in task.evidence if item.get("action") != "show_pictures"
-                      for number in item.get("pictures", [])][-3:]
-            if task.evidence and task.evidence[-1].get("action") == "show_pictures":
-                photos.extend(task.evidence[-1].get("pictures", []))
-            for number in dict.fromkeys(photos):
-                context.append({"role": "user", "content": self.pictures[number]})
+            context = await self.work_context(task)
             for attempt in range(2):
                 calls = []
                 try:
@@ -505,8 +513,7 @@ class Brain:
             if len(calls) == 1 and calls[0][0] == "finish":
                 self.complete(task, **calls[0][1])
                 return
-            if self.monitor and not self.monitor.observe_only:
-                issue = self.monitor.setback
+            issue = self.monitor.setback if self.monitor and not self.monitor.observe_only else None
             if issue and issue.job is task and issue.failed:
                 failed = (issue.failed["action"], issue.failed["arguments"])
                 if failed in calls and issue.replanned:

@@ -305,6 +305,28 @@ class WakeAndSessionTest(ServiceTest):
         self.assertIn("Inspect the kitchen", str(self.model_inputs[-1]))
         self.assertIn("paused", str(self.model_inputs[-1]))
 
+    async def test_monitor_wakes_twice_but_closes_its_client_only_on_shutdown(self):
+        self.service.engine = "monitor"
+        self.enterContext(mock.patch.dict(os.environ, JEV_API_KEY="unused"))
+        self.enterContext(mock.patch("brain.session.attention.judge", return_value={}))
+        client = mock.AsyncMock()
+        create = self.enterContext(mock.patch("brain.session.httpx.AsyncClient", return_value=client))
+        self.scripts = [GOODBYE, GOODBYE]
+        await self.awake()
+        loop = self.service.brain_task
+        self.hear("commit", "Bye.")
+        await self.asleep()
+        self.assertFalse(loop.done())
+        client.aclose.assert_not_awaited()
+        await self.awake()
+        self.assertIs(self.service.brain_task, loop)
+        self.hear("commit", "Bye.")
+        await self.asleep()
+        self.stop_event.set()
+        await self.running
+        create.assert_called_once()
+        client.aclose.assert_awaited_once()
+
     async def test_split_session_delivers_a_worker_result_on_the_robot_service(self):
         self.service.engine = "plain"
         self.scripts = [[call("task", action="start", number=None, request="Inspect the room.", say="")],

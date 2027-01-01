@@ -207,6 +207,22 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         self.brain.complete(self.brain.job(1), "done", "Arrived")
         self.assertIsNone(self.brain.next_job())
 
+    async def test_detach_carries_only_the_heard_part_of_a_report(self):
+        brain = self.brain
+        first = Conversation(asyncio.Queue(), Mock(lines=[]), brain.wheels, self.think, self.note, [], "")
+        brain.listen(first)
+        brain.update(1, "start", None, "Look", "")
+        brain.complete(brain.job(1), "done", "Blue bag on the left")
+        brain.deliver()
+        line = Mock(over=True, text="Blue bag on the left")
+        line.sounded.return_value = "Blue bag—"
+        brain.delivering.append(([first.news.pop()], [line]))
+        brain.detach()
+        later = Conversation(asyncio.Queue(), Mock(lines=[]), Mock(), self.think, self.note, [], "")
+        brain.listen(later)
+        self.assertEqual(len(later.news), 1)
+        self.assertEqual(later.news[0].result["already_heard"], ["Blue bag—"])
+
     async def test_hold_cue_does_not_wait_for_worker_finish(self):
         mouth = Mouth(Mock(), Mock())
         voice = Conversation(asyncio.Queue(), mouth, self.brain.wheels, self.think, self.note, [], "")

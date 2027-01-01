@@ -136,7 +136,9 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.monitor.outcome(job, failure)
         await self.check()
         self.assertEqual(job.status, "paused")
-        self.assertIn("help", self.monitor.next_result().result["now"])
+        self.brain.deliver()
+        self.assertIn("help", self.voice.log[-1].text)
+        self.assertTrue(self.voice.unseen_at)
         self.assertFalse(self.monitor.open)
 
     async def test_resolved_block_drops_a_late_decision(self):
@@ -204,6 +206,37 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.brain.pictures), 20)
         self.assertEqual(job.evidence[-1]["pictures"], [2])
         self.assertNotIn("private progress", str(self.voice.log))
+
+    async def test_jev_cannot_start_explicitly_scheduled_work_early(self):
+        self.judge.return_value = START
+        item = self.request("Check the stove in five minutes.")
+        self.brain.heard[item.at] = item.words
+        reply = Reply(item.at)
+        self.voice.start(reply, Call("1", "schedule_task", {"request": "Check stove", "seconds": 300}, item.at))
+        self.monitor.replied(reply, (item.at, []))
+        await self.check()
+        self.assertFalse(self.brain.tasks)
+        self.assertEqual(len(self.voice.timers), 1)
+
+    async def slow_dispatch(self, state, questions):
+        self.last_dispatch = state["words"]
+        if not self.gate.is_set():
+            await self.gate.wait()
+            return {"dispatch": ("continue", .99)}
+        return {"dispatch": ("change", .99)}
+
+    async def test_late_continue_does_not_release_a_new_correction(self):
+        self.brain.update(1, "start", None, "Inspect hall", "")
+        self.brain.job(1).status = "working"
+        self.gate = asyncio.Event()
+        self.monitor.judge = self.slow_dispatch
+        self.voice.hear_partial("Sam, where", False)
+        await asyncio.sleep(0)
+        self.voice.hear_partial("Actually look left", False)
+        self.gate.set()
+        await asyncio.gather(*self.brain.observers)
+        self.assertEqual(self.last_dispatch, "Actually look left")
+        self.assertFalse(self.brain.free.is_set())
 
     async def test_question_reopened_without_repeating_tools(self):
         item = self.request()
